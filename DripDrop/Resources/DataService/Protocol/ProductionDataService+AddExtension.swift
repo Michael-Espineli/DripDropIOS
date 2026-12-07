@@ -191,142 +191,41 @@ extension ProductionDataService {
     }
     func uploadBodyOfWaterByServiceLocation(companyId:String,bodyOfWater:BodyOfWater) async throws{
         print("using upload Service Locations Body of Water function")
-        try bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id).setData(from:bodyOfWater, merge: false)
+        let data = try Firestore.Encoder().encode(bodyOfWater)
+        try await bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id).setData(data)
     }
  
-    func addNewEquipmentWithParts(companyId: String,equipment:Equipment) async throws {
+    func addNewEquipmentWithParts(companyId: String, equipment: Equipment) async throws {
         try await EquipmentManager.shared.uploadEquipment(companyId: companyId, equipment: equipment)
-        print("\(equipment.type.rawValue)")
-        switch equipment.type {
-        case .filter:
-            let filterPartList:[EquipmentPart] = [
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Pressure Gauge",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Spring Nut Assembly",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Manifold",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Short Grid",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 1",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 2",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 3",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 4",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 5",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 6",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .filter,
-                    name: "Grid 7",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                
-            ]
-            for part in filterPartList {
-                print(part.name)
-                
-                try await EquipmentManager.shared.uploadEquipmentPart(companyId: companyId, equipmentId: equipment.id, part: part)
-            }
-        case .pump:
-            
-            let pumpPartList:[EquipmentPart] = [
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .pump,
-                    name: "Basket",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .pump,
-                    name: "Lid",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .pump,
-                    name: "O-Ring",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                EquipmentPart(
-                    id: UUID().uuidString,
-                    equipmentType: .pump,
-                    name: "Motor",
-                    date: equipment.dateForGeneratedParts,
-                    notes: ""
-                ),
-                
-            ]
-            for part in pumpPartList {
-                print(part.name)
-                
-                try await EquipmentManager.shared.uploadEquipmentPart(companyId: companyId, equipmentId: equipment.id, part: part)
-            }
-        default:
-            print("Returned")
-            return
+        for part in defaultEquipmentParts(for: equipment) {
+            try await EquipmentManager.shared.uploadEquipmentPart(
+                companyId: companyId, equipmentId: equipment.id, part: part
+            )
         }
     }
+
+    func defaultEquipmentParts(for equipment: Equipment) -> [EquipmentPart] {
+        let names: [String]
+        switch equipment.type {
+        case .filter:
+            names = ["Pressure Gauge", "Spring Nut Assembly", "Manifold", "Short Grid"]
+                + (1...7).map { "Grid \($0)" }
+        case .pump:
+            names = ["Basket", "Lid", "O-Ring", "Motor"]
+        default:
+            return []
+        }
+        return names.map { name in
+            EquipmentPart(
+                id: UUID().uuidString,
+                equipmentType: equipment.type,
+                name: name,
+                date: equipment.dateForGeneratedParts,
+                notes: ""
+            )
+        }
+    }
+
     func addPartsToEquipment(companyId: String,equipment:Equipment) async throws {
         switch equipment.type {
         case .filter:
@@ -1228,8 +1127,8 @@ extension ProductionDataService {
     }
     
     func uploadRoute(companyId:String,recurringRoute:RecurringRoute) async throws {
-        print("Upload Route >> \(recurringRoute.id)")
-        try recurringRouteCollection(companyId: companyId).document(recurringRoute.id).setData(from:recurringRoute, merge: false)
+        let data = try Firestore.Encoder().encode(recurringRoute)
+        try await reccuringRouteDoc(companyId: companyId, recurringRouteId: recurringRoute.id).setData(data)
     }
     
     

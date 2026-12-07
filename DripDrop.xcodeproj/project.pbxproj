@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-        A70B00C1A70B00C1A70B0001 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
-        A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
 		00325B012194FCB97B143D09 /* LaborContractRecurringWorkPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE125772C3DE0DA000A4E9F /* LaborContractRecurringWorkPicker.swift */; };
 		009DF70B9EFEE019A76D5B90 /* ContractCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D10B2C19457D003EB3DB /* ContractCardView.swift */; };
 		0142483173DE5CE4A9AAAED5 /* WeatherSnapShotLong.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D13A2C19457D003EB3DB /* WeatherSnapShotLong.swift */; };
@@ -44,8 +42,6 @@
 		0AAF241E4A35F54F142CC0B5 /* PayrollExportsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F022FC0AA5600791025 /* PayrollExportsView.swift */; };
 		0B0DA21B3B202C557CD05AAE /* TechSignUpPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDB22C194552003EB3DB /* TechSignUpPicker.swift */; };
 		0B25BADF504BCF4143C3698F /* JobViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE392C194552003EB3DB /* JobViewModel.swift */; };
-		E1EB818F89DE4FCBA52037D9 /* JobListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */; };
-		8D4394BFE66F4A75879DABE3 /* JobListFiltering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */; };
 		0B3D41991368AF664A0FB40D /* LoadingSpinner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0FD2C19457D003EB3DB /* LoadingSpinner.swift */; };
 		0C0EAA3728F2EC6D76CA4962 /* Array+ShoppingHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F622FC6875C00791025 /* Array+ShoppingHelpers.swift */; };
 		0C321B529927F1E593CB3C18 /* LocationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE4C2C194552003EB3DB /* LocationViewController.swift */; };
@@ -88,6 +84,7 @@
 		18A957AA0F646BFDD69C2648 /* ShoppingListItemDraftForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F302FC2285D00791025 /* ShoppingListItemDraftForm.swift */; };
 		18E39F1FCE60FF7A461230BD /* UploadDataBaseItemsFromComputer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D11B2C19457D003EB3DB /* UploadDataBaseItemsFromComputer.swift */; };
 		18E94F647B8153794B79D913 /* RateSheetCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D1492C19457D003EB3DB /* RateSheetCardView.swift */; };
+		1953283342244AC48F115AAE /* CompanyDashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */; };
 		1A01DECF46B8915D776D3716 /* AuthenticationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDAA2C194552003EB3DB /* AuthenticationManager.swift */; };
 		1A360E3317DCF288BDCF2C4E /* RecurringContractListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C7CC12DE9290600418F12 /* RecurringContractListView.swift */; };
 		1AA9A5A6C5CBF7AC9A579925 /* TechTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF502C194552003EB3DB /* TechTableView.swift */; };
@@ -113,6 +110,7 @@
 		215D78E178B6BB16C938B566 /* AddNewTaskToNewJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C7CD72DEB989E00418F12 /* AddNewTaskToNewJob.swift */; };
 		21908C6C4F930BA88E465256 /* BodyOfWaterDetailStartUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D89EDC52C306FB200178F32 /* BodyOfWaterDetailStartUpView.swift */; };
 		21DB78B5EB9EFA4EFFE9F7C3 /* UserPurchasedItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE892C194552003EB3DB /* UserPurchasedItems.swift */; };
+		21EAFC85B713487CA893B736 /* DashboardComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */; };
 		2239ACE2DCF738573FDEE2E2 /* ShoppingListItemCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF182C194552003EB3DB /* ShoppingListItemCardView.swift */; };
 		22BEDE0E932266B4B916ED7E /* PayrollCSVExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893EFC2FC0A67800791025 /* PayrollCSVExportService.swift */; };
 		2341315148B96C6F50CFEDF0 /* PNLDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D1452C19457D003EB3DB /* PNLDetailView.swift */; };
@@ -192,6 +190,7 @@
 		3C9BF4F1D683BD6CA38F77BB /* CompanyUserViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF372C194552003EB3DB /* CompanyUserViewModel.swift */; };
 		3D02676841008EDB040148FA /* ModifyRecurringRouteViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D27756A2C462C1400AD0C28 /* ModifyRecurringRouteViewModel.swift */; };
 		3D1CDAC70A1A0726C9B1F7A6 /* ServiceLocationStartUpViewInField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF265B2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift */; };
+		D7A023400000000000000002 /* FieldSurveyDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A023400000000000000001 /* FieldSurveyDetails.swift */; };
 		3D42ACFE258788D1B49CA845 /* PhotoViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0CA82C2BD35300AD2B67 /* PhotoViewModel.swift */; };
 		3D87926DDC8BC8D4852FD5B8 /* ReceiptDatabaseViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE9B2C194552003EB3DB /* ReceiptDatabaseViewModel.swift */; };
 		3DEF8F240E97D561B627A640 /* Job+ProductionDataService+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D86C79C2D0140EA00DD844A /* Job+ProductionDataService+Extension.swift */; };
@@ -341,6 +340,7 @@
 		6467623EACB79C6527D67A09 /* DripDropImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0CAC2C2BD3E600AD2B67 /* DripDropImage.swift */; };
 		64E2673B9F53139DE400A7B2 /* DripDropImageError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0CAE2C2BD40B00AD2B67 /* DripDropImageError.swift */; };
 		65770D961311CE9926170715 /* ZoomableScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0CB42C2BD47D00AD2B67 /* ZoomableScrollView.swift */; };
+		657E77F10393454D8B55AB24 /* CompanyRouteDetailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */; };
 		65AB41AD17AE263F54EB9380 /* ImageDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF672C194552003EB3DB /* ImageDisplay.swift */; };
 		65C6F1CDC21FF99A55C8FDF2 /* EditEquipmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDEC2C194552003EB3DB /* EditEquipmentView.swift */; };
 		65FE16867D1B05BCEE8A1C2F /* ServiceStopTaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEFC2C194552003EB3DB /* ServiceStopTaskView.swift */; };
@@ -519,8 +519,6 @@
 		6D38CFD72C194552003EB3DB /* JobTemplateSettingsVIew.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE362C194552003EB3DB /* JobTemplateSettingsVIew.swift */; };
 		6D38CFD82C194552003EB3DB /* JobManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE382C194552003EB3DB /* JobManager.swift */; };
 		6D38CFD92C194552003EB3DB /* JobViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE392C194552003EB3DB /* JobViewModel.swift */; };
-		F9F5A92971714A2DB60154D3 /* JobListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */; };
-		A840775632BC4A60A1D22939 /* JobListFiltering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */; };
 		6D38CFDA2C194552003EB3DB /* ServiceLocationStartUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE3B2C194552003EB3DB /* ServiceLocationStartUpView.swift */; };
 		6D38CFDB2C194552003EB3DB /* AddNewJobFromRepairRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE3D2C194552003EB3DB /* AddNewJobFromRepairRequest.swift */; };
 		6D38CFDC2C194552003EB3DB /* AddNewJobView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE3E2C194552003EB3DB /* AddNewJobView.swift */; };
@@ -1108,6 +1106,7 @@
 		6DBF26582C1D384400109F5E /* CreateNewJobTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF26572C1D384400109F5E /* CreateNewJobTemplate.swift */; };
 		6DBF265A2C1D3E7000109F5E /* JobTemplateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF26592C1D3E7000109F5E /* JobTemplateViewModel.swift */; };
 		6DBF265C2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF265B2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift */; };
+		D7A023400000000000000003 /* FieldSurveyDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A023400000000000000001 /* FieldSurveyDetails.swift */; };
 		6DBF265E2C1D63B700109F5E /* ServiceStopCheckListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF265D2C1D63B700109F5E /* ServiceStopCheckListView.swift */; };
 		6DBF26602C1E3A8D00109F5E /* CompanyUserRateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF265F2C1E3A8D00109F5E /* CompanyUserRateSheet.swift */; };
 		6DBF26622C1E5D5100109F5E /* EditRateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DBF26612C1E5D5100109F5E /* EditRateSheet.swift */; };
@@ -1317,6 +1316,7 @@
 		8CD45DE46EC51D9038B0D77E /* AddNewScheduleServiceStopToNewJobView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C7CDB2DEB9FBD00418F12 /* AddNewScheduleServiceStopToNewJobView.swift */; };
 		8CF55035AC559B9F932AB715 /* CreateCompanyRoles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEBC2C194552003EB3DB /* CreateCompanyRoles.swift */; };
 		8D022C13D14C2B2CCC2671FF /* AllCompanyRouteTechStopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DEFCECC2DD9C1360009A7DA /* AllCompanyRouteTechStopView.swift */; };
+		8D4394BFE66F4A75879DABE3 /* JobListFiltering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */; };
 		8D8A80CD74BCF768620C2A12 /* MangeStripeSubscriptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCF602A2EC8DB4700FCDA13 /* MangeStripeSubscriptionsView.swift */; };
 		8DD6F552F8C3E614A6F382AA /* TestDataView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCF60112EC4565600FCDA13 /* TestDataView.swift */; };
 		8DE971141866AE096550844D /* VehicleCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE1A2C194552003EB3DB /* VehicleCardView.swift */; };
@@ -1359,6 +1359,7 @@
 		9869358BA7C21E07068F8E2A /* ReadingsAndDosagesListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DAAD45B2F2B3B3600E68FC1 /* ReadingsAndDosagesListViewModel.swift */; };
 		986FDDACB031F3BEADC8E923 /* BankDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7E376B2C82735200DB9B5D /* BankDetailView.swift */; };
 		98B23E35DBA29378AD5273C1 /* BasicFunctions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D27756C2C46337200AD0C28 /* BasicFunctions.swift */; };
+		9928E5A360364B0EA9B6B58F /* CompanyRouteDetailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */; };
 		9A0BDFDBC666289AD38F46CE /* StopDataChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEFE2C194552003EB3DB /* StopDataChartView.swift */; };
 		9A3F8E26BB1E9857DC9C9C8D /* ChemicalRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEAD2C194552003EB3DB /* ChemicalRow.swift */; };
 		9A4BB03784D5FB5ADEC9C275 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 6D38D1E92C1954D0003EB3DB /* FirebaseFunctions */; };
@@ -1404,12 +1405,15 @@
 		A64AFA77B261F9B65C0083C7 /* OtherCompanyProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D57CF1F2C3A5F470099C9CE /* OtherCompanyProfileView.swift */; };
 		A661C8E6194158934939FA66 /* FileLogicManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE272C194552003EB3DB /* FileLogicManager.swift */; };
 		A6A758E6B9D8EE8D645851AA /* JobTaskCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DABF7E72CF25552009D99F4 /* JobTaskCardView.swift */; };
+		A70B00C1A70B00C1A70B0001 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
+		A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
 		A70DCFDCE0C23FE46EDC8BE3 /* EditSubscriptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D97D7192EDEAB430001D87A /* EditSubscriptionView.swift */; };
 		A7472B4B73CBBD7FE6AC11A4 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDAF2C194552003EB3DB /* SignInView.swift */; };
 		A75FCFFB32DCF820A7885494 /* AddJobPlannedServiceStopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F362FC28B0400791025 /* AddJobPlannedServiceStopView.swift */; };
 		A77E186E6B33D695891D5F5F /* SignUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDB12C194552003EB3DB /* SignUpView.swift */; };
 		A7A511F6D91418D18E51BF9F /* AccountsPayableViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDB62C194552003EB3DB /* AccountsPayableViewModel.swift */; };
 		A818818A0BE5345E121BABCF /* Customer+ProductionDataService+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D86C78F2CFD448E00DD844A /* Customer+ProductionDataService+Extension.swift */; };
+		A840775632BC4A60A1D22939 /* JobListFiltering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */; };
 		A93114ACE7F0835D14FEE85C /* WaterLevelLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D1302C19457D003EB3DB /* WaterLevelLoadingView.swift */; };
 		AA5B4A65EB60B764129A0855 /* ServiceStopListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEF82C194552003EB3DB /* ServiceStopListView.swift */; };
 		AB7D00C671598FA66B37FDEB /* CompanyPaySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893ED82FBC0EEA00791025 /* CompanyPaySettingsView.swift */; };
@@ -1449,6 +1453,7 @@
 		B7DFFF9803D84B2424010D67 /* CompanyWorkTypeListFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893EE62FBD6BF300791025 /* CompanyWorkTypeListFilter.swift */; };
 		B7FA8ACA2DD550E6B5596C0E /* TextFieldModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D57CF1B2C3A053D0099C9CE /* TextFieldModifiers.swift */; };
 		B854430FD586C6F6DEA18535 /* ProductionDataService+DeleteExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D57CF122C39F90A0099C9CE /* ProductionDataService+DeleteExtension.swift */; };
+		B85FBEDF406A48B487A52685 /* CompanyDashboardSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */; };
 		B9BD7246CF6D4C228590CABA /* PhotoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0C902C29B00800AD2B67 /* PhotoView.swift */; };
 		B9BE372C9C8B95B929ECA0DE /* JobTemplateActionSharedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F402FC2BCF500791025 /* JobTemplateActionSharedViews.swift */; };
 		BAAB84D81EFBD006D8F41EA5 /* ExternalRouteListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D2E81B92C584BA2008543CB /* ExternalRouteListView.swift */; };
@@ -1498,6 +1503,7 @@
 		C769ADB4129D43FE6D47B1E7 /* CompanyCardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC4D5692C4B69C5002A877A /* CompanyCardViewModel.swift */; };
 		C7FE7CBFC607D8498B6C28B0 /* RecurringRouteManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEC32C194552003EB3DB /* RecurringRouteManager.swift */; };
 		C816D5FC13FDBA5779910034 /* ShoppingListManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF142C194552003EB3DB /* ShoppingListManager.swift */; };
+		C89A8A4F9955449AB6D7397D /* CompanyDashboardSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */; };
 		C9255C1E0E87B20BC684FF50 /* EditTechViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF392C194552003EB3DB /* EditTechViewModel.swift */; };
 		CA1C9DF94CDFF9A1DA94F220 /* AddNewJobView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE3E2C194552003EB3DB /* AddNewJobView.swift */; };
 		CAB80610F38C48E1A08A27BE /* ActiveRouteCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0EB2C19457D003EB3DB /* ActiveRouteCardView.swift */; };
@@ -1529,6 +1535,7 @@
 		D1C94EE130F8E146BAF6153A /* RoleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEB72C194552003EB3DB /* RoleManager.swift */; };
 		D29D98DD1A0721EBC2B2F05F /* IndustryTypePickerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D18D7302C3F554100611811 /* IndustryTypePickerViewModel.swift */; };
 		D2D436A384E1148E99109928 /* RecurringRouteViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CEC42C194552003EB3DB /* RecurringRouteViewModel.swift */; };
+		D2EA2B339E554ECDA0C8C675 /* CompanyDashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */; };
 		D34B725BCA554102287F1771 /* ProfitAndLoss.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D11E2C19457D003EB3DB /* ProfitAndLoss.swift */; };
 		D3BAF9A10C53716C77BC433E /* CreateJobFromTemplateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F502FC3515A00791025 /* CreateJobFromTemplateSheet.swift */; };
 		D3FF5B164231AB1F347D2993 /* CreateLaborContractInvoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C7CD02DE960D200418F12 /* CreateLaborContractInvoice.swift */; };
@@ -1565,6 +1572,7 @@
 		DC7FF47B5C1A17AA60A4556E /* ReceiptFileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE282C194552003EB3DB /* ReceiptFileManager.swift */; };
 		DCEEC476EE3452D1DD8F635A /* InventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D12A2C19457D003EB3DB /* InventoryView.swift */; };
 		DD1E9F6FB709E10AE26F7126 /* ToDoDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF302C194552003EB3DB /* ToDoDetailView.swift */; };
+		DD35BDF3EE9646C5B40876C6 /* CompanyManagerDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */; };
 		DDAD97F4D200609990A726ED /* EmployeeDailyDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE032C194552003EB3DB /* EmployeeDailyDashboard.swift */; };
 		DDB0D48AA6B91752B97D6FF7 /* SentRecurringLaborContractListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA53ABB2D0BEB510065D233 /* SentRecurringLaborContractListView.swift */; };
 		DE774B1C1165919E2A716B97 /* CreateNewLaborContractView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DABF7F22CF2EE25009D99F4 /* CreateNewLaborContractView.swift */; };
@@ -1584,6 +1592,7 @@
 		E17F90D60260023603E21F71 /* ServiceLocation+ProductionDataService+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC8CCF02D0500AF00EDAB55 /* ServiceLocation+ProductionDataService+Extension.swift */; };
 		E1E02D9D5D4498F7B0CEFAB7 /* SignInLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0F22C19457D003EB3DB /* SignInLoadingView.swift */; };
 		E1E66BAF8F752524446E05DB /* LayoutExperienceSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE512C194552003EB3DB /* LayoutExperienceSetting.swift */; };
+		E1EB818F89DE4FCBA52037D9 /* JobListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */; };
 		E214AF44B654EA2208E512FA /* RecentlyOpenedList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC6913B2C3D70CC00633424 /* RecentlyOpenedList.swift */; };
 		E21C9602250482A463233316 /* ActiveRouteDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0EC2C19457D003EB3DB /* ActiveRouteDetailView.swift */; };
 		E27DF397B4255C5F456C4EDA /* BankListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7E37692C82734600DB9B5D /* BankListView.swift */; };
@@ -1618,11 +1627,13 @@
 		EA73496B89F68E642ECAE8DB /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0D82C19456F003EB3DB /* Utilities.swift */; };
 		EAADC4B94130F144F975835B /* SquareSnapShot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D1062C19457D003EB3DB /* SquareSnapShot.swift */; };
 		EABB4B2FA45D5FB9EEE5B3A5 /* EquipmentViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE0C2C194552003EB3DB /* EquipmentViewModel.swift */; };
+		EADB23B1AA73488E99C4F96B /* CompanyManagerDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */; };
 		EAE854D466A64ABA4C17A0AF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF0C2C194552003EB3DB /* SettingsView.swift */; };
 		EB4A08C5BD754F4951DD0129 /* CustomerFileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE262C194552003EB3DB /* CustomerFileManager.swift */; };
 		EB4B2442366CFCDA6BAEEF27 /* RecurringLaborContractInvoiceCardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D8BFD1B2DECD4CC006525A2 /* RecurringLaborContractInvoiceCardViewModel.swift */; };
 		EB6BAFF43DCE06E95BB7445D /* TwoColumnMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE662C194552003EB3DB /* TwoColumnMenuView.swift */; };
 		EB86DC45B5B7D99DF08A3657 /* BillingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDB92C194552003EB3DB /* BillingViewModel.swift */; };
+		EB9F0E0DD7B04EA6B356F2D6 /* DashboardComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */; };
 		EBA16C6F98D12F426AD70D34 /* SideBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE642C194552003EB3DB /* SideBarView.swift */; };
 		EBC76DF20D37C942F527DBF8 /* FileManager+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6E0CAA2C2BD3C700AD2B67 /* FileManager+Extension.swift */; };
 		EBFFCAA5A022967E6A8A0043 /* CustomerProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDE52C194552003EB3DB /* CustomerProfileView.swift */; };
@@ -1664,6 +1675,7 @@
 		F83833C697DA608CB163D0E7 /* PayEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893EDA2FBC0F2600791025 /* PayEngine.swift */; };
 		F8645D8B77F9CF12DBBE9ABF /* UniversalEquipment+ProductionDataService+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D86C7B52D03D38300DD844A /* UniversalEquipment+ProductionDataService+Extension.swift */; };
 		F989109D1F39B0E4D86D77AD /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0F62C19457D003EB3DB /* CalendarView.swift */; };
+		F9F5A92971714A2DB60154D3 /* JobListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */; };
 		FA28959402E8A0D17C474CCF /* OtherCompanyProfileViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DAAD4502F2ADB7B00E68FC1 /* OtherCompanyProfileViewModel.swift */; };
 		FA3DF67D13C6A564707A566E /* RecurringServiceStopCompanyNameCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DDC23882C4C6E0300871FC8 /* RecurringServiceStopCompanyNameCardView.swift */; };
 		FA43E97A2C4665378DB3FF57 /* TechPickerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF4E2C194552003EB3DB /* TechPickerScreen.swift */; };
@@ -1686,20 +1698,13 @@
 		FF88C628F7A6C0139D8ABABB /* AssocatedBusiness+DS+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C7CD52DEAA63C00418F12 /* AssocatedBusiness+DS+Extension.swift */; };
 		FF9142B721FC3C8B46D3FC9B /* RecurringLaborContractInvoiceCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D8BFD162DECD437006525A2 /* RecurringLaborContractInvoiceCardView.swift */; };
 		FFB2B214B89A4DE88C9D747E /* JobView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CE462C194552003EB3DB /* JobView.swift */; };
-		B85FBEDF406A48B487A52685 /* CompanyDashboardSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */; };
-		C89A8A4F9955449AB6D7397D /* CompanyDashboardSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */; };
-		D2EA2B339E554ECDA0C8C675 /* CompanyDashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */; };
-		1953283342244AC48F115AAE /* CompanyDashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */; };
-		EADB23B1AA73488E99C4F96B /* CompanyManagerDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */; };
-		DD35BDF3EE9646C5B40876C6 /* CompanyManagerDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */; };
-		EB9F0E0DD7B04EA6B356F2D6 /* DashboardComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */; };
-		21EAFC85B713487CA893B736 /* DashboardComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */; };
-		657E77F10393454D8B55AB24 /* CompanyRouteDetailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */; };
-		9928E5A360364B0EA9B6B58F /* CompanyRouteDetailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-        A70B00C1A70B00C1A70B0003 /* ReportRuntime */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ReportRuntime; sourceTree = "<group>"; };
+		223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyManagerDashboard.swift; sourceTree = "<group>"; };
+		2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyDashboardSnapshot.swift; sourceTree = "<group>"; };
+		4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyRouteDetailPresentation.swift; sourceTree = "<group>"; };
+		68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobListFiltering.swift; sourceTree = "<group>"; };
 		6D013F77303B302000A7A658 /* DripDropAdmin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DripDropAdmin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D01C23C2FCB37F70071F1C9 /* CompanyActiveRouteOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyActiveRouteOverviewView.swift; sourceTree = "<group>"; };
 		6D0288DC2DDF7E7D009D7952 /* CreateShoppingListItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateShoppingListItemView.swift; sourceTree = "<group>"; };
@@ -1850,8 +1855,6 @@
 		6D38CE362C194552003EB3DB /* JobTemplateSettingsVIew.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobTemplateSettingsVIew.swift; sourceTree = "<group>"; };
 		6D38CE382C194552003EB3DB /* JobManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobManager.swift; sourceTree = "<group>"; };
 		6D38CE392C194552003EB3DB /* JobViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobViewModel.swift; sourceTree = "<group>"; };
-		7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobListViewModel.swift; sourceTree = "<group>"; };
-		68DA6528A22D411FBA4E8248 /* JobListFiltering.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobListFiltering.swift; sourceTree = "<group>"; };
 		6D38CE3B2C194552003EB3DB /* ServiceLocationStartUpView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServiceLocationStartUpView.swift; sourceTree = "<group>"; };
 		6D38CE3D2C194552003EB3DB /* AddNewJobFromRepairRequest.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AddNewJobFromRepairRequest.swift; sourceTree = "<group>"; };
 		6D38CE3E2C194552003EB3DB /* AddNewJobView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AddNewJobView.swift; sourceTree = "<group>"; };
@@ -2434,6 +2437,7 @@
 		6DBF26572C1D384400109F5E /* CreateNewJobTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateNewJobTemplate.swift; sourceTree = "<group>"; };
 		6DBF26592C1D3E7000109F5E /* JobTemplateViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobTemplateViewModel.swift; sourceTree = "<group>"; };
 		6DBF265B2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceLocationStartUpViewInField.swift; sourceTree = "<group>"; };
+		D7A023400000000000000001 /* FieldSurveyDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldSurveyDetails.swift; sourceTree = "<group>"; };
 		6DBF265D2C1D63B700109F5E /* ServiceStopCheckListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceStopCheckListView.swift; sourceTree = "<group>"; };
 		6DBF265F2C1E3A8D00109F5E /* CompanyUserRateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyUserRateSheet.swift; sourceTree = "<group>"; };
 		6DBF26612C1E5D5100109F5E /* EditRateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditRateSheet.swift; sourceTree = "<group>"; };
@@ -2540,11 +2544,10 @@
 		6DFBD8842F39A00800D560EC /* MasterRoleManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterRoleManager.swift; sourceTree = "<group>"; };
 		6DFBD8882F3B01DE00D560EC /* ServiceStopDetailView3.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceStopDetailView3.swift; sourceTree = "<group>"; };
 		6DFBD88A2F3B041E00D560EC /* CustomerDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerDetailView.swift; sourceTree = "<group>"; };
-		2E045538E47F43F4B94872D6 /* CompanyDashboardSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyDashboardSnapshot.swift; sourceTree = "<group>"; };
-		F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyDashboardViewModel.swift; sourceTree = "<group>"; };
-		223D42F2808F4037B9B32924 /* CompanyManagerDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyManagerDashboard.swift; sourceTree = "<group>"; };
+		7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobListViewModel.swift; sourceTree = "<group>"; };
+		A70B00C1A70B00C1A70B0003 /* ReportRuntime */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ReportRuntime; sourceTree = "<group>"; };
 		BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardComponents.swift; sourceTree = "<group>"; };
-		4F34E90FA0EF478093CC4043 /* CompanyRouteDetailPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyRouteDetailPresentation.swift; sourceTree = "<group>"; };
+		F59081E89B174ADBBA4AF147 /* CompanyDashboardViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyDashboardViewModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -3202,6 +3205,7 @@
 			children = (
 				6D38CE3B2C194552003EB3DB /* ServiceLocationStartUpView.swift */,
 				6DBF265B2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift */,
+				D7A023400000000000000001 /* FieldSurveyDetails.swift */,
 				6D89EDC32C3062EE00178F32 /* EquipmentDetailStartUpView.swift */,
 				6D89EDC52C306FB200178F32 /* BodyOfWaterDetailStartUpView.swift */,
 			);
@@ -3531,7 +3535,7 @@
 			children = (
 				6D38CEB22C194552003EB3DB /* Report */,
 				6D38CEB32C194552003EB3DB /* ReportManager.swift */,
-                A70B00C1A70B00C1A70B0003 /* ReportRuntime */,
+				A70B00C1A70B00C1A70B0003 /* ReportRuntime */,
 				6D38CEB42C194552003EB3DB /* ReportViewModel.swift */,
 			);
 			path = Report;
@@ -5335,7 +5339,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                A70B00C1A70B00C1A70B0001 /* ReportRuntime in Resources */,
+				A70B00C1A70B00C1A70B0001 /* ReportRuntime in Resources */,
 				1C3D67FBE291F211AFF10010 /* GoogleService-Info.plist in Resources */,
 				83D965EB728BCDA65F825BF3 /* GoogleService-Info-Dev.plist in Resources */,
 				ABDB2BA12255828DE1C9845A /* GoogleService-Info-prod.plist in Resources */,
@@ -5348,7 +5352,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */,
+				A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */,
 				6DCE41902D8236A8008A26AC /* GoogleService-Info.plist in Resources */,
 				6D5A2B892F240A2E002478E9 /* GoogleService-Info-Dev.plist in Resources */,
 				6D38CD8E2C19442B003EB3DB /* Preview Assets.xcassets in Resources */,
@@ -5802,6 +5806,7 @@
 				CD19B43B79394B830798A182 /* FormLabels.swift in Sources */,
 				736CFAD477A4DA71760DBBAF /* IndustryTypePicker.swift in Sources */,
 				3D1CDAC70A1A0726C9B1F7A6 /* ServiceLocationStartUpViewInField.swift in Sources */,
+				D7A023400000000000000002 /* FieldSurveyDetails.swift in Sources */,
 				A75FCFFB32DCF820A7885494 /* AddJobPlannedServiceStopView.swift in Sources */,
 				0DDF5C5488B4611149DABCF8 /* UserRoleView.swift in Sources */,
 				245B7E5F2BBB0BCEED0905F8 /* AppDelegate.swift in Sources */,
@@ -6634,6 +6639,7 @@
 				6D3A6F832CF9840800F4D0A9 /* FormLabels.swift in Sources */,
 				6D38CF712C194552003EB3DB /* IndustryTypePicker.swift in Sources */,
 				6DBF265C2C1D438700109F5E /* ServiceLocationStartUpViewInField.swift in Sources */,
+				D7A023400000000000000003 /* FieldSurveyDetails.swift in Sources */,
 				6D893F372FC28B0400791025 /* AddJobPlannedServiceStopView.swift in Sources */,
 				6D38D0412C194553003EB3DB /* UserRoleView.swift in Sources */,
 				6D38CFE52C194552003EB3DB /* AppDelegate.swift in Sources */,
@@ -7370,7 +7376,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 64;
+				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;
@@ -7432,7 +7438,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 64;
+				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;
@@ -7561,7 +7567,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 64;
+				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;
@@ -7682,7 +7688,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 64;
+				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;

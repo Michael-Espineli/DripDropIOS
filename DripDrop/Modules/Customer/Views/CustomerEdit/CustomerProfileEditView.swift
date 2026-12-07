@@ -236,7 +236,7 @@ extension CustomerProfileEditView {
                                 .padding(8)
                             } else {
                                 HStack{
-                                    Text("Induvidual")
+                                    Text("Individual")
                                     Image(systemName: "person.fill")
                                 }
                                 .padding(8)

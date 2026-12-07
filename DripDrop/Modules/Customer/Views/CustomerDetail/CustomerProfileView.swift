@@ -37,6 +37,7 @@ struct CustomerProfileView: View {
                     } else {
                         image
                         info
+                        attachmentsCard
                     }
                 }
             }
@@ -107,12 +108,27 @@ extension CustomerProfileView {
             WorkspaceIdentityHeader(title: customer.displayAsCompany ? (customer.company ?? "Customer") : "\(customer.firstName) \(customer.lastName)", eyebrow: "Customer profile", systemImage: "person.crop.circle")
             accountLinkCard(customer)
             contactCard(customer)
+            attachmentsCard
             addressCard(customer)
 
             CustomerBillingView(
                 dataService: dataService,
                 customer: customer
             )
+        }
+    }
+
+    @ViewBuilder
+    private var attachmentsCard: some View {
+        if let companyId = masterDataManager.currentCompany?.id, masterDataManager.hasCompanyPermission("10") {
+            profileSection(title: "Attachments", systemImage: "paperclip", tint: .blue) {
+                CustomerAttachmentsView(
+                    companyId: companyId,
+                    customerId: customerId,
+                    canEdit: masterDataManager.hasCompanyPermission("14")
+                )
+                .id("\(companyId)/\(customerId)")
+            }
         }
     }
 
@@ -720,6 +736,191 @@ extension CustomerProfileView {
                     .padding(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
                 }
             }
+        }
+    }
+}
+
+private struct CustomerAttachmentsView: View {
+    @EnvironmentObject private var dataService: ProductionDataService
+    let companyId: String
+    let customerId: String
+    let canEdit: Bool
+
+    @State private var links: [CustomerAttachment]?
+    @State private var editor: CustomerAttachment?
+    @State private var toRemove: CustomerAttachment?
+    @State private var removingLink = false
+    @State private var loadError = false
+    @State private var removeError = false
+    @State private var reloadCount = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if loadError {
+                Text("Could not load attachments.")
+                    .foregroundStyle(.secondary)
+                Button("Try again") { reloadCount += 1 }
+            } else if let links {
+                if links.isEmpty {
+                    Text("No attachment links yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(links) { attachment in
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let url = CustomerAttachment.webURL(attachment.url) {
+                                Link(destination: url) {
+                                    Label(attachment.name, systemImage: "arrow.up.right.square")
+                                        .font(.subheadline.weight(.semibold))
+                                        .frame(minHeight: 44, alignment: .leading)
+                                }
+                            } else {
+                                Text("\(attachment.name) (invalid link)")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            if !attachment.description.isEmpty {
+                                Text(attachment.description)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if canEdit {
+                            Menu {
+                                Button { editor = attachment } label: { Label("Edit link", systemImage: "pencil") }
+                                Button(role: .destructive) { toRemove = attachment } label: { Label("Remove link", systemImage: "trash") }
+                            } label: {
+                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Actions for \(attachment.name)")
+                            .disabled(removingLink)
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Loading attachments…")
+            }
+
+            if canEdit && !loadError {
+                Button {
+                    editor = CustomerAttachment(id: UUID().uuidString, name: "", url: "", description: "")
+                } label: {
+                    Label("Add link", systemImage: "plus")
+                        .modifier(AddButtonModifier())
+                }
+                .disabled(removingLink)
+            }
+        }
+        .task(id: reloadCount) {
+            loadError = false
+            do {
+                for try await links in dataService.customerAttachments(companyId: companyId, customerId: customerId) {
+                    self.links = links
+                }
+            } catch {
+                if !Task.isCancelled { loadError = true }
+            }
+        }
+        .sheet(item: $editor) { attachment in
+            CustomerAttachmentEditor(attachment: attachment, isNew: attachment.name.isEmpty) { attachment, isNew in
+                try await dataService.saveCustomerAttachment(companyId: companyId, customerId: customerId, attachment: attachment, isNew: isNew)
+            }
+        }
+        .confirmationDialog("Remove attachment link?", isPresented: Binding(
+            get: { toRemove != nil },
+            set: { if !$0 { toRemove = nil } }
+        ), titleVisibility: .visible, presenting: toRemove) { attachment in
+            Button("Remove link", role: .destructive) {
+                Task { await remove(attachment) }
+            }
+        } message: { attachment in
+            Text("Remove “\(attachment.name)” from this customer profile?")
+        }
+        .alert("Could not remove this link.", isPresented: $removeError) {
+            Button("OK", role: .cancel) { }
+        }
+    }
+
+    private func remove(_ attachment: CustomerAttachment) async {
+        guard canEdit, !removingLink else { return }
+        removingLink = true
+        defer { removingLink = false }
+        do {
+            try await dataService.removeCustomerAttachment(companyId: companyId, customerId: customerId, attachmentId: attachment.id)
+        } catch {
+            removeError = true
+        }
+    }
+}
+
+private struct CustomerAttachmentEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var attachment: CustomerAttachment
+    let isNew: Bool
+    let save: (CustomerAttachment, Bool) async throws -> Void
+
+    @State private var isSaving = false
+    @State private var errorMessage = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $attachment.name)
+                TextField("Link URL", text: $attachment.url)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Description (optional)", text: $attachment.description, axis: .vertical)
+                    .lineLimit(2...5)
+                if !errorMessage.isEmpty {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+            .disabled(isSaving)
+            .navigationTitle(isNew ? "Add attachment link" : "Edit attachment link")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving…" : "Save") { Task { await submit() } }
+                        .disabled(isSaving)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func submit() async {
+        guard !isSaving else { return }
+        var link = attachment
+        link.name = link.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        link.description = link.description.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !link.name.isEmpty, link.name.utf16.count <= 120 else {
+            errorMessage = "Enter a name between 1 and 120 characters."
+            return
+        }
+        guard let url = CustomerAttachment.webURL(link.url) else {
+            errorMessage = "Enter a valid link beginning with https:// or http://."
+            return
+        }
+        guard link.description.utf16.count <= 1000 else {
+            errorMessage = "Use 1,000 characters or fewer for the description."
+            return
+        }
+        link.url = url.absoluteString
+
+        isSaving = true
+        errorMessage = ""
+        defer { isSaving = false }
+        do {
+            try await save(link, isNew)
+            dismiss()
+        } catch {
+            errorMessage = "Could not save this link. Try again."
         }
     }
 }

@@ -42,6 +42,7 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
     var jobId : String //Seen
     var jobName : String? //Seen
     var serviceNotes : String?
+    var fieldSurvey: FieldSurveyDetails? = nil
     var serviceAgreementId: String? = nil
     var salesAgreementId: String? = nil
     var agreementId: String? = nil
@@ -226,6 +227,7 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
             case jobId = "jobId"
             case jobName = "jobName"
             case serviceNotes = "serviceNotes"
+            case fieldSurvey
             case serviceAgreementId = "serviceAgreementId"
             case salesAgreementId = "salesAgreementId"
             case agreementId = "agreementId"

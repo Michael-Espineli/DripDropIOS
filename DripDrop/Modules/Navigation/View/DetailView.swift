@@ -73,6 +73,7 @@ struct DetailView: View {
                     case .taskGroups:
                         if let selectedTaskGroup = masterDataManager.selectedTaskGroup {
                             TaskGroupDetailView(dataService: dataService, taskGroup: selectedTaskGroup)
+                                .id(selectedTaskGroup.id)
                         } else {
                             Text("Select a Task Group")
                         }
@@ -124,7 +125,8 @@ struct DetailView: View {
                         }
                     case .genericItems:
                         if let genericItem = masterDataManager.selectedGenericItem {
-                            Text("\(genericItem.productDisplayName)")
+                            GenericItemDetailView(item: genericItem, dataService: dataService)
+                                .id(genericItem.id)
                         } else {
                             Text("Select a Product")
                         }

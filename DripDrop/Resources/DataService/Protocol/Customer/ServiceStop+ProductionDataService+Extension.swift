@@ -491,6 +491,18 @@ extension ProductionDataService {
         ])
     }
 
+    func getFieldSurveyDetails(companyId: String, stopId: String) async throws -> FieldSurveyDetails? {
+        let document = try await serviceStopDocument(serviceStopId: stopId, companyId: companyId).getDocument()
+        guard let data = document.get("fieldSurvey") as? [String: Any] else { return nil }
+        return try Firestore.Decoder().decode(FieldSurveyDetails.self, from: data)
+    }
+
+    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws {
+        let data = try Firestore.Encoder().encode(survey)
+        try await serviceStopDocument(serviceStopId: stopId, companyId: companyId)
+            .updateData(["fieldSurvey": data])
+    }
+
     func updateInitialSurveyServiceAgreementRecommendation(
         companyId: String,
         serviceStopId: String,

@@ -44,6 +44,7 @@ struct BodyOfWater:Identifiable, Codable,Equatable,Hashable{
     var width:[String]?
     var photoUrls:[DripDropStoredImage]?
     var lastFilled:Date
+    var fieldSurveyProfile: FieldSurveyWaterProfile?
     var isActive:Bool
     init(
         id: String,
@@ -92,6 +93,7 @@ struct BodyOfWater:Identifiable, Codable,Equatable,Hashable{
             case width = "width"
             case photoUrls = "photoUrls"
             case lastFilled = "lastFilled"
+            case fieldSurveyProfile
             case isActive = "isActive"
 
         }

@@ -63,10 +63,14 @@ struct AdminDashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
-                summaryGrid
-                developmentGrid
-                communicationGrid
-                quickActions
+                if selectedSection == .documentation {
+                    documentation
+                } else {
+                    summaryGrid
+                    developmentGrid
+                    communicationGrid
+                    quickActions
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
@@ -173,6 +177,59 @@ struct AdminDashboardView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private var documentation: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            AdminSectionPanel(title: "Company Settings") {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Use this reference to find company policies, reusable templates, and settings inside everyday workflows.")
+                        .foregroundStyle(AdminPalette.mutedText)
+
+                    documentationRow("Web", "The Settings hub has company information, plans, permissions, templates, billing, payroll, purchasing, reports, and migration tools. Leads, Sales, Routing, and Company Users also have their own controls.")
+                    documentationRow("iOS", "Classic Company Settings includes display preferences and Approved-Part Invoices. The reimagined layout gives Product Catalog and Vendor Items separate entries. Both layouts link to company info, email, templates, roles, reports, and payroll.")
+                    documentationRow("Personal preferences", "Company switching, display preferences, sidebar order, account security, and contractor mileage prompts apply to the signed-in user.")
+                }
+            }
+
+            AdminSectionPanel(title: "Proposed Settings Layout") {
+                VStack(alignment: .leading, spacing: 14) {
+                    documentationRow("Company & Plan", "Company information, service coverage, public profile, and the Drip Drop subscription.")
+                    documentationRow("People & Access and Customers & Leads", "Roles, invitations, onboarding, lead sources, and customer tags.")
+                    documentationRow("Field Operations and Communications", "Routes, mileage, offered work, service templates, email, and text drafts.")
+                    documentationRow("Customer Billing & Sales and Payroll", "Stripe setup, invoice defaults, service agreements, pay rules, and technician rates.")
+                    documentationRow("Products & Purchasing and Data & Tools", "Catalogs, vendors, uploads, exports, reports, and accounting links.")
+                }
+            }
+
+            AdminSectionPanel(title: "Settings Review Priorities") {
+                VStack(alignment: .leading, spacing: 14) {
+                    documentationRow("Agreement billing", "Check that the Stripe Billing control and the subscription default in Company Settings agree.")
+                    documentationRow("Payroll access", "Check Payroll Settings visibility for the same role on web and in both iOS layouts.")
+                    documentationRow("Company profile", "Use one editor for contact and coverage fields shared by Company Information and Public Page.")
+                }
+            }
+
+            if let documentationURL = URL(string: "https://dripdrop-poolapp.com/admin/documentation") {
+                Link(destination: documentationURL) {
+                    Label("Open Full Admin Documentation", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(AdminSecondaryButtonStyle())
+            }
+        }
+    }
+
+    private func documentationRow(_ title: String, _ description: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AdminPalette.text)
+                .accessibilityAddTraits(.isHeader)
+            Text(description)
+                .font(.subheadline)
+                .foregroundStyle(AdminPalette.mutedText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func adaptiveColumns(minimum: CGFloat) -> [GridItem] {

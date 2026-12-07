@@ -653,6 +653,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     
     func uploadRecurringServiceStop(companyId:String,recurringServiceStop : RecurringServiceStop) async throws
     func uploadRoute(companyId:String,recurringRoute:RecurringRoute) async throws
+    func updatePlannedRouteDescription(companyId: String, routeId: String, description: String) async throws
     func addNewRecurringServiceStop(companyId:String,recurringServiceStop:RecurringServiceStop) async throws ->(String?)
     
     func addNewRecurringServiceStopFromLaborContract(
@@ -1306,6 +1307,10 @@ protocol ProductionDataServiceProtocol: Equatable {
     func updateServiceStop(companyId:String,user:DBUser,originalServiceStop:ServiceStop,newServiceStop:ServiceStop) async throws // Developer Break Out into Induvidual and Delete
     func updateServiceStopAddress(companyId:String,serviceStopId:String,address:Address) async throws
     func updateServiceStopServiceNotes(companyId:String,serviceStopId:String,serviceNotes:String) async throws
+    func getFieldSurveyDetails(companyId: String, stopId: String) async throws -> FieldSurveyDetails?
+    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws
+    func updateFieldSurveyAccess(companyId: String, locationId: String, access: FieldSurveyAccess?, contact: Contact?) async throws
+
     func updateInitialSurveyServiceAgreementRecommendation(
         companyId: String,
         serviceStopId: String,
@@ -1480,6 +1485,13 @@ protocol ProductionDataServiceProtocol: Equatable {
     func getShiftByUserIdBetweenDates(companyId:String, userId:String, start:Date, end:Date) async throws -> [WorkShift]
     func getNextShiftByUserId(companyId:String, userId:String, count:Int) async throws -> [WorkShift]
     func uploadCustomer(companyId:String,customer : Customer) async throws
+    func createCustomerWithLocation(
+        companyId: String,
+        customer: Customer,
+        serviceLocation: ServiceLocation,
+        bodyOfWater: BodyOfWater,
+        equipment: [Equipment]
+    ) async throws
     
     func upLoadActiveRouteLocation(companyId:String,activeRouteId:String,location: ActiveRouteLocation) async throws
     func upLoadActiveRouteLog(companyId:String,activeRouteId:String, log: ActiveRouteLog) async throws

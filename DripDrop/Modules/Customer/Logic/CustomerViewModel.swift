@@ -56,12 +56,24 @@ enum CustomerSortOptions:String, CaseIterable{
     }
 }
 
+enum NewCustomerSaveState {
+    case idle, saving, saved
+}
+
+struct NewCustomerError: Identifiable {
+    let id = UUID()
+    let message: String
+}
+
 @MainActor
 final class CustomerViewModel:ObservableObject{
     let dataService:any ProductionDataServiceProtocol
     init(dataService:any ProductionDataServiceProtocol){
         self.dataService = dataService
     }
+    @Published private(set) var newCustomerSaveState: NewCustomerSaveState = .idle
+    @Published var newCustomerError: NewCustomerError?
+
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //                             Variables
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -478,138 +490,132 @@ final class CustomerViewModel:ObservableObject{
         )
         try await dataService.uploadCustomer(companyId: companyId, customer: finalCustomer)
     }
-    func addNewCustomerWithLocation(customer:Customer,serviceLocation:ServiceLocation,companyId: String) async throws{
-        print("Uploading Customer >> \(customer.firstName)")
-        let customerId = customer.id
-        let serviceLocationId = serviceLocation.id
+    func showNewCustomerError(_ message: String) {
+        newCustomerError = NewCustomerError(message: message)
+    }
+
+    func validateNewCustomer(
+        firstName: String, lastName: String, companyName: String,
+        displayAsCompany: Bool, email: String
+    ) -> Bool {
+        if displayAsCompany {
+            guard !companyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                showNewCustomerError("Enter a company name.")
+                return false
+            }
+        } else {
+            guard !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                showNewCustomerError("Enter the customer’s first name.")
+                return false
+            }
+            guard !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                showNewCustomerError("Enter the customer’s last name.")
+                return false
+            }
+        }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedEmail.isEmpty || isValidEmail(trimmedEmail) else {
+            showNewCustomerError("Enter a valid customer email address.")
+            return false
+        }
+        return true
+    }
+
+    func submitNewCustomer(companyId: String, customer: Customer, serviceLocation: ServiceLocation) {
+        guard newCustomerSaveState == .idle else { return }
+        newCustomerError = nil
+        newCustomerSaveState = .saving
+        Task {
+            do {
+                try await addNewCustomerWithLocation(
+                    companyId: companyId, customer: customer, serviceLocation: serviceLocation
+                )
+                newCustomerSaveState = .saved
+            } catch {
+                newCustomerSaveState = .idle
+                showNewCustomerError(error.userFacingMessage)
+            }
+        }
+    }
+
+    private func addNewCustomerWithLocation(
+        companyId: String, customer: Customer, serviceLocation: ServiceLocation
+    ) async throws {
+        let now = Date()
         let bodyOfWaterId = UUID().uuidString
-        var DBAddress = Address(streetAddress: customer.billingAddress.streetAddress, city: customer.billingAddress.city, state: customer.billingAddress.state, zip: customer.billingAddress.zip,latitude: 0.0,longitude: 0.0)
-        
-        let fulladdress = DBAddress.streetAddress + " " + DBAddress.city + " " + DBAddress.state + " " + DBAddress.zip
-        let fullName = customer.firstName + " " + customer.lastName
-        let geoCoder = CLGeocoder()
-        
- 
+        var location = serviceLocation
+        location.bodiesOfWaterId = [bodyOfWaterId]
 
-        
-        let pushCoordinates = self.Coordinates
-        DBAddress.latitude = pushCoordinates?.latitude ?? 32.8
-        DBAddress.longitude = pushCoordinates?.longitude ?? -117.8
-        print("Received Coordinates from geoCoder : \(String(describing: pushCoordinates))")
-        let finalCustomer:Customer = Customer(id: customerId,
-                                              firstName: customer.firstName,
-                                              lastName: customer.lastName,
-                                              email: customer.email,
-                                              billingAddress: DBAddress,
-                                              phoneNumber: customer.phoneNumber,
-                                              phoneLabel: customer.phoneLabel,
-                                              active: customer.active,
-                                              company: customer.company,
-                                              displayAsCompany: customer.displayAsCompany,
-                                              hireDate: customer.hireDate,
-                                              billingNotes: customer.billingNotes,
-                                              linkedInviteId: UUID().uuidString)
-        try await dataService.uploadCustomer(companyId: companyId, customer: finalCustomer)
-        
-        print("Uploading Service Location For >> \(serviceLocation.customerName)")
-        try await ServiceLocationManager.shared.uploadCustomerServiceLocations(companyId: companyId, customer: finalCustomer,serviceLocation:serviceLocation)
-        
-//        I think with the address auto complete the zip code always exists
-//        geoCoder.geocodeAddressString(fulladdress) {
-//            placemarks, error in
-//            let placemark = placemarks?.first
-//            self.Coordinates = placemark?.location?.coordinate
-//
-//                try? ServiceLocationManager.shared.updateServiceLocationLatLong(companyId: companyId, serviceLocationId: serviceLocationId, lat: placemark?.location?.coordinate.latitude ?? 69, long: placemark?.location?.coordinate.longitude ?? 69)
-// 
-//        }
-        
-        try await dataService.uploadCustomerContact(companyId: companyId, customerId: customerId, contact: serviceLocation.mainContact)
+        let bodyOfWater = BodyOfWater(
+            id: bodyOfWaterId,
+            name: "Main",
+            gallons: "20000",
+            material: "Plaster",
+            customerId: customer.id,
+            serviceLocationId: location.id,
+            notes: "",
+            shape: "",
+            length: [],
+            depth: [],
+            width: [],
+            lastFilled: now,
+            isActive: true
+        )
 
-        print("Uploading Body Of Water For >> \(serviceLocation.customerName)")
-        try await dataService.uploadCustomerContact(companyId: companyId, customerId: customerId, contact: serviceLocation.mainContact)
+        let filter = Equipment(
+            id: UUID().uuidString,
+            name: "Filter 1",
+            type: .filter,
+            typeId: "",
+            make: "",
+            makeId: "",
+            model: "",
+            modelId: "",
+            dateInstalled: nil,
+            createdAt: now,
+            status: .operational,
+            needsService: true,
+            lastServiceDate: now,
+            serviceFrequency: 6,
+            serviceFrequencyEvery: .monthly,
+            nextServiceDate: getNextServiceDate(lastServiceDate: now, frequency: 6, every: .monthly),
+            notes: "",
+            customerName: location.customerName,
+            customerId: customer.id,
+            serviceLocationId: location.id,
+            bodyOfWaterId: bodyOfWaterId,
+            isActive: true
+        )
+        let pump = Equipment(
+            id: UUID().uuidString,
+            name: "Pump 1",
+            type: .pump,
+            typeId: "",
+            make: "",
+            makeId: "",
+            model: "",
+            modelId: "",
+            dateInstalled: nil,
+            createdAt: now,
+            status: .operational,
+            needsService: false,
+            notes: "",
+            customerName: location.customerName,
+            customerId: customer.id,
+            serviceLocationId: location.id,
+            bodyOfWaterId: bodyOfWaterId,
+            isActive: true
+        )
 
-        try await dataService.uploadServiceLocationBodyOfWater(
+        try await dataService.createCustomerWithLocation(
             companyId: companyId,
-            bodyOfWater: BodyOfWater(
-                id: bodyOfWaterId,
-                name: "Main",
-                gallons: "20000",
-                material: "Plaster",
-                customerId: customerId,
-                serviceLocationId: serviceLocationId,
-                notes: "",
-                shape: "",
-                length: [],
-                depth: [],
-                width: [],
-                lastFilled: Date(),
-                isActive: true
-            )
-        )
-        print(
-            "Uploading Equipment For >> \(serviceLocation.customerName)"
-        )
-        let filterId = UUID().uuidString
-        let pumpId = UUID().uuidString
-        
-        try await dataService.addNewEquipmentWithParts(
-            companyId: companyId,
-            equipment: Equipment(
-                id: filterId,
-                name:"Filter 1",
-                type: .filter,
-                typeId: "",
-                make: "",
-                makeId: "",
-                model: "",
-                modelId: "",
-                dateInstalled: nil,
-                createdAt: Date(),
-                status: .operational,
-                needsService: true,
-                lastServiceDate: Date(),
-                serviceFrequency: 6,
-                serviceFrequencyEvery: .monthly,
-                nextServiceDate: getNextServiceDate(
-                    lastServiceDate: Date(),
-                    frequency: 6,
-                    every: .monthly
-                ),
-                
-                notes: "",
-                customerName: fullName,
-                customerId: customerId,
-                serviceLocationId: serviceLocationId,
-                bodyOfWaterId: bodyOfWaterId,
-                isActive: true
-            )
-        )
-        // Add Basic Parts for Filter
-        try await dataService.addNewEquipmentWithParts(
-            companyId: companyId,
-            equipment: Equipment(
-                id: pumpId,
-                name:"Pump 1",
-                type: .pump,
-                typeId: "",
-                make: "",
-                makeId: "",
-                model: "",
-                modelId: "",
-                dateInstalled: nil,
-                createdAt: Date(),
-                status: .operational,
-                needsService: false,
-                notes: "",
-                customerName: fullName,
-                customerId: customerId,
-                serviceLocationId: serviceLocationId,
-                bodyOfWaterId: bodyOfWaterId,
-                isActive: true
-            )
+            customer: customer,
+            serviceLocation: location,
+            bodyOfWater: bodyOfWater,
+            equipment: [filter, pump]
         )
     }
+
     func uploadingCustomerMonthlySummary(startDate:Date,endDate:Date,customer: Customer, customerMonthlySummary: CustomerMonthlySummary, companyId: String) async throws {
         try await dataService.uploadingCustomerMonthlySummary(companyId: companyId, customer: customer, customerMonthlySummary: customerMonthlySummary)
     }

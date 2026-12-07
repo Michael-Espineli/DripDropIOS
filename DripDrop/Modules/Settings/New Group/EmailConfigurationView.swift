@@ -6,310 +6,205 @@
 //
 
 import SwiftUI
-enum EmailConfigLabel {
-    case email
-case name
-}
 struct EmailConfigurationView: View {
-    init(dataService:any ProductionDataServiceProtocol){
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var viewModel: EmailConfigurationViewModel
+    @State private var errorMessage: String?
+
+    init(dataService: any ProductionDataServiceProtocol) {
         _viewModel = StateObject(wrappedValue: EmailConfigurationViewModel(dataService: dataService))
     }
-    @StateObject private var viewModel : EmailConfigurationViewModel
 
-    @EnvironmentObject private var masterDataManager : MasterDataManager
-    @FocusState var emailLabel:EmailConfigLabel?
-
-    @State var selectAll:Bool = false
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack{
-                header
-                ScrollView{
-                    content
-                    if viewModel.hasAnyCategoryEmailOn {
-                        Rectangle()
-                            .frame(height: 1)
-                        customerList
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                WorkspaceIdentityHeader(
+                    title: "Service Completion Emails",
+                    eyebrow: "Email Configuration",
+                    subtitle: "Choose when to send a recap and what it includes for each service type.",
+                    systemImage: "envelope"
+                )
+
+                if viewModel.isLoading {
+                    ProgressView("Updating email settings…")
+                }
+
+                ForEach(ServiceStopCategory.allCases) { category in
+                    categorySettingsRow(for: category)
+                }
+
+                if viewModel.hasAnyCategoryEmailOn {
+                    customerList
+                }
+            }
+            .disabled(viewModel.isLoading)
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Email Configuration")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if viewModel.hasChanges {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Undo") { viewModel.resetChanges() }
+                        .disabled(viewModel.isLoading)
+
+                    Button("Save") {
+                        Task {
+                            await updateSettings(error: "Could not save email settings.") { companyID in
+                                try await viewModel.saveChanges(companyId: companyID)
+                                viewModel.checkChanges()
+                            }
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(viewModel.isLoading)
+                }
+            }
+        }
+        .task(id: masterDataManager.currentCompany?.id) {
+            await updateSettings(error: "Could not load email settings.") { companyID in
+                try await viewModel.onLoad(companyId: companyID)
+            }
+        }
+        .alert("Email Configuration", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func categorySettingsRow(for category: ServiceStopCategory) -> some View {
+        WorkspacePanel(title: category.title, systemImage: category.systemImage) {
+            Toggle("Send Email When Finished", isOn: categoryBinding(for: category, keyPath: \.sendEmailOnFinish))
+                .toggleStyle(.switch)
+
+            Toggle("Require Photo to Finish", isOn: categoryBinding(for: category, keyPath: \.requirePhotoOnFinish))
+                .toggleStyle(.switch)
+
+            Divider()
+
+            emailField("Subject") {
+                TextField("Subject", text: categoryBinding(for: category, keyPath: \.emailSubject))
+            }
+
+            emailField("Body") {
+                TextField("Body", text: categoryBinding(for: category, keyPath: \.emailBody), axis: .vertical)
+                    .lineLimit(3...8)
+            }
+
+            emailField("Footer") {
+                TextField("Footer", text: categoryBinding(for: category, keyPath: \.emailFooter), axis: .vertical)
+                    .lineLimit(2...5)
+            }
+        }
+    }
+
+    private func emailField<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            content()
+                .modifier(WorkspaceInputSurface())
+        }
+    }
+
+    private func categoryBinding<Value>(
+        for category: ServiceStopCategory,
+        keyPath: WritableKeyPath<ServiceStopCategoryCompletionSettings, Value>
+    ) -> Binding<Value> {
+        Binding(
+            get: { categorySetting(for: category)[keyPath: keyPath] },
+            set: { newValue in
+                var setting = categorySetting(for: category)
+                setting[keyPath: keyPath] = newValue
+                viewModel.categorySettings[category.rawValue] = setting
+                viewModel.checkChanges()
+            }
+        )
+    }
+
+    private func categorySetting(for category: ServiceStopCategory) -> ServiceStopCategoryCompletionSettings {
+        viewModel.categorySettings[category.rawValue] ?? .defaultSettings(for: category)
+    }
+
+    private var customerList: some View {
+        WorkspacePanel(title: "Customer Recipients", systemImage: "person.2") {
+            if viewModel.customers.isEmpty {
+                Text("No active customers.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Toggle("All Customers", isOn: Binding(
+                    get: { viewModel.allCustomersSelected },
+                    set: { selected in
+                        guard selected != viewModel.allCustomersSelected else { return }
+                        Task {
+                            await updateSettings(error: "Could not update customer recipients.") { companyID in
+                                try await viewModel.updateAllCustomerEmailConfig(
+                                    companyId: companyID,
+                                    emailIsOn: viewModel.allCustomersSelected
+                                )
+                            }
+                        }
+                    }
+                ))
+                .fontWeight(.semibold)
+                .toggleStyle(.switch)
+
+                Divider()
+
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(viewModel.customers) { customer in
+                        customerToggle(customer)
                     }
                 }
             }
-            if viewModel.isLoading {
-                ProgressView()
-            }
         }
-        .navigationTitle("Email Configuration")
-        .task {
-            if let currentCompany = masterDataManager.currentCompany {
-                do {
-                    try await viewModel.onLoad(companyId: currentCompany.id)
-                } catch {
-                    print("Error On Load Email Configuration")
-                    viewModel.isLoading = false
-                    print(error)
+    }
+
+    private func customerToggle(_ customer: Customer) -> some View {
+        let personalName = "\(customer.firstName) \(customer.lastName)"
+        let name = customer.displayAsCompany ? (customer.company ?? personalName) : personalName
+
+        return Toggle(name, isOn: Binding(
+            get: { configuration(for: customer)?.emailIsOn ?? false },
+            set: { enabled in
+                Task {
+                    await updateSettings(error: "Could not update the recipient.") { companyID in
+                        try await viewModel.updateCustomerConfig(
+                            companyId: companyID,
+                            customerEmailConfig: configuration(for: customer),
+                            customer: customer,
+                            emailIsOn: enabled
+                        )
+                    }
                 }
             }
+        ))
+        .toggleStyle(.switch)
+    }
+
+    private func configuration(for customer: Customer) -> CustomerEmailConfiguration? {
+        viewModel.customerConfigList.first { $0.customerId == customer.id }
+    }
+
+    @MainActor
+    private func updateSettings(error failureMessage: String, operation: (String) async throws -> Void) async {
+        guard let companyID = masterDataManager.currentCompany?.id else { return }
+
+        do {
+            try await operation(companyID)
+        } catch {
+            viewModel.isLoading = false
+            if !Task.isCancelled { errorMessage = failureMessage }
         }
     }
 }
 
 #Preview {
     EmailConfigurationView(dataService: MockDataService())
-}
-extension EmailConfigurationView {
-    var header: some View {
-        VStack{
-            Text("")
-        }
-    }
-    var content: some View {
-        VStack{
-            if viewModel.hasChanges {
-                HStack{
-                    Button(action: {
-                        viewModel.resetChanges()
-                    }, label: {
-                        Text("Undo")
-                            .modifier(DismissButtonModifier())
-                    })
-                    .disabled(viewModel.isLoading)
-                    .opacity(viewModel.isLoading ? 0.6 : 1)
-                    Spacer()
-                    Button(action: {
-                        Task{
-                            if let currentCompany = masterDataManager.currentCompany {
-                                do {
-                                    try await viewModel.saveChanges(companyId: currentCompany.id)
-                                } catch {
-                                    print(error)
-                                }
-                            }
-                            
-                        }
-                    }, label: {
-                        Text("Save")
-                            .modifier(AddButtonModifier())
-                    })
-                    .disabled(viewModel.isLoading)
-                    .opacity(viewModel.isLoading ? 0.6 : 1)
-                }
-            }
-            categorySettingsList
-        }
-        .padding(8)
-    }
-
-    var categorySettingsList: some View {
-        VStack(spacing: 12) {
-            ForEach(ServiceStopCategory.allCases) { category in
-                categorySettingsRow(for: category)
-            }
-        }
-    }
-
-    func categorySettingsRow(for category: ServiceStopCategory) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(category.title, systemImage: category.systemImage)
-                .font(.headline)
-
-            HStack{
-                Button(action: {
-                    updateCategorySetting(for: category) { setting in
-                        setting.sendEmailOnFinish.toggle()
-                    }
-                }, label: {
-                    if categorySetting(for: category).sendEmailOnFinish {
-                        Image(systemName:"checkmark.square")
-                            .modifier(SubmitButtonModifier())
-                    } else {
-                        Image(systemName:"square")
-                            .modifier(AddButtonModifier())
-                    }
-                })
-                .disabled(viewModel.isLoading)
-                .opacity(viewModel.isLoading ? 0.6 : 1)
-                Spacer()
-                Text("Send Email When Finished")
-            }
-
-            HStack{
-                Button(action: {
-                    updateCategorySetting(for: category) { setting in
-                        setting.requirePhotoOnFinish.toggle()
-                    }
-                }, label: {
-                    if categorySetting(for: category).requirePhotoOnFinish {
-                        Image(systemName:"checkmark.square")
-                            .modifier(SubmitButtonModifier())
-                    } else {
-                        Image(systemName:"square")
-                            .modifier(AddButtonModifier())
-                    }
-                })
-                .disabled(viewModel.isLoading)
-                .opacity(viewModel.isLoading ? 0.6 : 1)
-                Spacer()
-                Text("Require Photo To Finish")
-            }
-
-            Text("Subject")
-                .font(.caption)
-                .foregroundColor(.secondary)
-            TextField(
-                "Subject",
-                text: categoryStringBinding(for: category, keyPath: \.emailSubject)
-            )
-            .padding(6)
-            .background(Color.poolBlue.opacity(0.3))
-            .cornerRadius(5.0)
-
-            Text("Body")
-                .font(.caption)
-                .foregroundColor(.secondary)
-            TextField(
-                "",
-                text: categoryStringBinding(for: category, keyPath: \.emailBody),
-                axis: .vertical
-            )
-            .padding(6)
-            .background(Color.poolBlue.opacity(0.3))
-            .cornerRadius(5.0)
-            .submitLabel(.return)
-
-            Text("Footer")
-                .font(.caption)
-                .foregroundColor(.secondary)
-            TextField(
-                "Footer",
-                text: categoryStringBinding(for: category, keyPath: \.emailFooter),
-                axis: .vertical
-            )
-            .padding(6)
-            .background(Color.poolBlue.opacity(0.3))
-            .cornerRadius(5.0)
-            .submitLabel(.return)
-        }
-        .padding(10)
-        .background(Color.white.opacity(0.45))
-        .cornerRadius(8)
-    }
-
-    func categorySetting(for category: ServiceStopCategory) -> ServiceStopCategoryCompletionSettings {
-        viewModel.categorySettings[category.rawValue] ?? ServiceStopCategoryCompletionSettings.defaultSettings(for: category)
-    }
-
-    func updateCategorySetting(
-        for category: ServiceStopCategory,
-        update: (inout ServiceStopCategoryCompletionSettings) -> Void
-    ) {
-        var setting = categorySetting(for: category)
-        update(&setting)
-        viewModel.categorySettings[category.rawValue] = setting
-        viewModel.checkChanges()
-    }
-
-    func categoryStringBinding(
-        for category: ServiceStopCategory,
-        keyPath: WritableKeyPath<ServiceStopCategoryCompletionSettings, String>
-    ) -> Binding<String> {
-        Binding(
-            get: {
-                categorySetting(for: category)[keyPath: keyPath]
-            },
-            set: { newValue in
-                updateCategorySetting(for: category) { setting in
-                    setting[keyPath: keyPath] = newValue
-                }
-            }
-        )
-    }
-
-    var customerList: some View {
-        VStack{
-            HStack{
-                Button(action: {
-                    Task{
-                        if let currentCompany = masterDataManager.currentCompany {
-                            
-                            do {
-                                try await viewModel.updateAllCustomerEmailConfig(companyId: currentCompany.id, emailIsOn: viewModel.allCustomersSelected)
-                            } catch {
-                                print(error)
-                            }
-                        }
-                    }
-                }, label: {
-                    if viewModel.allCustomersSelected {
-                        Image(systemName:"checkmark.square")
-                            .modifier(SubmitButtonModifier())
-                    } else {
-                        Image(systemName:"square")
-                            .modifier(AddButtonModifier())
-                    }
-                })
-                .disabled(viewModel.isLoading)
-                .opacity(viewModel.isLoading ? 0.6 : 1)
-                Spacer()
-                Text("All Customers")
-            }
-            .padding(.horizontal,8)
-            Divider()
-            ForEach(viewModel.customers) { customer in
-                    HStack{
-                        if var customerEmailConfig = viewModel.customerConfigList.first(where: {$0.customerId == customer.id}) {
-                            Button(action: {
-                                customerEmailConfig.emailIsOn.toggle()
-                                Task{
-                                    if let currentCompany = masterDataManager.currentCompany {
-                                        do {
-                                            try await viewModel.updateCustomerConfig(companyId: currentCompany.id, customerEmailConfig: customerEmailConfig, customer: customer, emailIsOn: customerEmailConfig.emailIsOn)
-                                        } catch {
-                                            print(error)
-                                        }
-                                    }
-                                }
-                            }, label: {
-                                if customerEmailConfig.emailIsOn {
-                                    
-                                    Image(systemName:"checkmark.square")
-                                        .modifier(SubmitButtonModifier())
-                                } else {
-                                    Image(systemName:"square")
-                                        .modifier(AddButtonModifier())
-                                }
-                            })
-                            .disabled(viewModel.isLoading)
-                            .opacity(viewModel.isLoading ? 0.6 : 1)
-                        } else {
-                            Button(action: {
-                                Task{
-                                    if let currentCompany = masterDataManager.currentCompany {
-                                        do {
-                                            try await viewModel.updateCustomerConfig(companyId: currentCompany.id, customerEmailConfig: nil, customer: customer, emailIsOn: true)
-                                        } catch {
-                                            print(error)
-                                        }
-                                    }
-                                }
-                            }, label: {
-                                Image(systemName:"square")
-                                    .modifier(AddButtonModifier())
-                            })
-                            .disabled(viewModel.isLoading)
-                            .opacity(viewModel.isLoading ? 0.6 : 1)
-                        }
-                        Spacer()
-                        if customer.displayAsCompany {
-                            if let company = customer.company {
-                                Text("\(company)")
-                            }
-                        } else {
-                            Text("\(customer.firstName) \(customer.lastName)")
-                        }
-                    }
-                    .padding(.horizontal,8)
-                
-            }
-        }
-    }
 }

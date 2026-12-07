@@ -7,11 +7,9 @@
 
 import Foundation
 import SwiftUI
-import StripePaymentSheet
 import FirebaseFunctions
-import PhotosUI
 import CoreLocation
-import MapKit
+import Contacts
 
 @MainActor
 final class SimpleCompanyInfoViewModel:ObservableObject{
@@ -228,553 +226,238 @@ final class SimpleCompanyInfoViewModel:ObservableObject{
 
 }
 struct SimpleCompanyInfoView: View {
-    init(dataService: any ProductionDataServiceProtocol){
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @EnvironmentObject private var dataService: ProductionDataService
+    @StateObject private var VM: SimpleCompanyInfoViewModel
+    @StateObject private var companyVM = CompanyViewModel()
+
+    init(dataService: any ProductionDataServiceProtocol) {
         _VM = StateObject(wrappedValue: SimpleCompanyInfoViewModel(dataService: dataService))
     }
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @EnvironmentObject var dataService : ProductionDataService
-    @StateObject var VM : SimpleCompanyInfoViewModel
-    
-    @StateObject private var companyVM = CompanyViewModel()
-    @State private var selectedPhoto:PhotosPickerItem? = nil
-#if os(iOS)
-    @State private var displayImage:UIImage? = nil
-#endif
 
-    @State private var displayURL:URL? = nil
-    @State private var urlDisplayString:String? = nil
-    
+    private var displayedCompany: Company? {
+        guard let current = masterDataManager.currentCompany else { return nil }
+        return VM.updatedCompany?.id == current.id ? VM.updatedCompany : current
+    }
+
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            ScrollView(showsIndicators:false){
-                if VM.edit {
-                    editProfile
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let company = displayedCompany {
+                    WorkspaceIdentityHeader(
+                        title: company.name,
+                        eyebrow: VM.edit ? "Edit Company Info" : "Company Info",
+                        systemImage: "building.2"
+                    )
+
+                    if VM.edit {
+                        editProfile(company)
+                    } else {
+                        profile(company)
+                    }
                 } else {
-                    profile
+                    ContentUnavailableView("No Company Selected", systemImage: "building.2")
                 }
             }
-            .fontDesign(.monospaced)
-            .padding(8)
+            .padding(14)
         }
-        .navigationTitle(VM.edit ? "Edit Company Info" : masterDataManager.currentCompany?.name ?? "")
-        .task{
-            if let company = masterDataManager.currentCompany {
-                do {
-                    try await companyVM.loadCurrentCompany(companyId: company.id)
-                    try await VM.onLoad(companyId: company.id)
-                } catch {
-                    print(error)
-                }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle(VM.edit ? "Edit Company Info" : "Company Info")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: masterDataManager.currentCompany?.id) {
+            guard let companyID = masterDataManager.currentCompany?.id else { return }
+
+            do {
+                try await companyVM.loadCurrentCompany(companyId: companyID)
+                try await VM.onLoad(companyId: companyID)
+            } catch {
+                print(error)
             }
         }
-        .onChange(of: selectedPhoto, perform: { newValue in
-            if let newValue {
-                Task{
-                print("Save Profile")
-                    //Developer Fix Later
-//                    companyVM.saveProfileImage(user: user, companyId: companyVM.company?.id ?? user.favoriteCompanyId, item: newValue)
-                }
-            }
-        })
-        .onChange(of: VM.zipCode, perform: { newValue in
-            Task{
-                try? await VM.getCityFromZip()
-                print(newValue)
-            }
-        })
-        
+        .task(id: VM.zipCode) {
+            try? await VM.getCityFromZip()
+        }
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {
             Button("OK", role: .cancel) { }
         }
     }
-}
 
-//struct CompanyProfileView_Previews: PreviewProvider {
-//    static var previews: some View {
-//        @State var showSignInView: Bool = false
-//        CompanyProfileView()
-//    }
-//}
-extension SimpleCompanyInfoView {
-    var editProfile: some View {
-        VStack {
-            HStack{
-                Button(action: {
-                    VM.cancelChanges()
-                }, label: {
-                    Text("Cancel")
-                        .modifier(DeleteButtonModifier())
-                })
-                Spacer()
-                
-                Button(action: {
-                    VM.saveChanges(masterDataManager.currentCompany)
-                }, label: {
-                    Text("Save")
-                        .modifier(BlueButtonModifier())
-                })
-            }
-            
-            //Company Info
-            VStack{
-                VStack{
-                    HStack{
-                        Text("Name:")
-                            .bold()
-                        Spacer()
-                    }
-                    TextField(
-                        "Name",
-                        text: $VM.companyName
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .submitLabel(.next)
-                }
-                
-                VStack{
-                    HStack{
-                        Text("Email:")
-                            .bold()
-                        Spacer()
-                    }
-                    TextField(
-                        "Email",
-                        text: $VM.companyName
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .submitLabel(.next)
-                }
-                
-                VStack{
-                    HStack{
-                        Text("Phone Number:")
-                            .bold()
-                        Spacer()
-                    }
-                    TextField(
-                        "Phone Number",
-                        text: $VM.companyPhoneNumber
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .submitLabel(.next)
-                }
-                .keyboardType(.phonePad)
-
-            }
-            
-            Rectangle()
-                .frame(height: 1)
-                //Service Info
-            VStack{
-                HStack{
-                    Text("Services Offered:")
-                        .bold()
-                    Spacer()
-                }
-                VStack{
-                    VStack(alignment: .leading) {
-                        ForEach(VM.industryTypes,id:\.self) { type in
-                            Button(action: {
-                                if !VM.services.contains(type) {
-                                    VM.services.append(type)
-                                } else {
-                                    
-                                    VM.services.remove(type)
-                                }
-                            }, label: {
-                                Text(type)
-                                    .font(.headline)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 5)
-                                    .background(VM.services.contains(type) ? Color.poolBlue : Color.white)
-                                    .clipShape(Capsule())
-                                    .foregroundColor(VM.services.contains(type) ? Color.white : Color.poolBlue)
-                            })
-                        }
-                    }
-                }
-                VStack{
-                    Text("Regions Serviced:")
-                    HStack{
-                        TextField("Zip Code:", text: $VM.zipCode, prompt: Text("Zip Code"))
-                            .modifier(PlainTextFieldModifier())
-                        Button(action: {
-                            Task{
-                                try? await VM.addZipToList()
-                            }
-                        }, label: {
-                            Text("Add")
-                                .modifier(AddButtonModifier())
-                        })
-                    }
-                    HStack{
-                        if let placemark = VM.placemark, let address = placemark.postalAddress{
-                            Text(" \(address.city), \(address.state)")
-                        }
-                        Spacer()
-                    }
-                    HStack{
-                        Text("Selected: ")
-                            .fontWeight(.bold)
-                        ScrollView(.horizontal,showsIndicators: false) {
-                            HStack{
-                                
-                                ForEach(VM.serviceZipCodes,id:\.self) { zip in
-                                    HStack{
-                                        Text(zip)
-                                        
-                                        Button(action: {
-                                            if VM.serviceZipCodes.contains(zip) {
-                                                VM.serviceZipCodes.remove(zip)
-                                            } else {
-                                                VM.serviceZipCodes.append(zip)
-                                            }
-                                        }, label: {
-                                            Image(systemName: "xmark")
-                                        })
-                                    }
-                                    .font(.headline)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 5)
-                                    .background(VM.serviceZipCodes.contains(zip) ? Color.poolBlue : Color.white)
-                                    .clipShape(Capsule())
-                                    .foregroundColor(VM.serviceZipCodes.contains(zip) ? Color.white : Color.poolBlue)
-                                }
-                            }
-                        }
-                    }
-                    if let placemark = VM.placemark , let location = placemark.location{
-                        MiniMapView(coordinates: location.coordinate)
-                    } else {
-                        Text("No Mini Map")
-                    }
-                }
-            }
-            Rectangle()
-                .frame(height: 1)
-            //Social Media And Links
-            VStack{
-                Text("Social Media And Links:")
-                    .font(.headline)
-                    .padding(.top,16)
-                
-                VStack{
-                    HStack{
-                        Text("Yelp URL:")
-                        Spacer()
-                        PasteButton(payloadType: String.self) { strings in
-                            guard let first = strings.first else { return }
-                            VM.yelpURL = first
-                        }
-                    }
-                    TextField(
-                        "Yelp URL",
-                        text: $VM.yelpURL
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .submitLabel(.next)
-                }
-                VStack{
-                    HStack{
-                        Text("Web URL:")
-                        Spacer()
-                        PasteButton(payloadType: String.self) { strings in
-                            guard let first = strings.first else { return }
-                            VM.yelpURL = first
-                        }
-                    }
-                    TextField(
-                        "Web URL",
-                        text: $VM.webURL
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .submitLabel(.next)
-                }
-            }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.background)
-                    .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
-            )
-        }
-    }
-    var profile: some View {
-        VStack {
-            if let company = VM.updatedCompany {
-                HStack{
-                    image
-                    Spacer()
-                    
-                    Button(action: {
-                        VM.editCompany(company)
-                    }, label: {
-                        Text("Edit")
-                            .modifier(BlueButtonModifier())
-                    })
-                }
-                SimpleCompanySubView(company: company)
-                
-//                Rectangle()
-//                    .frame(height: 1)
-//                VStack{
-//                    Text("Company Stats")
-//                        .font(.headline)
-//                        .padding(.top,16)
-//                    Divider()
-//                    HStack{
-//                        Text("Clients Under Contract:")
-//                        Spacer()
-//                    }
-//                    HStack{
-//                        Text("Monthly Profit:")
-//                        Spacer()
-//                    }
-//                    HStack{
-//                        Text("Monthly Revenue:")
-//                        Spacer()
-//                    }
-//                    
-//                }
-                Rectangle()
-                    .frame(height: 1)
-                VStack{
-                    HStack{
-                        Spacer()
-                        Text("Subscription")
-                            .font(.headline)
-                        Spacer()
-                        NavigationLink(value: Route.editCompanySubscription(dataService: dataService), label: {
-                            Text("Manage")
-                                .modifier(RedLinkModifier())
-                        })
-                    }
-                    .padding(.top,16)
-                    Divider()
-                    HStack{
-                        Text("Account Type: \(company.accountType.rawValue)") //Starter → Commercial → Enterprise
-                        Spacer()
-                    }
-                    
-                    HStack{
-                        Text("Active Customers: \(String(format: "%.0f", VM.currentActiveCustomers))/\(String(format: "%.0f", VM.totalActiveCustomers))")
-                        Spacer()
-                    }
-                    ProgressView(value: VM.currentActiveCustomers, total: VM.totalActiveCustomers)
-                    
-                    HStack{
-                        Text("Account Paid Until: \(fullDate(date:company.paidUntil))")
-                        Spacer()
-                    }
-                    HStack{
-                        Text("Modify Billing Settings")
-                        Spacer()
-                    }
-                }
-                Rectangle()
-                    .frame(height: 1)
-                    //Stripe Connected Account Status
-                VStack{
-                    Text("Stripe Connected Account")
-                        .font(.headline)
-                        .padding(.top,16)
-                    HStack{
-                        Text("Account Status:")
-                        Spacer()
-                        if let url = VM.externalAccountLink {
-                            Link("Set Up", destination: url)
-                                .modifier(YellowButtonModifier())
-                        } else {
-                            switch company.stripeConnectAccountStatus {
-                            case .connected:
-                                Text("Connected")
-                                    .modifier(BlueButtonModifier())
-                            case .failed:
-                                Text("Failed")
-                                    .modifier(DismissButtonModifier())
-                            case .notStarted:
-                                Button(action: {
-                                    if let user = masterDataManager.user{
-                                        VM.setUpStripeAccount(company: company, user: user)
-                                    } else {
-                                        print("no User")
-                                    }
-                                }, label: {
-                                    Text("Not Started")
-                                        .modifier(YellowButtonModifier())
-                                })
-                            }
-                        }
-                    }
-                }
-                
-            } else {
-                if let company = masterDataManager.currentCompany {
-                    HStack{
-                        image
-                        Spacer()
-                        
-                        Button(action: {
-                            VM.editCompany(company)
-                        }, label: {
-                            Text("Edit")
-                                .modifier(BlueButtonModifier())
-                        })
-                    }
-                    SimpleCompanySubView(company: company)
-                    //Update 4.1
-//                    Rectangle()
-//                        .frame(height: 1)
-//                    VStack{
-//                        Text("Company Stats")
-//                            .font(.headline)
-//                            .padding(.top,16)
-//                        Divider()
-//                        HStack{
-//                            Text("Clients Under Contract:")
-//                            Spacer()
-//                        }
-//                        HStack{
-//                            Text("Monthly Profit:")
-//                            Spacer()
-//                        }
-//                        HStack{
-//                            Text("Monthly Revenue:")
-//                            Spacer()
-//                        }
-//                        
-//                    }
-                    
-                    Rectangle()
-                        .frame(height: 1)
-                    VStack{
-                        HStack{
-                            Spacer()
-                            Text("Subscription")
-                                .font(.headline)
-                            Spacer()
-                            NavigationLink(value: Route.editCompanySubscription(dataService: dataService), label: {
-                                Text("View More")
-                                    .modifier(RedLinkModifier())
-                            })
-                        }
-                        .padding(.top,16)
-                        Divider()
-                        HStack{
-                            Text("Account Type: \(company.accountType.rawValue)") //Starter → Commercial → Enterprise
-                            Spacer()
-                        }
-                        HStack{
-                            Text("Active Customers: \(String(format: "%.0f", VM.currentActiveCustomers))/\(String(format: "%.0f", VM.totalActiveCustomers))")
-                            Spacer()
-                        }
-                        ProgressView(value: VM.currentActiveCustomers, total: VM.totalActiveCustomers)
-                        
-                        HStack{
-                            Text("Account Paid Until: \(fullDate(date:company.paidUntil))")
-                            Spacer()
-                        }
-                        HStack{
-                            Text("Modify Billing Settings")
-                            Spacer()
-                        }
-                    }
-                    Rectangle()
-                        .frame(height: 1)
-                        //Stripe Connected Account Status
-                    VStack{
-                        Text("Stripe Connected Account")
-                            .font(.headline)
-                            .padding(.top,16)
-                        Divider()
-                        HStack{
-                            Text("Account Status:")
-                            Spacer()
-                            if let url = VM.externalAccountLink {
-                                Link("Set Up", destination: url)
-                                    .modifier(YellowButtonModifier())
-                            } else {
-                                switch company.stripeConnectAccountStatus {
-                                case .connected:
-                                    Text("Connected")
-                                        .modifier(BlueButtonModifier())
-                                case .failed:
-                                    Text("Failed")
-                                        .modifier(DismissButtonModifier())
-                                case .notStarted:
-                                    Button(action: {
-                                        if let user = masterDataManager.user{
-                                            VM.setUpStripeAccount(company: company, user: user)
-                                        } else {
-                                            print("no User")
-                                        }
-                                    }, label: {
-                                        Text("Not Started")
-                                            .modifier(YellowButtonModifier())
-                                    })
-                                }
-                            }
-                        }
-                    }
-                    
-                }
-            }
-        }
-    }
-    var image: some View {
-        ZStack{
-            Circle()
-                .fill(Color.gray)
-                .frame(maxWidth:100 ,maxHeight:100)
-            if let urlString = companyVM.imageUrlString,let url = URL(string: urlString){
-                AsyncImage(url: url){ image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .foregroundColor(Color.white)
-                        .frame(maxWidth:95 ,maxHeight:95)
-                        .cornerRadius(75)
+    @ViewBuilder
+    private func profile(_ company: Company) -> some View {
+        HStack(spacing: 12) {
+            if let urlString = companyVM.imageUrlString, let url = URL(string: urlString) {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
                 } placeholder: {
-                    Image(systemName:"person.circle")
-                        .resizable()
-                        .scaledToFill()
-                        .foregroundColor(Color.white)
-                        .frame(maxWidth:95 ,maxHeight:95)
-                        .cornerRadius(75)
+                    Image(systemName: "building.2")
                 }
-            } else {
-                Image(systemName:"person.circle")
-                    .resizable()
-                    .scaledToFill()
-                    .foregroundColor(Color.white)
-                    .frame(maxWidth:95 ,maxHeight:95)
-                    .cornerRadius(75)
+                .frame(width: 44, height: 44)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
             }
-            if let currentCompany = masterDataManager.currentCompany {
-                VStack{
-                    Spacer()
-                    HStack{
-                        Spacer()
-                        PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared(), label: {
-                            ZStack{
-                                Circle()
-                                    .fill(.blue)
-                                    .frame(maxWidth:30 ,maxHeight:30)
-                                
-                                Image(systemName: "photo.on.rectangle.angled")
-                                    .resizable()
-                                    .foregroundColor(Color.white)
-                                    .frame(maxWidth:20 ,maxHeight:20)
-                            }
-                        })
-                    }
+
+            Spacer()
+
+            Button { VM.editCompany(company) } label: {
+                Label("Edit Company Info", systemImage: "pencil")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+        }
+
+        SimpleCompanySubView(company: company)
+
+        WorkspacePanel(title: "Subscription", systemImage: "creditcard") {
+            WorkspaceDetailField(title: "Account Type", value: company.accountType.rawValue)
+            WorkspaceDetailField(title: "Paid Until", value: fullDate(date: company.paidUntil))
+            WorkspaceDetailField(
+                title: "Active Customers",
+                value: "\(VM.currentActiveCustomers.formatted()) / \(VM.totalActiveCustomers.formatted())"
+            )
+            ProgressView(value: VM.currentActiveCustomers, total: VM.totalActiveCustomers)
+                .accessibilityLabel("Active customer capacity")
+
+            NavigationLink(value: Route.editCompanySubscription(dataService: dataService)) {
+                Label("Manage Subscription", systemImage: "arrow.up.right")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+        }
+
+        WorkspacePanel(title: "Stripe Connected Account", systemImage: "link") {
+            if let url = VM.externalAccountLink {
+                Link(destination: url) {
+                    Label("Continue Stripe Setup", systemImage: "arrow.up.right")
                 }
-                .padding(16)
-                
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+            } else {
+                switch company.stripeConnectAccountStatus {
+                case .connected:
+                    WorkspaceDetailField(title: "Account Status", value: "Connected")
+                case .failed:
+                    WorkspaceDetailField(title: "Account Status", value: "Failed")
+                case .notStarted:
+                    WorkspaceDetailField(title: "Account Status", value: "Not Started")
+                    Button {
+                        guard let user = masterDataManager.user else { return }
+                        VM.setUpStripeAccount(company: company, user: user)
+                    } label: {
+                        Label("Set Up Stripe", systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(WorkspaceOutlinedButtonStyle())
+                }
             }
         }
-        .frame(maxWidth: 150,maxHeight:150)
-        .padding(EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10))
+    }
+
+    @ViewBuilder
+    private func editProfile(_ company: Company) -> some View {
+        HStack {
+            Button("Cancel") { VM.cancelChanges() }
+                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+            Spacer()
+            Button("Save") { VM.saveChanges(company) }
+                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .emerald))
+        }
+
+        WorkspacePanel(title: "Contact Details", systemImage: "person.crop.rectangle") {
+            editField("Company Name") {
+                TextField("Company Name", text: $VM.companyName)
+                    .textContentType(.organizationName)
+            }
+            editField("Email") {
+                TextField("Email", text: $VM.companyEmail)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+            }
+            editField("Phone Number") {
+                TextField("Phone Number", text: $VM.companyPhoneNumber)
+                    .textContentType(.telephoneNumber)
+                    .keyboardType(.phonePad)
+            }
+        }
+
+        WorkspacePanel(title: "Services Offered", systemImage: "checklist") {
+            ForEach(VM.industryTypes, id: \.self) { service in
+                Toggle(service, isOn: Binding(
+                    get: { VM.services.contains(service) },
+                    set: { selected in
+                        if selected {
+                            if !VM.services.contains(service) { VM.services.append(service) }
+                        } else {
+                            VM.services.removeAll { $0 == service }
+                        }
+                    }
+                ))
+                .toggleStyle(.switch)
+            }
+        }
+
+        WorkspacePanel(title: "Service Area", systemImage: "map") {
+            HStack(spacing: 8) {
+                TextField("ZIP Code", text: $VM.zipCode)
+                    .textContentType(.postalCode)
+                    .keyboardType(.numberPad)
+                    .modifier(WorkspaceInputSurface())
+
+                Button("Add") {
+                    Task { try? await VM.addZipToList() }
+                }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+                .disabled(VM.zipCode.count != 5)
+            }
+
+            if let placemark = VM.placemark, let address = placemark.postalAddress {
+                Text("\(address.city), \(address.state)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], spacing: 8) {
+                ForEach(VM.serviceZipCodes, id: \.self) { zip in
+                    Button {
+                        VM.serviceZipCodes.remove(zip)
+                    } label: {
+                        Label(zip, systemImage: "xmark")
+                    }
+                    .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+                    .accessibilityLabel("Remove ZIP code \(zip)")
+                }
+            }
+
+            if let location = VM.placemark?.location {
+                MiniMapView(coordinates: location.coordinate)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+
+        WorkspacePanel(title: "Website & Yelp", systemImage: "link") {
+            linkField("Website URL", text: $VM.webURL)
+            linkField("Yelp URL", text: $VM.yelpURL)
+        }
+    }
+
+    private func editField<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            content()
+                .modifier(WorkspaceInputSurface())
+        }
+    }
+
+    private func linkField(_ title: String, text: Binding<String>) -> some View {
+        editField(title) {
+            HStack {
+                TextField(title, text: text)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                PasteButton(payloadType: String.self) { values in
+                    if let value = values.first { text.wrappedValue = value }
+                }
+            }
+        }
     }
 }

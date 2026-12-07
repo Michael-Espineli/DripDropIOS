@@ -10,82 +10,70 @@ import SwiftUI
 struct RouteTechView2: View {
 
     @EnvironmentObject var VM: RouteBoardViewModel
-    @EnvironmentObject var dataService: ProductionDataService
 
-    let tech: CompanyUser
-    let day: DaysOfWeek
-
-    var technicianId: String {
-        tech.userId.isEmpty ? tech.id : tech.userId
-    }
-
-    var route: RecurringRoute? {
-        VM.route(for: technicianId, day: day)
-    }
-
-    var stops: [RecurringServiceStop] {
-        VM.stops(for: technicianId, day: day)
-    }
+    let route: RecurringRoute
+    let tech: CompanyUser?
 
     var visibleOrders: [recurringRouteOrder] {
-        route.map(VM.visibleOrders(for:)) ?? []
+        VM.visibleOrders(for: route)
     }
 
     var body: some View {
         VStack {
-            if let route {
-                HStack{
-                    Button(action: {
-                        VM.toggleExpandedRoute(route)
-                    }, label: {
-                        Image(systemName: VM.isExpanded(route) ? "chevron.down.square" : "chevron.right.square")
-                            .font(.subheadline)
-                            .padding(8)
-                            .background(Color.gray.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    })
-                    VStack{
-                        Text(route.tech)
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                        
-                        Text(VM.isSearching
-                             ? "Matching Stops: \(visibleOrders.count)"
-                             : "Stops In Route: \(route.order.count)")
+            HStack{
+                Button(action: {
+                    VM.toggleExpandedRoute(route)
+                }, label: {
+                    Image(systemName: VM.isExpanded(route) ? "chevron.down.square" : "chevron.right.square")
+                        .font(.subheadline)
+                        .padding(8)
+                        .background(Color.gray.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                })
+                VStack{
+                    Text(VM.technicianName(for: route))
+                        .font(.headline)
+                        .fontWeight(.semibold)
+
+                    if !route.description.isEmpty {
+                        Text(route.description)
                             .font(.caption)
-                            .foregroundColor(.secondary)
                     }
-                    Spacer()
-                    Button(action: {
-                            VM.editRoute.toggle()
-                            VM.selectedDay = day
-                            VM.selectedTech = tech
-                            VM.selectedRoute = route
-                    }, label: {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.subheadline)
-                            .padding(8)
-                            .background(Color.gray.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    })
+                    Text(VM.isSearching
+                         ? "Matching Stops: \(visibleOrders.count)"
+                         : "Stops In Route: \(route.membershipOrder.count)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.systemBackground).opacity(0.75))
-                )
-                if VM.isExpanded(route) {
-                    ForEach(visibleOrders) { order in
-                        RecurringRouteStopView2(
-                            order: order,
-                            day: day,
-                            tech: tech,
-                            route: route
-                        )
-                    }
-                    .padding(.leading, 8)
+                Spacer()
+                Button(action: {
+                    VM.selectedDay = route.day
+                    VM.selectedTech = tech
+                    VM.selectedRoute = route
+                    VM.editRoute = true
+                }, label: {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.subheadline)
+                        .padding(8)
+                        .background(Color.gray.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                })
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(.systemBackground).opacity(0.75))
+            )
+            if VM.isExpanded(route) {
+                ForEach(visibleOrders, id: \.recurringServiceStopId) { order in
+                    RecurringRouteStopView2(
+                        order: order,
+                        route: route,
+                        tech: tech
+                    )
                 }
+                .padding(.leading, 8)
             }
         }
     }
@@ -95,27 +83,14 @@ struct RecurringRouteStopView2: View {
     @EnvironmentObject var dataService : ProductionDataService
     @EnvironmentObject var masterDataManager : MasterDataManager
     @EnvironmentObject var VM : RouteBoardViewModel
-    init(
-        order: recurringRouteOrder,
-        day: DaysOfWeek,
-        tech: CompanyUser,
-        route: RecurringRoute
-    ){
-        _order = State(wrappedValue: order)
-        _day = State(wrappedValue: day)
-        _tech = State(wrappedValue: tech)
-        _route = State(wrappedValue: route)
-    }
+    let order: recurringRouteOrder
+    let route: RecurringRoute
+    let tech: CompanyUser?
+
     var stop: RecurringServiceStop? {
         VM.stop(for: order.recurringServiceStopId)
     }
-    
-    @State var order: recurringRouteOrder
-    @State var day: DaysOfWeek
-    @State var tech: CompanyUser
-    @State var route: RecurringRoute
-    
-    @State var showNewRoute : Bool = false
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
 
@@ -136,7 +111,7 @@ struct RecurringRouteStopView2: View {
                 // Customer + Frequency
                 HStack(spacing: 8) {
 
-                    Text("\(order.customerName)")
+                    Text(stop?.customerName ?? (order.customerName.isEmpty ? order.recurringServiceStopId : order.customerName))
                         .font(.headline)
                         .fontWeight(.semibold)
 
@@ -200,7 +175,7 @@ struct RecurringRouteStopView2: View {
 
             Button(action: {
                 VM.editRecurringServiceStop.toggle()
-                VM.selectedDay = day
+                VM.selectedDay = route.day
                 VM.selectedTech = tech
                 VM.selectedRoute = route
                 VM.selectedRecurringServiceStop = stop

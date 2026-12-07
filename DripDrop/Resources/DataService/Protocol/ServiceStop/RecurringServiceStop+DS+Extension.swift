@@ -102,6 +102,38 @@ struct RecurringServiceStop:Identifiable, Codable, Equatable, Hashable{
         self.contractedCompanyId = contractedCompanyId
         self.mainCompanyId = mainCompanyId
     }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let startDate = try fields.decode(Date.self, forKey: .startDate)
+        try self.init(
+            id: fields.decodeIfPresent(String.self, forKey: .id) ?? "",
+            internalId: fields.decodeIfPresent(String.self, forKey: .internalId) ?? "",
+            type: fields.decodeIfPresent(String.self, forKey: .type) ?? "Recurring Service Stop",
+            typeId: fields.decodeIfPresent(String.self, forKey: .typeId) ?? PayrollSystemSourceIds.recurringServiceStop,
+            typeImage: fields.decodeIfPresent(String.self, forKey: .typeImage) ?? "figure.pool.swim",
+            customerName: fields.decode(String.self, forKey: .customerName),
+            customerId: fields.decode(String.self, forKey: .customerId),
+            address: fields.decode(Address.self, forKey: .address),
+            tech: fields.decodeIfPresent(String.self, forKey: .tech) ?? "",
+            techId: fields.decodeIfPresent(String.self, forKey: .techId) ?? "",
+            dateCreated: fields.decodeIfPresent(Date.self, forKey: .dateCreated) ?? startDate,
+            startDate: startDate,
+            endDate: fields.decodeIfPresent(Date.self, forKey: .endDate),
+            noEndDate: fields.decodeIfPresent(Bool.self, forKey: .noEndDate) ?? true,
+            frequency: fields.decode(LaborContractFrequency.self, forKey: .frequency),
+            day: fields.decode(DaysOfWeek.self, forKey: .day),
+            description: fields.decodeIfPresent(String.self, forKey: .description) ?? "",
+            lastCreated: fields.decodeIfPresent(Date.self, forKey: .lastCreated) ?? startDate,
+            serviceLocationId: fields.decode(String.self, forKey: .serviceLocationId),
+            estimatedTime: fields.decodeIfPresent(Int.self, forKey: .estimatedTime) ?? 15,
+            otherCompany: fields.decodeIfPresent(Bool.self, forKey: .otherCompany) ?? false,
+            laborContractId: fields.decodeIfPresent(String.self, forKey: .laborContractId),
+            contractedCompanyId: fields.decodeIfPresent(String.self, forKey: .contractedCompanyId),
+            mainCompanyId: fields.decodeIfPresent(String.self, forKey: .mainCompanyId)
+        )
+    }
+
         enum CodingKeys:String, CodingKey {
             case id = "id"
             case internalId = "internalId"

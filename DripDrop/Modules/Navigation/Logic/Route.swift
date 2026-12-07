@@ -492,8 +492,8 @@ extension Route:View {
 //            ServiceStopInfoView(serviceStop: serviceStop,dataService:dataService)
         case .dataBaseItem(dataBaseItem: let dataBaseItem, dataService: let dataService):
             DataBaseItemView(dataService: dataService, dataBaseItem:dataBaseItem)
-        case .genericItem(dataService: let dataService):
-            GenericItemDetailView()
+        case .genericItem(item: let item, dataService: let dataService):
+            GenericItemDetailView(item: item, dataService: dataService)
         case .readingTemplate(tempalte:let template,dataService: let dataService):
             ReadingsDetail(dataService: dataService, readingTempalte:template)
         case .dosageTemplate(template:let template,dataService: let dataService):

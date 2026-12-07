@@ -20,6 +20,8 @@ struct ServiceLocationStartUpViewInField: View {
         serviceLocationId: String,
         serviceStop: ServiceStop,
         serviceLocation: ServiceLocation? = nil,
+        profileAutosave: ServiceSurveyAutosave,
+        estimateAutosave: ServiceSurveyAutosave,
         onOpenServiceAgreementWorkflow: (() -> Void)? = nil
     ) {
         _vm = StateObject(wrappedValue: JobTemplateViewModel(dataService: dataService))
@@ -28,6 +30,8 @@ struct ServiceLocationStartUpViewInField: View {
         _serviceLocationId = State(wrappedValue: serviceLocationId)
         _serviceStop = State(wrappedValue: serviceStop)
         self.serviceLocation = serviceLocation
+        self.profileAutosave = profileAutosave
+        self.estimateAutosave = estimateAutosave
         self.onOpenServiceAgreementWorkflow = onOpenServiceAgreementWorkflow
 
     }
@@ -35,6 +39,8 @@ struct ServiceLocationStartUpViewInField: View {
     @State var serviceLocationId: String
     @State var serviceStop: ServiceStop
     let serviceLocation: ServiceLocation?
+    private unowned let profileAutosave: ServiceSurveyAutosave
+    private unowned let estimateAutosave: ServiceSurveyAutosave
     let onOpenServiceAgreementWorkflow: (() -> Void)?
     
     @State var selectedBOW:BodyOfWater = BodyOfWater(
@@ -67,13 +73,23 @@ struct ServiceLocationStartUpViewInField: View {
     @State private var locationNickName: String = ""
     @State private var gateCode: String = ""
     @State private var locationNotes: String = ""
+    @State private var fieldSurvey = FieldSurveyDetails()
+    @State private var surveyAccess = FieldSurveyAccess()
+    @State private var savedAccess = FieldSurveyAccess()
+    @State private var siteContact = Contact(id: "", name: "", phoneNumber: "", email: "")
+    @State private var savedSiteContact = Contact(id: "", name: "", phoneNumber: "", email: "")
+    @State private var existingEquipmentIDs: Set<String> = []
+    @State private var goToWaterProfile = false
     @State private var saveMessage: String? = nil
     @State private var savedServiceLocationPhotoUrls: [DripDropStoredImage] = []
-    @State private var surveyAutosaveTask: Task<Void, Never>? = nil
     @State private var lastAutosavedSurveyFingerprint: String = ""
+    @State private var lastSavedPropertyFingerprint = ""
+    @State private var seededPropertyNeedsSave = false
+    @State private var savedRecordIDs: [String: (waterIDs: [String: String], equipmentIDs: [String: String])] = [:]
     @State private var didSeedSurveyDraft: Bool = false
     @State private var didLoadExistingSurveyDraft: Bool = false
     @State private var isLoadingSurveyDraft: Bool = false
+    @State private var surveyLoadFailed = false
     @State private var didHydrateLocationFields: Bool = false
     @State private var currentStep: SurveyGuideStep = .siteNotes
     @State private var isSurveyNavigationExpanded: Bool = false
@@ -82,11 +98,10 @@ struct ServiceLocationStartUpViewInField: View {
     @State private var recommendationDetails: String = ""
     @State private var recommendationArea: SurveyRecommendationArea = .equipment
     @State private var recommendationPriority: SurveyRecommendationPriority = .recommended
-    @State private var recommendationDrafts: [SurveyRecommendationDraft] = []
+    @State private var recommendationAmount = ""
     @State private var serviceAgreementRecommendedPrice: String = ""
     @State private var serviceAgreementRateType: ServiceAgreementSurveyRateType = .perMonth
     @State private var serviceAgreementFieldNotes: String = ""
-    @State private var serviceAgreementAutosaveTask: Task<Void, Never>? = nil
     @State private var lastAutosavedServiceAgreementFingerprint: String = ""
     @State private var didHydrateServiceAgreementRecommendation: Bool = false
     @State private var isSavingServiceAgreementRecommendation: Bool = false
@@ -101,10 +116,19 @@ struct ServiceLocationStartUpViewInField: View {
                             .padding(.horizontal, 10)
                             .padding(.top, 8)
 
+                        if surveyLoadFailed {
+                            Button("Retry Loading Survey") { loadSurveyDraftIfNeeded() }
+                                .buttonStyle(.borderedProminent)
+                                .padding(10)
+                        }
                         guidedSurveyContent
+                            .disabled(isLoadingSurveyDraft || surveyLoadFailed)
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onChange(of: goToWaterProfile) { _ in
+                    withAnimation { scrollProxy.scrollTo(SurveyGuideStep.waterProfile, anchor: .top) }
+                }
                 .overlay(alignment: .trailing) {
                     surveyJumpDock(proxy: scrollProxy)
                         .zIndex(1)
@@ -151,8 +175,8 @@ struct ServiceLocationStartUpViewInField: View {
             equipmentEditorSheet
         }
         .onDisappear {
-            surveyAutosaveTask?.cancel()
-            serviceAgreementAutosaveTask?.cancel()
+            scheduleSurveyAutosave()
+            scheduleServiceAgreementRecommendationAutosave()
         }
     }
 }
@@ -161,22 +185,6 @@ struct ServiceLocationStartUpViewInField: View {
 //    ServiceLocationStartUpView(dataService: MockDataService(), serviceLocation: MockDataService.mockServiceLocation)
 //}
 extension ServiceLocationStartUpViewInField {
-    private func saveSurvey(companyId: String, includePendingPhotos: Bool) async throws {
-        try await VM.createLocation(
-            companyId: companyId,
-            customerId: customerId,
-            serviceLocationId: serviceLocationId,
-            bodyOfWaterList: bodyOfWaterList,
-            equipmentList: equipmentList,
-            bodyOfWaterImages: includePendingPhotos ? bodyOfWaterImages : [:],
-            equipmentImages: includePendingPhotos ? equipmentImages : [:],
-            locationNickName: locationNickName,
-            gateCode: gateCode,
-            locationNotes: reportNotesForSave,
-            serviceLocationPhotos: includePendingPhotos ? serviceLocationPhotos : []
-        )
-    }
-
     private func loadSurveyDraftIfNeeded() {
         guard !didLoadExistingSurveyDraft else { return }
 
@@ -188,12 +196,15 @@ extension ServiceLocationStartUpViewInField {
 
         didLoadExistingSurveyDraft = true
         isLoadingSurveyDraft = true
+        surveyLoadFailed = false
 
         Task {
             defer { isLoadingSurveyDraft = false }
 
             do {
                 let existingSurvey = try await loadExistingSurveyDraft(companyIds: companyIds)
+                fieldSurvey = try await loadFieldSurveyDetails(companyIds: companyIds) ?? FieldSurveyDetails()
+                existingEquipmentIDs = Set(existingSurvey.equipmentList.map(\.id))
 
                 if existingSurvey.bodyOfWaterList.isEmpty {
                     seedSurveyDraftIfNeeded()
@@ -202,6 +213,7 @@ extension ServiceLocationStartUpViewInField {
 
                 bodyOfWaterList = existingSurvey.bodyOfWaterList
                 equipmentList = existingSurvey.equipmentList
+                seededPropertyNeedsSave = false
                 selectedBOW = existingSurvey.bodyOfWaterList[0]
                 selectedEquipmentId = ""
                 selectedEquipmentCategory = nil
@@ -211,10 +223,26 @@ extension ServiceLocationStartUpViewInField {
                 print("Could not load existing survey draft")
                 print(error)
                 saveMessage = "Could not load existing survey"
-                seedSurveyDraftIfNeeded()
-                markSurveyAutosaveBaseline()
+                didLoadExistingSurveyDraft = false
+                surveyLoadFailed = true
             }
         }
+    }
+
+    private func loadFieldSurveyDetails(companyIds: [String]) async throws -> FieldSurveyDetails? {
+        var didRead = false
+        var readError: Error?
+        for companyId in companyIds {
+            do {
+                let details = try await VM.dataService.getFieldSurveyDetails(companyId: companyId, stopId: serviceStop.id)
+                didRead = true
+                if let details { return details }
+            } catch {
+                readError = error
+            }
+        }
+        if !didRead, let readError { throw readError }
+        return nil
     }
 
     private var surveyLoadCompanyIds: [String] {
@@ -266,6 +294,7 @@ extension ServiceLocationStartUpViewInField {
 
         if bodyOfWaterList.isEmpty {
             bodyOfWaterList = [selectedBOW]
+            seededPropertyNeedsSave = true
         }
 
         if equipmentList.isEmpty {
@@ -289,6 +318,11 @@ extension ServiceLocationStartUpViewInField {
             locationNickName = serviceLocation.nickName
             gateCode = serviceLocation.gateCode
             locationNotes = serviceLocation.notes ?? ""
+            let access = serviceLocation.fieldSurveyAccess ?? FieldSurveyAccess()
+            surveyAccess = access
+            savedAccess = access
+            siteContact = serviceLocation.mainContact
+            savedSiteContact = serviceLocation.mainContact
             didHydrateLocationFields = true
         } else if locationNickName.isEmpty {
             locationNickName = "\(serviceStop.customerName) Service Location"
@@ -378,8 +412,19 @@ extension ServiceLocationStartUpViewInField {
 
             VStack(spacing: 10) {
                 surveyTextField(title: "Location Name", text: $locationNickName)
-                surveyTextField(title: "Gate Code", text: $gateCode)
-                surveyTextField(title: "Location Notes", text: $locationNotes, lineLimit: 3...6)
+                if surveyAccess.gate != .notApplicable {
+                    surveyTextField(title: "Gate Code", text: $gateCode)
+                }
+                surveyTextField(title: "Location Notes / Access Restrictions", text: $locationNotes, lineLimit: 3...6)
+                surveyTextField(title: "Route Stop", text: $fieldSurvey.routeStop)
+                Group {
+                    surveyTextField(title: "Site Contact", text: $siteContact.name)
+                    surveyTextField(title: "Phone", text: $siteContact.phoneNumber).keyboardType(.phonePad)
+                    surveyTextField(title: "Email", text: $siteContact.email).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                    propertyAccessFields
+                }
+                .disabled(!didHydrateLocationFields)
             }
 
             if !savedServiceLocationPhotoUrls.isEmpty {
@@ -387,6 +432,7 @@ extension ServiceLocationStartUpViewInField {
             }
 
             PhotoContentView(selectedImages: $serviceLocationPhotos)
+            propertyPhotoChecklist
         }
         .padding(12)
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -402,6 +448,138 @@ extension ServiceLocationStartUpViewInField {
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
         .joined(separator: ", ")
+    }
+
+    private var propertyAccessFields: some View {
+        DisclosureGroup("Property Access") {
+            VStack(alignment: .leading, spacing: 8) {
+                surveyTextField(title: "Point of Entry and Access", text: $surveyAccess.entry)
+                FieldSurveyChoice(title: "Gate Code Applies", selection: $surveyAccess.gate, blankLabel: "Applies")
+                FieldSurveyChoice(title: "Lockbox", selection: $surveyAccess.lockbox, blankLabel: "Applies")
+                if surveyAccess.lockbox != .notApplicable {
+                    surveyTextField(title: "Lockbox Location", text: $surveyAccess.lockboxLocation)
+                    surveyTextField(title: "Lockbox Code", text: $surveyAccess.lockboxCode)
+                }
+                FieldSurveyChoice(title: "Key Received", selection: $surveyAccess.keyReceived)
+                accessInstructions("HOA Access", applicability: $surveyAccess.hoa, instructions: $surveyAccess.hoaInstructions)
+                accessInstructions("Parking Instructions", applicability: $surveyAccess.parking, instructions: $surveyAccess.parkingInstructions)
+                accessInstructions("Pet Information / Instructions", applicability: $surveyAccess.pets, instructions: $surveyAccess.petInstructions)
+            }
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func accessInstructions(
+        _ title: String, applicability: Binding<FieldSurveyApplicability>, instructions: Binding<String>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FieldSurveyChoice(title: title, selection: applicability, blankLabel: "Applies")
+            if applicability.wrappedValue != .notApplicable {
+                surveyTextField(title: title, text: instructions, lineLimit: 2...5)
+            }
+        }
+    }
+
+    private var propertyPhotoChecklist: some View {
+        DisclosureGroup("Photo Checklist") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(fieldSurveyPhotoGroups, id: \.0) { group, photos in
+                    Text(group).font(.subheadline.weight(.semibold))
+                    ForEach(photos, id: \.self) { photo in
+                        FieldSurveyChoice(
+                            title: photo,
+                            selection: Binding(
+                                get: { fieldSurvey.photoChecklist[photo] ?? .unanswered },
+                                set: { fieldSurvey.photoChecklist[photo] = $0 }
+                            ),
+                            blankLabel: "Pending"
+                        )
+                    }
+                }
+                surveyTextField(title: "Photo Notes / Where Filed", text: $fieldSurvey.photoNotes, lineLimit: 2...5)
+            }
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func waterProfileBinding(for id: String) -> Binding<FieldSurveyWaterProfile> {
+        Binding(
+            get: { bodyOfWaterList.first { $0.id == id }?.fieldSurveyProfile ?? FieldSurveyWaterProfile() },
+            set: { profile in
+                if let index = bodyOfWaterList.firstIndex(where: { $0.id == id }) {
+                    bodyOfWaterList[index].fieldSurveyProfile = profile
+                }
+            }
+        )
+    }
+
+    private func waterAssessmentBinding(for id: String) -> Binding<FieldSurveyWaterAssessment> {
+        Binding(
+            get: { fieldSurvey.waters[id] ?? FieldSurveyWaterAssessment() },
+            set: { fieldSurvey.waters[id] = $0 }
+        )
+    }
+
+    private func equipmentAuditCard(for id: String) -> some View {
+        let audit = Binding(
+            get: { equipmentList.first { $0.id == id }?.fieldSurveyAudit ?? FieldSurveyEquipmentAudit() },
+            set: { audit in
+                if let index = equipmentList.firstIndex(where: { $0.id == id }) {
+                    equipmentList[index].fieldSurveyAudit = audit
+                }
+            }
+        )
+        let recorded = Binding(
+            get: { fieldSurvey.equipment[id]?.alreadyRecorded ?? existingEquipmentIDs.contains(id) },
+            set: { recorded in
+                var item = fieldSurvey.equipment[id] ?? FieldSurveyEquipmentEntry()
+                item.alreadyRecorded = recorded
+                fieldSurvey.equipment[id] = item
+            }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Equipment Audit").font(.headline)
+            Toggle("Already Recorded", isOn: recorded)
+            FieldSurveyChoice(title: "Condition", selection: audit.condition, blankLabel: "Unrated")
+            FieldSurveyChoice(title: "Recommend Replacement", selection: audit.recommendReplacement)
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var estimateFollowUpCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Estimate Follow-up", systemImage: "calendar.badge.clock").font(.headline)
+            FieldSurveyChoice(title: "Estimate Status", selection: $fieldSurvey.followUp.status)
+            surveyTextField(title: "Estimate Owner", text: $fieldSurvey.followUp.owner)
+            FieldSurveyDate(title: "Date Sent", date: $fieldSurvey.followUp.sentAt)
+            FieldSurveyDate(title: "Follow-up Date", date: $fieldSurvey.followUp.followUpAt)
+            surveyTextField(title: "Other Recommendations", text: $fieldSurvey.followUp.otherRecommendations, lineLimit: 2...5)
+            surveyTextField(title: "Customer Conversation Notes", text: $fieldSurvey.followUp.customerConversation, lineLimit: 2...5)
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func surveyDetailsSnapshot(bodies: [BodyOfWater], equipment: [Equipment]) -> FieldSurveyDetails {
+        var details = fieldSurvey
+        let bodyNames = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        details.waters = Dictionary(bodies.map { body in
+            var assessment = fieldSurvey.waters[body.id] ?? FieldSurveyWaterAssessment()
+            assessment.name = body.name
+            assessment.profile = body.fieldSurveyProfile ?? FieldSurveyWaterProfile()
+            return (body.id, assessment)
+        }, uniquingKeysWith: { first, _ in first })
+        details.equipment = Dictionary(equipment.map { item in
+            let entry = FieldSurveyEquipmentEntry(
+                name: item.name, waterName: bodyNames[item.bodyOfWaterId] ?? "",
+                make: item.make, model: item.model,
+                alreadyRecorded: fieldSurvey.equipment[item.id]?.alreadyRecorded ?? existingEquipmentIDs.contains(item.id),
+                audit: item.fieldSurveyAudit ?? FieldSurveyEquipmentAudit()
+            )
+            return (item.id, entry)
+        }, uniquingKeysWith: { first, _ in first })
+        return details
     }
 
     private func surveyTextField(
@@ -520,13 +698,36 @@ extension ServiceLocationStartUpViewInField {
         VStack(alignment: .leading, spacing: 10) {
             bodyOfWaterPicker
             bodyOfWaterStartUp
+            if let index = bodyOfWaterList.firstIndex(where: { $0.id == selectedBOW.id }) {
+                let id = selectedBOW.id
+                FieldSurveyWaterFields(
+                    name: bodyOfWaterList[index].name,
+                    profile: waterProfileBinding(for: id),
+                    assessment: waterAssessmentBinding(for: id)
+                )
+            }
+            addAdditionalBodyOfWaterButton
         }
+    }
+
+    private var addAdditionalBodyOfWaterButton: some View {
+        Button {
+            addBodyOfWater()
+            currentStep = .waterProfile
+            goToWaterProfile.toggle()
+        } label: {
+            Label("Add Additional Body Of Water", systemImage: "plus.circle")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.poolBlue)
     }
 
     var equipmentStep: some View {
         VStack(alignment: .leading, spacing: 10) {
             selectedBodyOfWaterContext
             equipmentStartUp
+            addAdditionalBodyOfWaterButton
         }
     }
 
@@ -604,6 +805,7 @@ extension ServiceLocationStartUpViewInField {
             LazyVGrid(columns: [GridItem(.flexible())], spacing: 10) {
                 surveyTextField(title: "Recommendation", text: $recommendationTitle)
                 surveyTextField(title: "Details for proposal/report", text: $recommendationDetails, lineLimit: 3...6)
+                surveyCurrencyField(title: "Estimated Amount", text: $recommendationAmount)
             }
 
             HStack(spacing: 10) {
@@ -695,13 +897,13 @@ extension ServiceLocationStartUpViewInField {
             Label("Manual Findings", systemImage: "doc.text.magnifyingglass")
                 .font(.headline.weight(.semibold))
 
-            if recommendationDrafts.isEmpty {
+            if fieldSurvey.findings.isEmpty {
                 Text("Add anything the office should quote, discuss, or include in the initial report.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(recommendationDrafts) { finding in
+                ForEach(fieldSurvey.findings) { finding in
                     recommendationRow(finding)
                 }
             }
@@ -710,7 +912,7 @@ extension ServiceLocationStartUpViewInField {
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func recommendationRow(_ finding: SurveyRecommendationDraft) -> some View {
+    private func recommendationRow(_ finding: FieldSurveyFinding) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: finding.priority.systemImage)
                 .foregroundStyle(finding.priority.tint)
@@ -724,6 +926,10 @@ extension ServiceLocationStartUpViewInField {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
+                if let amount = finding.estimatedAmountCents {
+                    Text((Double(amount) / 100).formatted(.currency(code: "USD")))
+                        .font(.caption.weight(.semibold))
+                }
                 if !finding.details.isEmpty {
                     Text(finding.details)
                         .font(.caption)
@@ -735,7 +941,7 @@ extension ServiceLocationStartUpViewInField {
             Spacer(minLength: 8)
 
             Button(role: .destructive) {
-                recommendationDrafts.removeAll { $0.id == finding.id }
+                fieldSurvey.findings.removeAll { $0.id == finding.id }
             } label: {
                 Image(systemName: "trash")
                     .font(.subheadline.weight(.semibold))
@@ -753,6 +959,7 @@ extension ServiceLocationStartUpViewInField {
         VStack(alignment: .leading, spacing: 10) {
             serviceAgreementPriceCard
             serviceAgreementWorkflowCard
+            estimateFollowUpCard
         }
     }
 
@@ -954,7 +1161,7 @@ extension ServiceLocationStartUpViewInField {
                 summaryTile(title: "Bodies", value: "\(bodyOfWaterList.count)", systemImage: "drop")
                 summaryTile(title: "Equipment", value: "\(equipmentList.count)", systemImage: "wrench.and.screwdriver")
                 summaryTile(title: "Photos", value: "\(surveyPhotoCount)", systemImage: "photo")
-                summaryTile(title: "Findings", value: "\(equipmentSalesFindings.count + recommendationDrafts.count)", systemImage: "exclamationmark.bubble")
+                summaryTile(title: "Findings", value: "\(equipmentSalesFindings.count + fieldSurvey.findings.count)", systemImage: "exclamationmark.bubble")
             }
         }
         .padding(12)
@@ -1185,6 +1392,11 @@ extension ServiceLocationStartUpViewInField {
             ForEach(EquipmentCategory.allCases, id: \.self) { category in
                 equipmentCategorySection(category)
             }
+            Button("Add Booster Pump", systemImage: "plus") {
+                addEquipment(for: .pump, name: "Booster Pump")
+            }
+            .buttonStyle(.bordered)
+            surveyTextField(title: "Special Equipment / Notes", text: $fieldSurvey.specialEquipmentNotes, lineLimit: 2...5)
         }
         .padding(12)
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1265,9 +1477,12 @@ extension ServiceLocationStartUpViewInField {
                     selectedEquipmentId: $selectedEquipmentId,
                     photos: $equipmentImages
                 )
-                .padding(.horizontal, 10)
-                .padding(.vertical, 12)
+                if !selectedEquipmentId.isEmpty {
+                    equipmentAuditCard(for: selectedEquipmentId)
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
             .background(Color.listColor.ignoresSafeArea())
             .navigationTitle(selectedEquipmentSheetTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -1300,7 +1515,11 @@ extension ServiceLocationStartUpViewInField {
     }
 
     func addBodyOfWater() {
-        let name = "Pool \(bodyOfWaterList.count + 1)"
+        var number = bodyOfWaterList.count + 1
+        while bodyOfWaterList.contains(where: { $0.name.caseInsensitiveCompare("Pool \(number)") == .orderedSame }) {
+            number += 1
+        }
+        let name = "Pool \(number)"
         let id = UUID().uuidString
         let bodyOfWater = BodyOfWater(
             id: id,
@@ -1335,14 +1554,14 @@ extension ServiceLocationStartUpViewInField {
         showEquipmentEditor = false
     }
 
-    func addEquipment(for category: EquipmentCategory) {
+    func addEquipment(for category: EquipmentCategory, name: String? = nil) {
         selectedEquipmentId = ""
         let newId = UUID().uuidString
         let count = equipmentList
             .filter { $0.bodyOfWaterId == selectedBOW.id }
             .filter { $0.type == category }
             .count + 1
-        let name = "\(category.rawValue) \(count)"
+        let name = name ?? "\(category.rawValue) \(count)"
 
         equipmentList.append(
             Equipment(
@@ -1371,61 +1590,109 @@ extension ServiceLocationStartUpViewInField {
         showEquipmentEditor = true
     }
 
-    func submitSurvey(
-        automated: Bool = false,
-        includePendingPhotos: Bool = true,
-        moveToReview: Bool = true
-    ) {
-        Task {
-            guard !VM.isLoading else {
-                if automated {
-                    scheduleSurveyAutosave()
-                }
-                return
-            }
+    private func surveyAmountCents(_ amount: String) -> Int? {
+        let cleaned = normalizedCurrencyInput(amount)
+        guard let value = Decimal(string: cleaned), value >= 0, value <= 10_000_000 else { return nil }
+        var cents = value * 100
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &cents, 0, .plain)
+        return NSDecimalNumber(decimal: rounded).intValue
+    }
 
-            let fingerprintBeingSaved = surveyAutosaveFingerprint
-            let companyIds = surveySaveCompanyIds
-            guard !companyIds.isEmpty else {
-                saveMessage = "Could not save survey"
-                return
-            }
-
-            do {
-                saveMessage = automated ? "Autosaving..." : "Saving survey..."
-
-                for companyId in companyIds {
-                    try await saveSurvey(companyId: companyId, includePendingPhotos: includePendingPhotos)
-                }
-
-                if includePendingPhotos {
-                    if let primaryCompanyId = surveyPrimaryCompanyId {
-                        try? await refreshSavedSurveyDraft(companyId: primaryCompanyId)
-                    }
-
-                    serviceLocationPhotos = []
-                    bodyOfWaterImages = [:]
-                    equipmentImages = [:]
-                }
-
-                lastAutosavedSurveyFingerprint = includePendingPhotos ? surveyAutosaveFingerprint : fingerprintBeingSaved
-                saveMessage = automated ? "Autosaved" : "Survey saved"
-
-                if moveToReview {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        currentStep = .review
-                    }
-                }
-
-                if surveyAutosaveFingerprint != lastAutosavedSurveyFingerprint {
-                    scheduleSurveyAutosave()
-                }
-            } catch {
-                print("error")
-                print(error)
-                saveMessage = "Could not save survey"
-            }
+    private func saveSurveyIfNeeded() async throws {
+        guard surveyProfileFingerprint != lastAutosavedSurveyFingerprint || hasPendingSurveyPhotos else { return }
+        if siteContact != savedSiteContact, siteContact.id.isEmpty {
+            siteContact.id = "com_cus_con_" + UUID().uuidString
         }
+        let fingerprint = surveyProfileFingerprint
+        let propertyFingerprint = surveyPropertyFingerprint
+
+        let companyIds = surveySaveCompanyIds
+        guard !companyIds.isEmpty else { throw ServiceSurveySaveError.missingCompany }
+
+        let bodies = bodyOfWaterList
+        let equipment = equipmentList
+        let bodyPhotos = bodyOfWaterImages
+        let equipmentPhotos = equipmentImages
+        let locationPhotos = serviceLocationPhotos
+        let includedPhotos = hasPendingSurveyPhotos
+        let needsPropertySave = seededPropertyNeedsSave || propertyFingerprint != lastSavedPropertyFingerprint || includedPhotos
+        let nickname = locationNickName
+        let accessCode = gateCode
+        let notes = reportNotesForSave
+        let access = surveyAccess != savedAccess ? surveyAccess : nil
+        let contact = siteContact != savedSiteContact ? siteContact : nil
+        let details = surveyDetailsSnapshot(bodies: bodies, equipment: equipment)
+
+        do {
+            saveMessage = "Saving survey..."
+            for companyId in companyIds {
+                if needsPropertySave {
+                    savedRecordIDs[companyId] = try await VM.createLocation(
+                        companyId: companyId,
+                        customerId: customerId,
+                        serviceLocationId: serviceLocationId,
+                        bodyOfWaterList: bodies,
+                        equipmentList: equipment,
+                        bodyOfWaterImages: bodyPhotos,
+                        equipmentImages: equipmentPhotos,
+                        locationNickName: nickname,
+                        gateCode: accessCode,
+                        locationNotes: notes,
+                        serviceLocationPhotos: locationPhotos
+                    )
+                    if access != nil || contact != nil {
+                        try await VM.dataService.updateFieldSurveyAccess(
+                            companyId: companyId, locationId: serviceLocationId, access: access, contact: contact
+                        )
+                    }
+                }
+
+                let ids = savedRecordIDs[companyId]
+                let snapshot = details.resolvingIDs(water: ids?.waterIDs ?? [:], equipment: ids?.equipmentIDs ?? [:])
+                try await VM.dataService.saveFieldSurveyDetails(companyId: companyId, stopId: serviceStop.id, survey: snapshot)
+            }
+
+            if needsPropertySave {
+                lastSavedPropertyFingerprint = propertyFingerprint
+                seededPropertyNeedsSave = false
+            }
+            if let access { savedAccess = access }
+            if let contact { savedSiteContact = contact }
+            lastAutosavedSurveyFingerprint = fingerprint
+            if includedPhotos {
+                let uploadedLocationIDs = Set(locationPhotos.map(\.id))
+                serviceLocationPhotos.removeAll { uploadedLocationIDs.contains($0.id) }
+                bodyOfWaterImages = removingSavedPhotos(bodyPhotos, from: bodyOfWaterImages)
+                equipmentImages = removingSavedPhotos(equipmentPhotos, from: equipmentImages)
+
+                if let companyId = surveyPrimaryCompanyId, let primaryIDs = savedRecordIDs[companyId],
+                   surveyProfileFingerprint == fingerprint,
+                   !hasPendingSurveyPhotos {
+                    try? await refreshSavedSurveyDraft(
+                        companyId: companyId, savedFingerprint: fingerprint,
+                        waterIDs: primaryIDs.waterIDs, equipmentIDs: primaryIDs.equipmentIDs
+                    )
+                }
+            }
+
+            saveMessage = "Survey saved"
+        } catch {
+            saveMessage = "Could not save survey"
+            throw error
+        }
+    }
+
+    private func removingSavedPhotos(
+        _ savedPhotos: [String: [DripDropImage]],
+        from pendingPhotos: [String: [DripDropImage]]
+    ) -> [String: [DripDropImage]] {
+        var remaining = pendingPhotos
+        for (recordID, photos) in savedPhotos {
+            let savedIDs = Set(photos.map(\.id))
+            remaining[recordID]?.removeAll { savedIDs.contains($0.id) }
+        }
+        return remaining.filter { !$0.value.isEmpty }
     }
 
     func addRecommendation() {
@@ -1433,17 +1700,19 @@ extension ServiceLocationStartUpViewInField {
         guard !title.isEmpty else { return }
 
         let details = recommendationDetails.trimmingCharacters(in: .whitespacesAndNewlines)
-        recommendationDrafts.append(
-            SurveyRecommendationDraft(
+        fieldSurvey.findings.append(
+            FieldSurveyFinding(
                 title: title,
                 details: details,
                 area: recommendationArea,
-                priority: recommendationPriority
+                priority: recommendationPriority,
+                estimatedAmountCents: surveyAmountCents(recommendationAmount)
             )
         )
 
         recommendationTitle = ""
         recommendationDetails = ""
+        recommendationAmount = ""
         recommendationArea = .equipment
         recommendationPriority = .recommended
     }
@@ -1478,126 +1747,101 @@ extension ServiceLocationStartUpViewInField {
     }
 
     private func scheduleSurveyAutosave() {
-        let fingerprint = surveyAutosaveFingerprint
-        guard !fingerprint.isEmpty else { return }
-        guard fingerprint != lastAutosavedSurveyFingerprint else { return }
-        guard !surveySaveCompanyIds.isEmpty else { return }
+        guard didSeedSurveyDraft, !isLoadingSurveyDraft, !surveyLoadFailed,
+              surveyProfileFingerprint != lastAutosavedSurveyFingerprint || hasPendingSurveyPhotos
+        else { return }
 
-        surveyAutosaveTask?.cancel()
         saveMessage = "Autosave pending"
-
-        let includePendingPhotos = hasPendingSurveyPhotos
-        let delay: UInt64 = includePendingPhotos ? 1_600_000_000 : 900_000_000
-
-        surveyAutosaveTask = Task {
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                submitSurvey(
-                    automated: true,
-                    includePendingPhotos: includePendingPhotos,
-                    moveToReview: false
-                )
-            }
+        profileAutosave.schedule(after: hasPendingSurveyPhotos ? 1_600_000_000 : 900_000_000) {
+            try await self.saveSurveyIfNeeded()
         }
     }
 
     private func scheduleServiceAgreementRecommendationAutosave() {
-        let fingerprint = serviceAgreementRecommendationFingerprint
-        guard fingerprint != lastAutosavedServiceAgreementFingerprint else { return }
-        guard !surveySaveCompanyIds.isEmpty else { return }
+        guard didHydrateServiceAgreementRecommendation,
+              serviceAgreementRecommendationFingerprint != lastAutosavedServiceAgreementFingerprint
+        else { return }
 
-        serviceAgreementAutosaveTask?.cancel()
         saveMessage = "Agreement autosave pending"
-
-        serviceAgreementAutosaveTask = Task {
-            do {
-                try await Task.sleep(nanoseconds: 900_000_000)
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                saveServiceAgreementRecommendation(fingerprintBeingSaved: fingerprint)
-            }
+        estimateAutosave.schedule(after: 900_000_000) {
+            try await self.saveServiceAgreementRecommendationIfNeeded()
         }
     }
 
-    private func saveServiceAgreementRecommendation(fingerprintBeingSaved: String) {
-        guard !isSavingServiceAgreementRecommendation else {
-            scheduleServiceAgreementRecommendationAutosave()
-            return
-        }
+    private func saveServiceAgreementRecommendationIfNeeded() async throws {
+        let fingerprint = serviceAgreementRecommendationFingerprint
+        guard fingerprint != lastAutosavedServiceAgreementFingerprint else { return }
+        let companyIds = surveySaveCompanyIds
+        guard !companyIds.isEmpty else { throw ServiceSurveySaveError.missingCompany }
 
-        Task {
-            isSavingServiceAgreementRecommendation = true
-            defer { isSavingServiceAgreementRecommendation = false }
+        isSavingServiceAgreementRecommendation = true
+        defer { isSavingServiceAgreementRecommendation = false }
 
-            let companyIds = surveySaveCompanyIds
-            let priceCents = serviceAgreementRecommendedPriceCents
-            let notes = serviceAgreementFieldNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-            let userId = activeFieldUserId
-            let userName = activeFieldUserName
-            var didSave = false
+        let priceCents = serviceAgreementRecommendedPriceCents
+        let rate = serviceAgreementRateType.rawValue
+        let notes = serviceAgreementFieldNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userId = activeFieldUserId
+        let userName = activeFieldUserName
+        var didSave = false
+        var saveError: Error?
 
-            for companyId in companyIds {
-                do {
-                    try await VM.dataService.updateInitialSurveyServiceAgreementRecommendation(
-                        companyId: companyId,
-                        serviceStopId: serviceStop.id,
-                        recommendedPriceCents: priceCents,
-                        rateType: serviceAgreementRateType.rawValue,
-                        notes: notes,
-                        recommendedByUserId: userId,
-                        recommendedByUserName: userName
-                    )
-                    didSave = true
-                } catch {
-                    print("Could not save service agreement recommendation")
-                    print(error)
-                }
-            }
-
-            if didSave {
-                serviceStop.recommendedServiceAgreementPriceCents = priceCents
-                serviceStop.fieldRecommendedServiceAgreementPriceCents = priceCents
-                serviceStop.recommendedServiceAgreementRateType = serviceAgreementRateType.rawValue
-                serviceStop.recommendedServiceAgreementNotes = notes
-                serviceStop.recommendedServiceAgreementByUserId = userId
-                serviceStop.recommendedServiceAgreementByUserName = userName
-                serviceStop.recommendedServiceAgreementAt = Date()
-                lastAutosavedServiceAgreementFingerprint = fingerprintBeingSaved
-                saveMessage = "Agreement estimate saved"
-
-                if serviceAgreementRecommendationFingerprint != lastAutosavedServiceAgreementFingerprint {
-                    scheduleServiceAgreementRecommendationAutosave()
-                }
-            } else {
-                saveMessage = "Agreement estimate could not save"
+        for companyId in companyIds {
+            do {
+                try await VM.dataService.updateInitialSurveyServiceAgreementRecommendation(
+                    companyId: companyId,
+                    serviceStopId: serviceStop.id,
+                    recommendedPriceCents: priceCents,
+                    rateType: rate,
+                    notes: notes,
+                    recommendedByUserId: userId,
+                    recommendedByUserName: userName
+                )
+                didSave = true
+            } catch {
+                saveError = error
             }
         }
+
+        guard didSave else {
+            saveMessage = "Agreement estimate could not save"
+            throw saveError ?? ServiceSurveySaveError.missingCompany
+        }
+
+        serviceStop.recommendedServiceAgreementPriceCents = priceCents
+        serviceStop.fieldRecommendedServiceAgreementPriceCents = priceCents
+        serviceStop.recommendedServiceAgreementRateType = rate
+        serviceStop.recommendedServiceAgreementNotes = notes
+        serviceStop.recommendedServiceAgreementByUserId = userId
+        serviceStop.recommendedServiceAgreementByUserName = userName
+        serviceStop.recommendedServiceAgreementAt = Date()
+        lastAutosavedServiceAgreementFingerprint = fingerprint
+        saveMessage = "Agreement estimate saved"
     }
 
     private func markSurveyAutosaveBaseline() {
-        lastAutosavedSurveyFingerprint = surveyAutosaveFingerprint
+        lastAutosavedSurveyFingerprint = surveyProfileFingerprint
+        lastSavedPropertyFingerprint = surveyPropertyFingerprint
     }
 
-    private func refreshSavedSurveyDraft(companyId: String) async throws {
-        let previousSelectedBodyOfWater = selectedBOW
+    private func refreshSavedSurveyDraft(
+        companyId: String, savedFingerprint: String,
+        waterIDs: [String: String], equipmentIDs: [String: String]
+    ) async throws {
         let existingSurvey = try await loadExistingSurveyDraft(companyIds: [companyId])
+        let refreshedLocation = try? await VM.dataService.getServiceLocationById(
+            companyId: companyId,
+            locationId: serviceLocationId
+        )
+
+        guard surveyProfileFingerprint == savedFingerprint, !hasPendingSurveyPhotos else { return }
 
         if !existingSurvey.bodyOfWaterList.isEmpty {
+            let previousSelectedBodyOfWater = selectedBOW
+            fieldSurvey = fieldSurvey.resolvingIDs(water: waterIDs, equipment: equipmentIDs)
+            existingEquipmentIDs = Set(existingEquipmentIDs.map { equipmentIDs[$0] ?? $0 })
             bodyOfWaterList = existingSurvey.bodyOfWaterList
             selectedBOW =
-                bodyOfWaterList.first { $0.id == previousSelectedBodyOfWater.id } ??
+                bodyOfWaterList.first { $0.id == (waterIDs[previousSelectedBodyOfWater.id] ?? previousSelectedBodyOfWater.id) } ??
                 bodyOfWaterList.first {
                     $0.name.localizedCaseInsensitiveCompare(previousSelectedBodyOfWater.name) == .orderedSame
                 } ??
@@ -1605,13 +1849,10 @@ extension ServiceLocationStartUpViewInField {
         }
 
         equipmentList = existingSurvey.equipmentList
-
-        if let refreshedLocation = try? await VM.dataService.getServiceLocationById(
-            companyId: companyId,
-            locationId: serviceLocationId
-        ) {
+        if let refreshedLocation {
             savedServiceLocationPhotoUrls = refreshedLocation.photoUrls ?? []
         }
+        markSurveyAutosaveBaseline()
     }
 
     func moveToNextStep() {
@@ -1630,7 +1871,7 @@ extension ServiceLocationStartUpViewInField {
         }
     }
 
-    private var equipmentSalesFindings: [SurveyRecommendationDraft] {
+    private var equipmentSalesFindings: [FieldSurveyFinding] {
         equipmentList
             .filter { $0.status != .operational || $0.needsService }
             .map { equipment in
@@ -1655,7 +1896,7 @@ extension ServiceLocationStartUpViewInField {
                     ? "\(equipment.typeDisplayName) marked \(statusText.lowercased())."
                     : notes
 
-                return SurveyRecommendationDraft(
+                return FieldSurveyFinding(
                     title: "\(equipment.name): \(statusText)",
                     details: details,
                     area: .equipment,
@@ -1691,14 +1932,23 @@ extension ServiceLocationStartUpViewInField {
     }
 
     private var surveyAutosaveFingerprint: String {
+        [surveyProfileFingerprint, pendingPhotoAutosaveFingerprint].joined(separator: "||")
+    }
+
+    private var surveyProfileFingerprint: String {
+        [surveyPropertyFingerprint, jsonFingerprint(fieldSurvey)].joined(separator: "||")
+    }
+
+    private var surveyPropertyFingerprint: String {
         [
             locationNickName,
             gateCode,
-            baseLocationNotes,
+            locationNotes,
             bodyOfWaterAutosaveFingerprint,
             equipmentAutosaveFingerprint,
-            recommendationAutosaveFingerprint,
-            pendingPhotoAutosaveFingerprint
+            jsonFingerprint(fieldSurvey.findings),
+            jsonFingerprint(surveyAccess),
+            jsonFingerprint(siteContact)
         ]
             .joined(separator: "||")
     }
@@ -1720,7 +1970,8 @@ extension ServiceLocationStartUpViewInField {
                     (bodyOfWater.depth ?? []).joined(separator: ","),
                     (bodyOfWater.width ?? []).joined(separator: ","),
                     "\(bodyOfWater.lastFilled.timeIntervalSince1970)",
-                    bodyOfWater.isActive ? "active" : "inactive"
+                    bodyOfWater.isActive ? "active" : "inactive",
+                    jsonFingerprint(bodyOfWater.fieldSurveyProfile)
                 ]
                     .joined(separator: "~")
             }
@@ -1762,7 +2013,8 @@ extension ServiceLocationStartUpViewInField {
                     equipment.serviceLocationId,
                     equipment.bodyOfWaterId,
                     equipment.isActive ? "active" : "inactive",
-                    dateUninstalled
+                    dateUninstalled,
+                    jsonFingerprint(equipment.fieldSurveyAudit)
                 ]
                     .joined(separator: "~")
             }
@@ -1777,19 +2029,10 @@ extension ServiceLocationStartUpViewInField {
         return String(date.timeIntervalSince1970)
     }
 
-    private var recommendationAutosaveFingerprint: String {
-        recommendationDrafts
-            .map { recommendation in
-                [
-                    recommendation.id,
-                    recommendation.title,
-                    recommendation.details,
-                    recommendation.area.rawValue,
-                    recommendation.priority.rawValue
-                ]
-                    .joined(separator: "~")
-            }
-            .joined(separator: "^")
+    private func jsonFingerprint<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
     private var pendingPhotoAutosaveFingerprint: String {
@@ -1959,6 +2202,7 @@ extension ServiceLocationStartUpViewInField {
     var baseLocationNotes: String {
         let marker = "\n\nSurvey Findings\n"
 
+        if locationNotes.hasPrefix("Survey Findings\n") { return "" }
         if let markerRange = locationNotes.range(of: marker) {
             return String(locationNotes[..<markerRange.lowerBound])
         }
@@ -1966,8 +2210,63 @@ extension ServiceLocationStartUpViewInField {
         return locationNotes
     }
 
-    private var allReportFindings: [SurveyRecommendationDraft] {
-        equipmentSalesFindings + recommendationDrafts
+    private var allReportFindings: [FieldSurveyFinding] {
+        equipmentSalesFindings + fieldSurvey.findings
+    }
+}
+
+@MainActor
+final class ServiceSurveyAutosave: ObservableObject {
+    private var pendingSave: (@MainActor () async throws -> Void)?
+    private var debounceTask: Task<Void, Never>?
+    private var activeSave: Task<Void, Error>?
+
+    func schedule(after delay: UInt64, save: @escaping @MainActor () async throws -> Void) {
+        pendingSave = save
+        debounceTask?.cancel()
+        debounceTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: delay)
+                try Task.checkCancellation()
+                debounceTask = nil
+                try await flush()
+            } catch {
+                // A failed save stays queued for the next edit or Finish retry.
+            }
+        }
+    }
+
+    func flush() async throws {
+        debounceTask?.cancel()
+        debounceTask = nil
+
+        while let save = activeSave ?? startPendingSave() {
+            try await save.value
+        }
+    }
+
+    private func startPendingSave() -> Task<Void, Error>? {
+        guard let save = pendingSave else { return nil }
+        pendingSave = nil
+        let task = Task {
+            defer { activeSave = nil }
+            do {
+                try await save()
+            } catch {
+                if pendingSave == nil { pendingSave = save }
+                throw error
+            }
+        }
+        activeSave = task
+        return task
+    }
+}
+
+private enum ServiceSurveySaveError: LocalizedError {
+    case missingCompany
+
+    var errorDescription: String? {
+        "The survey is missing a company to save to."
     }
 }
 
@@ -2151,7 +2450,7 @@ private enum ServiceAgreementSurveyRateType: String, CaseIterable, Identifiable 
     }
 }
 
-private enum SurveyRecommendationArea: String, CaseIterable, Identifiable {
+enum SurveyRecommendationArea: String, CaseIterable, Identifiable, Codable, Hashable {
     case equipment = "Equipment"
     case water = "Water"
     case safety = "Safety"
@@ -2178,7 +2477,7 @@ private enum SurveyRecommendationArea: String, CaseIterable, Identifiable {
     }
 }
 
-private enum SurveyRecommendationPriority: String, CaseIterable, Identifiable {
+enum SurveyRecommendationPriority: String, CaseIterable, Identifiable, Codable, Hashable {
     case urgent = "Urgent"
     case recommended = "Recommended"
     case maintenance = "Maintenance"
@@ -2212,27 +2511,5 @@ private enum SurveyRecommendationPriority: String, CaseIterable, Identifiable {
         case .optional:
             return Color.secondary
         }
-    }
-}
-
-private struct SurveyRecommendationDraft: Identifiable, Equatable {
-    let id: String
-    var title: String
-    var details: String
-    var area: SurveyRecommendationArea
-    var priority: SurveyRecommendationPriority
-
-    init(
-        id: String = UUID().uuidString,
-        title: String,
-        details: String,
-        area: SurveyRecommendationArea,
-        priority: SurveyRecommendationPriority
-    ) {
-        self.id = id
-        self.title = title
-        self.details = details
-        self.area = area
-        self.priority = priority
     }
 }

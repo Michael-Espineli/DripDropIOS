@@ -349,8 +349,11 @@ final class FunctionsManager {
 
     }
         // MARK: createFirstRecurringServiceStop
-    func createFirstRecurringServiceStop(companyId:String, recurringServiceStop: RecurringServiceStop) async throws {
-        let payload: [String: Any]  = [
+    func createFirstRecurringServiceStop(
+        companyId: String, recurringServiceStop: RecurringServiceStop,
+        destinationRouteId: String? = nil, syncRoute: Bool = true
+    ) async throws {
+        var payload: [String: Any] = [
             "companyId": companyId,
             "recurringServiceStop": [
                 "id": recurringServiceStop.id,
@@ -388,14 +391,17 @@ final class FunctionsManager {
             ] as [String: Any],
             
         ]
-        print(payload)
-        print("      [FunctionsManager][createFirstRecurringServiceStop] Calling Function")
+        if let destinationRouteId { payload["destinationRouteId"] = destinationRouteId }
+        if !syncRoute { payload["syncRoute"] = false }
         
         let callable = functions.httpsCallable("createFirstRecurringServiceStop2")
         let result = try await callable.call(payload)
-        guard let json = result.data as? [String: Any] else {
-            print("      [FunctionsManager][createFirstRecurringServiceStop] Error: Unable to read JSON from function response.")
-            throw FireBaseRead.unableToRead
+        guard let json = result.data as? [String: Any], json["status"] as? Int == 200,
+              json["rssId"] as? String == recurringServiceStop.id,
+              (syncRoute && destinationRouteId == nil) || json["destinationRouteId"] as? String == (destinationRouteId ?? "") else {
+            throw NSError(domain: "RecurringServiceStop", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The server did not confirm the recurring stop was saved to the selected route.",
+            ])
         }
     }
     func ms(_ date: Date?) -> Any {

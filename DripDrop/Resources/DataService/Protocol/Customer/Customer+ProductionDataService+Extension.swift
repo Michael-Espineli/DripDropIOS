@@ -13,6 +13,23 @@ import SwiftUI
 import CoreLocation
 import MapKit
 
+struct CustomerAttachment: Identifiable {
+    let id: String
+    var name: String
+    var url: String
+    var description: String
+
+    static func webURL(_ value: String) -> URL? {
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^https?://[^/\s?#@\\]+(?:[/?#][^\s\\]*)?$"#
+        guard value.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil,
+              let components = URLComponents(string: value),
+              let host = components.host, !host.isEmpty,
+              let url = components.url, url.absoluteString.utf16.count <= 2048 else { return nil }
+        return url
+    }
+}
+
 extension ProductionDataService {
     func customerCollection(companyId:String) -> CollectionReference{
        db.collection("companies/\(companyId)/customers")
@@ -23,6 +40,100 @@ extension ProductionDataService {
     func customerContactCollection(companyId:String,customerId:String) -> CollectionReference{
         db.collection("companies/\(companyId)/customers/\(customerId)/contacts")
     }
+
+    func createCustomerWithLocation(
+        companyId: String,
+        customer: Customer,
+        serviceLocation: ServiceLocation,
+        bodyOfWater: BodyOfWater,
+        equipment: [Equipment]
+    ) async throws {
+        var location = serviceLocation
+        location.address = await geocodedCustomerAddress(serviceLocation.address)
+        var customer = customer
+        if customer.billingAddress == serviceLocation.address {
+            customer.billingAddress = location.address
+        } else {
+            customer.billingAddress = await geocodedCustomerAddress(customer.billingAddress)
+        }
+
+        let batch = db.batch()
+        try batch.setData(from: customer, forDocument: customerDocument(customerId: customer.id, companyId: companyId))
+        try batch.setData(from: location, forDocument: serviceLocationDoc(companyId: companyId, serviceLocationId: location.id))
+        try batch.setData(
+            from: location.mainContact,
+            forDocument: customerContactDocument(companyId: companyId, customerId: customer.id, contactId: location.mainContact.id)
+        )
+        try batch.setData(from: bodyOfWater, forDocument: bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id))
+        for item in equipment {
+            try batch.setData(from: item, forDocument: equipmentDoc(companyId: companyId, equipmentId: item.id))
+            for part in defaultEquipmentParts(for: item) {
+                try batch.setData(
+                    from: part,
+                    forDocument: equipmentPartDoc(companyId: companyId, equipmentId: item.id, partId: part.id)
+                )
+            }
+        }
+        try await batch.commit()
+
+        Task {
+            for item in equipment {
+                do {
+                    try await syncUniversalEquipmentSuggestion(
+                        db: db, companyId: companyId, equipment: item, source: "iosEquipmentManagerCreate"
+                    )
+                } catch {
+                    print("Error creating universal equipment suggestion: \(error)")
+                }
+            }
+        }
+    }
+
+    private func geocodedCustomerAddress(_ address: Address) async -> Address {
+        guard address.latitude == 0, address.longitude == 0 else { return address }
+        let addressLine = [address.streetAddress, address.city, address.state, address.zip].joined(separator: ", ")
+        guard let coordinates = try? await getCoordinate(from: addressLine) else { return address }
+        var geocodedAddress = address
+        geocodedAddress.latitude = coordinates.latitude
+        geocodedAddress.longitude = coordinates.longitude
+        return geocodedAddress
+    }
+
+    func customerAttachments(companyId: String, customerId: String) -> AsyncThrowingStream<[CustomerAttachment], Error> {
+        AsyncThrowingStream { continuation in
+            let listener = customerDocument(customerId: customerId, companyId: companyId)
+                .collection("attachments")
+                .order(by: "name")
+                .addSnapshotListener { snapshot, error in
+                    if let error {
+                        continuation.finish(throwing: error)
+                        return
+                    }
+                    let links = snapshot?.documents.compactMap { document -> CustomerAttachment? in
+                        let data = document.data()
+                        guard let name = data["name"] as? String, let url = data["url"] as? String else { return nil }
+                        return CustomerAttachment(id: document.documentID, name: name, url: url, description: data["description"] as? String ?? "")
+                    } ?? []
+                    continuation.yield(links)
+                }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    func saveCustomerAttachment(companyId: String, customerId: String, attachment: CustomerAttachment, isNew: Bool) async throws {
+        let reference = customerDocument(customerId: customerId, companyId: companyId).collection("attachments").document(attachment.id)
+        let fields: [String: Any] = ["name": attachment.name, "url": attachment.url, "description": attachment.description]
+        if isNew {
+            try await reference.setData(fields)
+        } else {
+            try await reference.updateData(fields)
+        }
+    }
+
+    func removeCustomerAttachment(companyId: String, customerId: String, attachmentId: String) async throws {
+        try await customerDocument(customerId: customerId, companyId: companyId).collection("attachments").document(attachmentId).delete()
+    }
+
     //CREATE
     func uploadCSVCustomerToFireStore(companyId:String,customer: CSVCustomer) async throws{
         
@@ -588,19 +699,27 @@ extension ProductionDataService {
     }
     //DELETE
     func deleteCustomer(companyId:String,customer:Customer)async throws {
-        try await customerDocument(customerId: customer.id,companyId: companyId)
-            .delete()
+        let reference = customerDocument(customerId: customer.id, companyId: companyId)
+        let links = try await reference.collection("attachments").getDocuments(source: .server)
+        var batch = db.batch()
+        for (index, link) in links.documents.enumerated() {
+            batch.deleteDocument(link.reference)
+            if (index + 1).isMultiple(of: 450) {
+                try await batch.commit()
+                batch = db.batch()
+            }
+        }
+        batch.deleteDocument(reference)
+        try await batch.commit()
     }
     func deleteCustomer(companyId:String,customer:Customer) throws {
-        print("Attempting to Delete \(customer.firstName) \(customer.lastName)")
-        customerCollection(companyId: companyId)
-            .document(customer.id).delete() { err in
-                if let err = err {
-                    print("Error removing document: \(err)")
-                } else {
-                    print("Customer successfully Deleted \(customer.firstName) \(customer.lastName)!")
-                }
+        Task {
+            do {
+                try await deleteCustomer(companyId: companyId, customer: customer)
+            } catch {
+                print("Error deleting customer: \(error)")
             }
+        }
     }
     //FUNCTIONS
     

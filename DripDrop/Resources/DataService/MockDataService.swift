@@ -1630,6 +1630,22 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     }
     func updateServiceStopServiceNotes(companyId: String, serviceStopId: String, serviceNotes: String) async throws {
     }
+    private var mockFieldSurveys: [String: FieldSurveyDetails] = [:]
+
+    func getFieldSurveyDetails(companyId: String, stopId: String) async throws -> FieldSurveyDetails? {
+        mockFieldSurveys["\(companyId)/\(stopId)"]
+    }
+
+    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws {
+        mockFieldSurveys["\(companyId)/\(stopId)"] = survey
+    }
+
+    func updateFieldSurveyAccess(companyId: String, locationId: String, access: FieldSurveyAccess?, contact: Contact?) async throws {
+        if let contact {
+            try await updateServiceLocationContact(companyId: companyId, serviceLocationId: locationId, contact: contact)
+        }
+    }
+
     func updateInitialSurveyServiceAgreementRecommendation(
         companyId: String,
         serviceStopId: String,
@@ -4265,6 +4281,8 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         print("Upload Route >> \(recurringRoute.id)")
         try recurringRouteCollection(companyId: companyId).document(recurringRoute.id).setData(from:recurringRoute, merge: false)
     }
+
+    func updatePlannedRouteDescription(companyId: String, routeId: String, description: String) async throws {}
     
     
     func addNewRecurringServiceStop(companyId:String,recurringServiceStop:RecurringServiceStop,
@@ -8569,6 +8587,14 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         //----------------------------------------------------
         //                    Listeners
         //----------------------------------------------------
+    func createCustomerWithLocation(
+        companyId: String,
+        customer: Customer,
+        serviceLocation: ServiceLocation,
+        bodyOfWater: BodyOfWater,
+        equipment: [Equipment]
+    ) async throws {}
+
     func uploadCustomer(companyId:String,customer : Customer) async throws {
         print("Attempting to Up Load \(customer.firstName) \(customer.lastName) to Firestore")
         
@@ -8650,13 +8676,13 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     func removeUserAccessListener() {
     }
     func addCompanyUserListener(companyId: String, status:String, onChange: @escaping ([CompanyUser]) -> Void) {
-        
+        onChange([])
     }
     func addListenerForRecurringRoute(companyId: String, onChange: @escaping ([RecurringRoute]) -> Void) {
-        
+        onChange([])
     }
     func addListenerForRecurringServiceStop(companyId: String, onChange: @escaping ([RecurringServiceStop]) -> Void){
-        
+        onChange([])
     }
 
     func addInviteListener(companyId: String, status:String, onChange: @escaping ([Invite]) -> Void){

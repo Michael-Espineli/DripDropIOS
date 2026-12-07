@@ -19,6 +19,7 @@ struct ServiceLocation: Identifiable, Codable,Hashable{
     var nickName:String
     var address:Address
     var gateCode:String
+    var fieldSurveyAccess: FieldSurveyAccess?
     var dogName:[String]?
     var estimatedTime:Int?
     var mainContact:Contact
@@ -98,6 +99,7 @@ struct ServiceLocation: Identifiable, Codable,Hashable{
             case nickName = "nickName"
             case address = "address"
             case gateCode = "gateCode"
+            case fieldSurveyAccess
             case dogName = "dogName"
             case estimatedTime = "estimatedTime"
             case mainContact = "mainContact"
@@ -202,6 +204,7 @@ struct ServiceLocation: Identifiable, Codable,Hashable{
         self.nickName = decodeString(.nickName)
         self.address = (try? container.decodeIfPresent(Address.self, forKey: .address)) ?? Address(streetAddress: "", city: "", state: "", zip: "", latitude: 0, longitude: 0)
         self.gateCode = decodeString(.gateCode)
+        self.fieldSurveyAccess = try? container.decodeIfPresent(FieldSurveyAccess.self, forKey: .fieldSurveyAccess)
         self.dogName = decodeStringArray(.dogName)
         self.estimatedTime = decodeInt(.estimatedTime)
         self.mainContact = (try? container.decodeIfPresent(Contact.self, forKey: .mainContact)) ?? Contact(id: "", name: "", phoneNumber: "", email: "")
@@ -334,6 +337,19 @@ extension ProductionDataService {
         
     }
         //Update
+
+    func updateFieldSurveyAccess(companyId: String, locationId: String, access: FieldSurveyAccess?, contact: Contact?) async throws {
+        var fields: [String: Any] = [:]
+        if let access { fields["fieldSurveyAccess"] = try Firestore.Encoder().encode(access) }
+        if let contact {
+            fields["mainContact.id"] = contact.id
+            fields["mainContact.name"] = contact.name
+            fields["mainContact.phoneNumber"] = contact.phoneNumber
+            fields["mainContact.email"] = contact.email
+        }
+        guard !fields.isEmpty else { return }
+        try await serviceLocationDoc(companyId: companyId, serviceLocationId: locationId).updateData(fields)
+    }
 
     func updateServiceLocationPhotoURLs(companyId: String, serviceLocationId: String, photoUrls: [DripDropStoredImage]) async throws {
         let serviceLocationRef = serviceLocationDoc(companyId: companyId, serviceLocationId: serviceLocationId)

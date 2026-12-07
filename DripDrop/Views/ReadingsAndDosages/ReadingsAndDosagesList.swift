@@ -8,103 +8,107 @@
 import SwiftUI
 
 struct ReadingsAndDosagesList: View {
-    
-    init(dataService:any ProductionDataServiceProtocol){
-        _VM = StateObject(wrappedValue: ReadingsAndDosagesListViewModel(dataService: dataService))
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var settings: SettingsViewModel
+    @State private var showingReadings = true
+    @State private var isLoading = true
+    @State private var loadError: String?
+
+    private let dataService: any ProductionDataServiceProtocol
+
+    init(dataService: any ProductionDataServiceProtocol) {
+        self.dataService = dataService
+        _settings = StateObject(wrappedValue: SettingsViewModel(dataService: dataService))
     }
-    @StateObject private var VM : ReadingsAndDosagesListViewModel
 
-    @StateObject var settingsVM = SettingsViewModel(dataService: ProductionDataService())
-    @EnvironmentObject var navigationManager: NavigationStateManager
-    @EnvironmentObject var masterDataManager : MasterDataManager
-
-    @EnvironmentObject var dataService: ProductionDataService
-    @State var templateType:String = "Readings"
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            ScrollView{
-                Picker("Customer", selection: $templateType) {
-                    Text("Readings").tag("Readings")
-                    Text("Dosages").tag("Dosages")
-                    
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                Picker("Template Type", selection: $showingReadings) {
+                    Text("Readings").tag(true)
+                    Text("Dosages").tag(false)
                 }
                 .pickerStyle(.segmented)
-                if templateType == "Readings" {
-                    readingTemplateList
-                } else if templateType == "Dosages" {
-                    dosageTemplateList
+                .padding(.bottom, 4)
+
+                if isLoading {
+                    ProgressView("Loading templates…")
+                } else if let loadError {
+                    ContentUnavailableView("Templates Unavailable", systemImage: "exclamationmark.circle", description: Text(loadError))
+                } else if showingReadings {
+                    readingRows
+                } else {
+                    dosageRows
                 }
             }
-            .padding(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+            .padding(14)
         }
-        .task {
-            if let company = masterDataManager.currentCompany {
-                do {
-                    try await settingsVM.getDosageTemplates(companyId: company.id)
-                    try await settingsVM.getReadingTemplates(companyId: company.id)
-                    print("Sucessfully got Readings and Dosages")
-                } catch {
-                    print("Error")
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Readings & Dosages")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: masterDataManager.currentCompany?.id) { await loadTemplates() }
+        .refreshable { await loadTemplates() }
+    }
+
+    @ViewBuilder
+    private var readingRows: some View {
+        if settings.savedReadingTemplates.isEmpty {
+            ContentUnavailableView("No Reading Templates", systemImage: "drop")
+        }
+        ForEach(settings.savedReadingTemplates) { template in
+            if UIDevice.isIPhone {
+                NavigationLink(value: Route.readingTemplate(tempalte: template, dataService: dataService)) {
+                    ReadingTemplateCardView(template: template)
                 }
             } else {
-                print("No Company Selected")
+                Button {
+                    masterDataManager.selectedDosageTemplate = nil
+                    masterDataManager.selectedReadingsTemplate = template
+                } label: {
+                    ReadingTemplateCardView(template: template)
+                }
             }
         }
+        .buttonStyle(.plain)
     }
-}
 
-struct ReadingsAndDosagesList_Previews: PreviewProvider {
-    static var previews: some View {
-        ReadingsAndDosagesList(dataService: MockDataService())
-    }
-}
-extension ReadingsAndDosagesList {
-    var readingTemplateList: some View {
-        VStack{
-            ForEach(settingsVM.savedReadingTemplates) { template in
-                HStack{
-                    if UIDevice.isIPhone {
-                        NavigationLink(value: Route.readingTemplate(tempalte: template, dataService: dataService), label: {
-                            ReadingTemplateCardView(template: template)
-                        })
-                    } else {
-                        Button(action: {
-                            masterDataManager.selectedDosageTemplate = nil
-                            masterDataManager.selectedReadingsTemplate = template
-                        }, label: {
-                            ReadingTemplateCardView(template: template)
-                        })
-                    }
+    @ViewBuilder
+    private var dosageRows: some View {
+        if settings.savedDosageTemplates.isEmpty {
+            ContentUnavailableView("No Dosage Templates", systemImage: "drop.fill")
+        }
+        ForEach(settings.savedDosageTemplates) { template in
+            if UIDevice.isIPhone {
+                NavigationLink(value: Route.dosageTemplate(template: template, dataService: dataService)) {
+                    DosageTemplateCardView(template: template)
                 }
-                .padding(.horizontal,8)
-                .padding(.vertical,3)
-                Divider()
+            } else {
+                Button {
+                    masterDataManager.selectedReadingsTemplate = nil
+                    masterDataManager.selectedDosageTemplate = template
+                } label: {
+                    DosageTemplateCardView(template: template)
+                }
             }
         }
+        .buttonStyle(.plain)
     }
-    
-    var dosageTemplateList: some View {
-        VStack{
-            ForEach(settingsVM.savedDosageTemplates) { template in
-                HStack{
-                    if UIDevice.isIPhone {
-                        NavigationLink(value: Route.dosageTemplate(template: template, dataService: dataService), label: {
-                            DosageTemplateCardView(template: template)
-                        })
-                    } else {
-                        Button(action: {
-                            masterDataManager.selectedReadingsTemplate = nil
-                            masterDataManager.selectedDosageTemplate = template
-                        }, label: {
-                            DosageTemplateCardView(template: template)
-                        })
-                    }
-                }
-                .padding(.horizontal,8)
-                .padding(.vertical,3)
-                Divider()
-            }
+
+    private func loadTemplates() async {
+        guard let companyID = masterDataManager.currentCompany?.id else {
+            isLoading = false
+            loadError = "Select a company to view templates."
+            return
+        }
+
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            try await settings.getReadingTemplates(companyId: companyID)
+            try await settings.getDosageTemplates(companyId: companyID)
+        } catch {
+            if !Task.isCancelled { loadError = error.userFacingMessage }
         }
     }
 }

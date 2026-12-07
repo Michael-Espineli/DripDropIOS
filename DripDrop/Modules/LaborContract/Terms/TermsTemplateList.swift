@@ -6,116 +6,91 @@
 //
 
 import SwiftUI
-import SwiftUI
 
 @MainActor
-final class TermsTemplateListViewModel:ObservableObject{
-    let dataService:any ProductionDataServiceProtocol
-    init(dataService:any ProductionDataServiceProtocol){
+final class TermsTemplateListViewModel: ObservableObject {
+    private let dataService: any ProductionDataServiceProtocol
+    @Published private(set) var termsTemplateList: [TermsTemplate] = []
+    @Published private(set) var isLoading = true
+    private var companyID: String?
+
+    init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
     }
-    @Published private(set) var termsTemplateList:[TermsTemplate] = []
-    @Published private(set) var contractTermList:[ContractTerms] = []
 
-    @Published var showNewTermsTemplate: Bool = false
-
-    func onLoad(companyId:String){
-        Task{
-            do {
-                dataService.listenTermsTemplate(
-                    companyId: companyId,
-                ) { [weak self] route in
-                    self?.termsTemplateList = route
-                }
-            } catch {
-                print("[TermsTemplateListViewModel][onLoad] Error \(error)")
-            }
+    func onLoad(companyId: String) {
+        if companyID == companyId { return }
+        dataService.removeTermsTemplateListern()
+        companyID = companyId
+        termsTemplateList = []
+        isLoading = true
+        dataService.listenTermsTemplate(companyId: companyId) { [weak self] templates in
+            guard let self, self.companyID == companyId else { return }
+            self.termsTemplateList = templates
+            self.isLoading = false
         }
     }
-    func getContractTermsForTermsTemplate(companyId:String,termsTemplateId:String) async throws {
-        self.contractTermList = try await dataService.getTermsByTermsTemplate(companyId: companyId, termsTemplateId: termsTemplateId)
-    }
+
     func stop() {
+        companyID = nil
         dataService.removeTermsTemplateListern()
     }
 }
-struct TermsTemplateList: View {
-    //Init
-    init(dataService:any ProductionDataServiceProtocol){
-    }
-    
-    //Objects
-    
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @EnvironmentObject var dataService : ProductionDataService
-    @EnvironmentObject var VM : TermsTemplateListViewModel
 
+struct TermsTemplateList: View {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @EnvironmentObject private var VM: TermsTemplateListViewModel
+    @State private var showNewTemplate = false
+    @State private var searchTerm = ""
+    let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            ScrollView{
-                list
-            }
-            .padding()
-            if UIDevice.isIPhone {
-                icons
-            }
-        }
-        .navigationTitle("Terms Templates")
-        .task {
-            if let currentCompany = masterDataManager.currentCompany {
-                VM.onLoad(companyId: currentCompany.id)
-            }
-        }
-        .onDisappear(perform: {
-            VM.stop()
-        })
-    }
-}
-
-//#Preview {
-//    TermsTemplateList()
-//}
-extension TermsTemplateList {
-    var list: some View {
-        VStack{
-            ForEach(VM.termsTemplateList){ template in
-                NavigationLink(value: Route.termsTemplateDetailView(dataService: dataService, termsTemplate: template), label: {
-                    Text("\(template.name)")
-                        .frame(maxWidth: .infinity)
-                        .modifier(ListButtonModifier())
-                })
-            }
-        }
-    }
-    var icons: some View {
-        VStack{
-            Spacer()
-            HStack{
-                Spacer()
-                VStack{
-                    Button(action: {
-                        VM.showNewTermsTemplate.toggle()
-                    }, label: {
-                        Image(systemName: "plus")
-                            .modifier(PlusIconModifer())
-                    })
-                    .sheet(isPresented: $VM.showNewTermsTemplate, onDismiss: {
-                        if let currentCompany = masterDataManager.currentCompany {
-                            VM.onLoad(companyId: currentCompany.id)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if masterDataManager.currentCompany == nil {
+                    ContentUnavailableView("Select a Company", systemImage: "building.2")
+                } else if VM.isLoading {
+                    ProgressView("Loading terms templates…")
+                } else if filteredTemplates.isEmpty {
+                    ContentUnavailableView("No Templates Found", systemImage: "doc.text")
+                } else {
+                    ForEach(filteredTemplates) { template in
+                        NavigationLink(value: Route.termsTemplateDetailView(dataService: dataService, termsTemplate: template)) {
+                            WorkspaceSettingsRow(title: template.name, systemImage: "doc.text", subtitle: template.description, tone: .amber)
                         }
-                    }, content: {
-                        ZStack{
-                            Color.listColor.ignoresSafeArea()
-                            VStack{
-                                AddNewTermsTemplate(dataService: dataService)
-                            }
-                        }
-                    })
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(16)
             }
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Terms Templates")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchTerm, prompt: "Search terms templates")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showNewTemplate = true
+                } label: {
+                    Label("New Terms Template", systemImage: "plus")
+                }
+                .disabled(masterDataManager.currentCompany == nil)
+            }
+        }
+        .sheet(isPresented: $showNewTemplate) { AddNewTermsTemplate(dataService: dataService) }
+        .task(id: masterDataManager.currentCompany?.id) {
+            if let companyID = masterDataManager.currentCompany?.id {
+                VM.onLoad(companyId: companyID)
+            }
+        }
+        .onDisappear { VM.stop() }
+    }
+
+    private var filteredTemplates: [TermsTemplate] {
+        let query = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VM.termsTemplateList.filter {
+            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query)
         }
     }
 }

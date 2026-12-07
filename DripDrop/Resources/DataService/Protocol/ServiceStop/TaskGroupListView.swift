@@ -7,127 +7,79 @@
 
 import SwiftUI
 
-@MainActor
-final class TaskGroupListViewModel:ObservableObject{
-    let dataService:any ProductionDataServiceProtocol
-    init(dataService:any ProductionDataServiceProtocol){
-        self.dataService = dataService
-    }
-    @Published var showNewTaskGroup : Bool = false
-    @Published private(set) var taskGroupList : [JobTaskGroup] = []
-    func onLoad(companyId:String){
-        Task{
-            do {
-                self.taskGroupList = try await dataService.getAllTaskGroups(companyId: companyId)
-            } catch {
-                print(error)
-            }
-        }
-    }
-}
 struct TaskGroupListView: View {
-    @EnvironmentObject var dataService : ProductionDataService
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    
-    @StateObject var VM : TaskGroupListViewModel
-    init(dataService: any ProductionDataServiceProtocol){
-        _VM = StateObject(wrappedValue: TaskGroupListViewModel(dataService: dataService))
-    }
-    var body: some View {
-        ZStack {
-            Color.listColor.ignoresSafeArea()
-            VStack{
-                if !UIDevice.isIPhone {
-                    buttons
-                }
-                ScrollView{
-                    list
-                }
-            }
-            
-            .padding(8)
-            if UIDevice.isIPhone {
-                icons
-            }
-        }
-        .navigationTitle("Task Groups")
-        .task{
-            if let currentCompany = masterDataManager.currentCompany {
-                VM.onLoad(companyId: currentCompany.id)
-            }
-        }
-    }
-}
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @State private var taskGroups: [JobTaskGroup] = []
+    @State private var showNewTaskGroup = false
+    @State private var isLoading = true
+    @State private var loadError: String?
 
-#Preview {
-    TaskGroupListView(dataService: MockDataService())
-}
- 
-extension TaskGroupListView {
-    var list : some View {
-        VStack{
-            ForEach(VM.taskGroupList){ group in
-                if UIDevice.isIPhone {
-                    NavigationLink(value: Route.taskGroupDetail(dataService: dataService, taskGroup: group), label: {
-                        TaskGroupCardView(taskGroup: group)
-                    })
+    let dataService: any ProductionDataServiceProtocol
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if isLoading {
+                    ProgressView("Loading task groups…")
+                } else if let loadError {
+                    ContentUnavailableView("Task Groups Unavailable", systemImage: "exclamationmark.circle", description: Text(loadError))
+                } else if taskGroups.isEmpty {
+                    ContentUnavailableView("No Task Groups", systemImage: "checklist")
                 } else {
-                    Button(action: {
-                        masterDataManager.selectedTaskGroup = group
-                    }, label: {
-                        TaskGroupCardView(taskGroup: group)
-                    })
-                }
-            }
-        }
-    }
-    var buttons : some View {
-        VStack{
-            HStack{
-                Button(action: {
-                    VM.showNewTaskGroup.toggle()
-                }, label: {
-                    Text("Add")
-                        .modifier(AddButtonModifier())
-                })
-                .sheet(isPresented: $VM.showNewTaskGroup, onDismiss: {
-                    if let currentCompany = masterDataManager.currentCompany {
-                        VM.onLoad(companyId: currentCompany.id)
-                    }
-                }, content: {
-                    AddNewTaskGroup(dataService: dataService)
-                })
-                Spacer()
-            }
-        }
-    }
-    var icons : some View {
-        VStack{
-            Spacer()
-            HStack{
-                Spacer()
-                VStack{
-                    Button(action: {
-                        VM.showNewTaskGroup.toggle()
-                    }, label: {
-                        Image(systemName: "plus")
-                            .modifier(PlusIconModifer())
-                    })
-                    .sheet(isPresented: $VM.showNewTaskGroup, onDismiss: {
-                        if let currentCompany = masterDataManager.currentCompany {
-                            VM.onLoad(companyId: currentCompany.id)
-                        }
-                    }, content: {
-                        ZStack{
-                            Color.listColor.ignoresSafeArea()
-                            VStack{
-                                AddNewTaskGroup(dataService: dataService)
+                    ForEach(taskGroups) { group in
+                        if UIDevice.isIPhone {
+                            NavigationLink(value: Route.taskGroupDetail(dataService: dataService, taskGroup: group)) {
+                                TaskGroupCardView(taskGroup: group)
+                            }
+                        } else {
+                            Button { masterDataManager.selectedTaskGroup = group } label: {
+                                TaskGroupCardView(taskGroup: group)
                             }
                         }
-                    })
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(16)
             }
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Task Groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showNewTaskGroup = true
+                } label: {
+                    Label("New Task Group", systemImage: "plus")
+                }
+                .disabled(masterDataManager.currentCompany == nil)
+            }
+        }
+        .sheet(isPresented: $showNewTaskGroup, onDismiss: {
+            Task { await loadGroups() }
+        }) {
+            AddNewTaskGroup(dataService: dataService)
+        }
+        .task(id: masterDataManager.currentCompany?.id) { await loadGroups() }
+        .refreshable { await loadGroups() }
+    }
+
+    private func loadGroups() async {
+        guard let companyID = masterDataManager.currentCompany?.id else {
+            taskGroups = []
+            isLoading = false
+            return
+        }
+
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            let groups = try await dataService.getAllTaskGroups(companyId: companyID)
+            guard !Task.isCancelled, masterDataManager.currentCompany?.id == companyID else { return }
+            taskGroups = groups
+        } catch {
+            if !Task.isCancelled { loadError = error.userFacingMessage }
         }
     }
 }

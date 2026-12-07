@@ -178,34 +178,35 @@ extension ServiceStopListView {
         }
     }
     
-    var list: some View{
-        ScrollView{
-            if serviceStops.count == 0 {
-                    Button(action: {
-                        showAddNew.toggle()
-                    }, label: {
-                        Text("Add First Service Stop")
-                            .modifier(AddButtonModifier())
-                    })
+    var list: some View {
+        ScrollView {
+            if serviceStops.isEmpty {
+                Button {
+                    showAddNew.toggle()
+                } label: {
+                    Text("Add First Service Stop")
+                        .modifier(AddButtonModifier())
+                }
             } else {
-                if UIDevice.isIPhone {
-                    ForEach(serviceStops){ serviceStop in
-                        NavigationLink(value: Route.serviceStop(serviceStop: serviceStop,dataService: dataService), label: {
-                            ServiceStopCardViewSmall(serviceStop: serviceStop)
-                        })
-                    }
-                } else {
-                    ForEach(serviceStops){ serviceStop in
-                        Button(action: {
-                            masterDataManager.selectedID = serviceStop.id
-                            masterDataManager.selectedServiceStops = serviceStop
-                        }, label: {
-                            ServiceStopCardViewLarge(serviceStop: serviceStop)
-                        })
+                LazyVStack(spacing: 10) {
+                    ForEach(serviceStops) { serviceStop in
+                        if UIDevice.isIPhone {
+                            NavigationLink(value: Route.serviceStop(serviceStop: serviceStop, dataService: dataService)) {
+                                ServiceStopCardViewSmall(serviceStop: serviceStop, showsDisclosureIndicator: true)
+                            }
+                        } else {
+                            Button {
+                                masterDataManager.selectedID = serviceStop.id
+                                masterDataManager.selectedServiceStops = serviceStop
+                            } label: {
+                                ServiceStopCardViewLarge(serviceStop: serviceStop)
+                            }
+                        }
                     }
                 }
+                .buttonStyle(.plain)
             }
         }
-        .padding(8)
+        .padding(14)
     }
 }

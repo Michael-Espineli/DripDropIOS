@@ -2849,8 +2849,10 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
                 onChange([])
                 return
             }
-            let stops = docs.compactMap {
-                try? $0.data(as: RecurringRoute.self)
+            let stops = docs.compactMap { doc -> RecurringRoute? in
+                guard var route = try? doc.data(as: RecurringRoute.self) else { return nil }
+                route.id = doc.documentID
+                return route
             }
             onChange(stops)
         }
@@ -2864,8 +2866,10 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
                 onChange([])
                 return
             }
-            let stops = docs.compactMap {
-                try? $0.data(as: RecurringServiceStop.self)
+            let stops = docs.compactMap { doc -> RecurringServiceStop? in
+                guard var stop = try? doc.data(as: RecurringServiceStop.self) else { return nil }
+                stop.id = doc.documentID
+                return stop
             }
             onChange(stops)
         }

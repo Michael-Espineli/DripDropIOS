@@ -6,197 +6,116 @@
 //
 
 import SwiftUI
-@MainActor
-
-final class EditTermsTemplateViewModel:ObservableObject{
-    let dataService:any ProductionDataServiceProtocol
-    let termsTemplate: TermsTemplate
-
-    init(dataService:any ProductionDataServiceProtocol, termsTemplate: TermsTemplate){
-        self.dataService = dataService
-        self.termsTemplate = termsTemplate
-    }
-    @Published private(set) var selectedTerms: [ContractTerms] = []
-    @Published var editableTerms: [ContractTerms] = []
-    
-    @Published var newTermText: String = ""
-    @Published var name: String = ""
-    @Published var description: String = ""
-
-    func onLoad(companyId:String?) {
-        Task{
-            do {
-                if let companyId {
-                    self.name = termsTemplate.name
-                    self.description = termsTemplate.description
-                    let terms = try await dataService.getTermsByTermsTemplate(companyId: companyId, termsTemplateId: termsTemplate.id)
-                    self.selectedTerms = terms
-                    self.editableTerms = terms
-                }
-            } catch {
-                print("[][] Error: \(error)")
-            }
-        }
-    }
-    var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func addNewTerm() {
-        let trimmed = newTermText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        editableTerms.append(ContractTerms(id: UUID().uuidString, description: trimmed))
-        newTermText = ""
-    }
-
-
-    func saveChanges(companyId: String?) {
-        guard let companyId else {return}
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return }
-        
-        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        Task {
-            do {
-                //Update Template Object
-                try await dataService.updateTermsTemplateName(companyId: companyId, templateId: termsTemplate.id, templateName: trimmedName)
-                try await dataService.updateTermsTemplateDescription(companyId: companyId, templateId: termsTemplate.id, templateDescription: trimmedDescription)
-
-                //Update Terms List
-                //Find New Terms //Find Removed Terms
-                let oldDict = Dictionary(uniqueKeysWithValues: selectedTerms.map { ($0.id, $0) })
-                let newDict = Dictionary(uniqueKeysWithValues: editableTerms.map { ($0.id, $0) })
-                
-                let oldIds = Set(oldDict.keys)
-                let newIds = Set(newDict.keys)
-                
-                let removedItems = oldIds
-                    .subtracting(newIds)
-                    .compactMap { oldDict[$0] }
-                let addedItems = newIds
-                    .subtracting(oldIds)
-                    .compactMap { newDict[$0] }
-                for item in addedItems {
-                    try await dataService.addTermsToTermsTemplate(
-                        companyId: companyId,
-                        termsTemplateId: termsTemplate.id,
-                        terms: item
-                    )
-                    print("[EditTermsTemplateViewModel][saveChanges] Added term: \(item.id)")
-
-                }
-                for item in removedItems {
-                    
-                    try await dataService.deleteTerms(
-                        companyId: companyId,
-                        termsTemplateId: termsTemplate.id,
-                        termsId: item.id
-                    )
-                    print("[EditTermsTemplateViewModel][saveChanges] Removed term: \(item.id)")
-                }
-            } catch {
-                // You can add error handling UI here if desired
-                print("[EditTermsTemplateViewModel][saveChanges]Failed to update terms template: \(error)")
-            }
-        }
-    }
-}
 
 struct EditTermsTemplate: View {
-    // Init
-    init(dataService: any ProductionDataServiceProtocol, termsTemplate: TermsTemplate) {
-        _VM = StateObject(wrappedValue: EditTermsTemplateViewModel(dataService: dataService,termsTemplate: termsTemplate))
-        _termsTemplate = State(wrappedValue: termsTemplate)
-    }
-
-    // Objects
+    @EnvironmentObject private var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var masterDataManager: MasterDataManager
-    @StateObject var VM: EditTermsTemplateViewModel
+    let dataService: any ProductionDataServiceProtocol
+    let termsTemplate: TermsTemplate
 
-    // Variables
-    @State var termsTemplate: TermsTemplate
+    @State private var name = ""
+    @State private var description = ""
+    @State private var terms: [ContractTerms] = []
+    @State private var originalTerms: [ContractTerms] = []
+    @State private var isLoading = true
+    @State private var isSaving = false
+    @State private var hasLoaded = false
+    @State private var errorMessage: String?
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            
-            VStack{
-                HStack{
-                    Button("Cancel") { dismiss() }
-                    Spacer()
-                    Button("Save") { VM.saveChanges(companyId: masterDataManager.currentCompany?.id) }
-                        .disabled(!VM.canSave)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if isLoading {
+                        ProgressView("Loading terms…")
+                    } else if hasLoaded {
+                        TermsTemplateEditorFields(name: $name, description: $description, terms: $terms, allowEmptyTerms: true)
+                            .disabled(isSaving)
+                    }
+
+                    if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if !hasLoaded {
+                            Button("Retry") { Task { await loadTerms() } }
+                                .buttonStyle(WorkspaceOutlinedButtonStyle())
+                        }
+                    }
                 }
-                .padding(.top,20)
-                Form {
-                    Section(header: Text("Template")) {
-                        TextField("Name", text: $VM.name)
-                            .textInputAutocapitalization(.words)
-                        
-                        TextField("Description", text: $VM.description)
-                    }
-                    Section(header: Text("Terms"), footer: footerNote) {
-                        if VM.editableTerms.isEmpty {
-                            Text("No terms yet. Add one below.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(VM.editableTerms.indices, id: \.self) { index in
-                                HStack {
-                                    TextField("Term", text: Binding(
-                                        get: { VM.editableTerms[index].description },
-                                        set: { VM.editableTerms[index].description = $0 }
-                                    ))
-                                    Button(role: .destructive) {
-                                        VM.editableTerms.remove(at: index)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                            }
-                            .onDelete(perform: delete)
-                        }
-                        
-                        HStack {
-                            TextField("New term", text: $VM.newTermText)
-                            Button("Add") { VM.addNewTerm() }
-                                .disabled(VM.newTermText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
+                .padding(14)
+            }
+            .background(Color.listColor.ignoresSafeArea())
+            .navigationTitle("Edit Terms Template")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isSaving)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
+                        .disabled(!hasLoaded || isSaving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-        }
-//        .navigationTitle("Edit Terms Template")
-//        .toolbar {
-//            ToolbarItem(placement: .cancellationAction) {
-//                Button("Cancel") { dismiss() }
-//            }
-//            ToolbarItem(placement: .confirmationAction) {
-//                Button("Save") { VM.saveChanges(companyId: masterDataManager.currentCompany?.id) }
-//                    .disabled(!VM.canSave)
-//            }
-//        }
-        .onAppear {
-            // Ensure VM has any needed context from master data if applicable
-  
-            VM.onLoad(companyId: masterDataManager.currentCompany?.id)
+            .task { await loadTerms() }
         }
     }
 
-    private var footerNote: some View {
-        Text("Edit, add, or remove terms. Changes will update this template.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-    }
-    func delete(at offsets: IndexSet) {
-        VM.editableTerms.remove(atOffsets: offsets)
+    @MainActor
+    private func loadTerms() async {
+        guard let companyID = masterDataManager.currentCompany?.id else {
+            isLoading = false
+            errorMessage = "Select a company to edit this template."
+            return
+        }
+
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let loaded = try await dataService.getTermsByTermsTemplate(companyId: companyID, termsTemplateId: termsTemplate.id)
+            name = termsTemplate.name
+            description = termsTemplate.description
+            originalTerms = loaded
+            terms = loaded
+            hasLoaded = true
+        } catch {
+            errorMessage = error.userFacingMessage
+        }
     }
 
+    @MainActor
+    private func save() async {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard hasLoaded, !isSaving, !title.isEmpty, let companyID = masterDataManager.currentCompany?.id else { return }
+        let details = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validTerms = terms.compactMap { term -> ContractTerms? in
+            let text = term.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : ContractTerms(id: term.id, description: text)
+        }
+
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        do {
+            try await dataService.updateTermsTemplateName(companyId: companyID, templateId: termsTemplate.id, templateName: title)
+            try await dataService.updateTermsTemplateDescription(companyId: companyID, templateId: termsTemplate.id, templateDescription: details)
+            for term in validTerms where !originalTerms.contains(term) {
+                try await dataService.addTermsToTermsTemplate(companyId: companyID, termsTemplateId: termsTemplate.id, terms: term)
+                originalTerms.removeAll { $0.id == term.id }
+                originalTerms.append(term)
+            }
+            let removed = Set(originalTerms.map(\.id)).subtracting(validTerms.map(\.id))
+            for termID in removed {
+                try await dataService.deleteTerms(companyId: companyID, termsTemplateId: termsTemplate.id, termsId: termID)
+                originalTerms.removeAll { $0.id == termID }
+            }
+            dismiss()
+        } catch {
+            errorMessage = error.userFacingMessage
+        }
+    }
 }
-
-//#Preview {
-//    EditTermsTemplate(dataService: PreviewDataService(), termsTemplate: .init(id: UUID(), name: "Sample", terms: [LaborContractTerm(text: "Net 30")]))
-//        .environmentObject(MasterDataManager.preview)
-//}

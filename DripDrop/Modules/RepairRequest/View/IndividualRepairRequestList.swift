@@ -88,6 +88,8 @@ extension IndividualRepairRequestList{
                                         RepairRequestCardView(repairRequest: repair)
                                         
                                     })
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 14)
                                 Divider()
                             }
                         }
@@ -103,6 +105,7 @@ extension IndividualRepairRequestList{
                                 }, label: {
                                     RepairRequestCardView(repairRequest: repair)
                                 })
+                                .buttonStyle(.plain)
                             
                         }
                     }

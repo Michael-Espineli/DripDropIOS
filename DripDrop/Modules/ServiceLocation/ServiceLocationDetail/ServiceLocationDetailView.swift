@@ -267,11 +267,15 @@ extension ServiceLocationDetailView {
                     HStack {
                         Text("Gate Code").ddSectionTitle()
                         Spacer()
-                        Text("\(location.gateCode)")
+                        Text(location.fieldSurveyAccess?.gate == .notApplicable ? "N/A" : location.gateCode)
                             .font(.subheadline.weight(.semibold))
                     }
 
                     Divider().opacity(0.15)
+
+                    if let access = location.fieldSurveyAccess {
+                        FieldSurveyProfileRows(title: "Property Access", rows: access.profileRows)
+                    }
 
                     Text("Notes").ddSectionTitle()
 
@@ -558,6 +562,11 @@ extension ServiceLocationDetailView {
 
             if let verifiedBodyOfWater = VM.selectedBOW {
                 BodyOfWaterDetailView(dataService: dataService, bodyOfWater: verifiedBodyOfWater)
+                if let profile = verifiedBodyOfWater.fieldSurveyProfile, !profile.profileRows.isEmpty {
+                    FieldSurveyProfileRows(title: "Pool Features", rows: profile.profileRows)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .ddCard()
+                }
 //                    .ddCard()
             } else {
                 Group {

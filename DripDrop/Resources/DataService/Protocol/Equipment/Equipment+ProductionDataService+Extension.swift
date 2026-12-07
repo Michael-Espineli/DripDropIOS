@@ -48,6 +48,7 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
     var photoUrls:[DripDropStoredImage]?
     var isActive:Bool
     var dateUninstalled : Date?
+    var fieldSurveyAudit: FieldSurveyEquipmentAudit?
     init(
         id: String,
         name :String,
@@ -147,6 +148,7 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
             case photoUrls = "photoUrls"
             case isActive = "isActive"
             case dateUninstalled = "dateUninstalled"
+            case fieldSurveyAudit
         }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -242,6 +244,7 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
             ?? legacyContainer.decodeIfPresent(Bool.self, forKey: .active)
             ?? true
         self.dateUninstalled = try container.decodeIfPresent(Date.self, forKey: .dateUninstalled)
+        self.fieldSurveyAudit = try? container.decodeIfPresent(FieldSurveyEquipmentAudit.self, forKey: .fieldSurveyAudit)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -278,6 +281,7 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
         try container.encodeIfPresent(photoUrls, forKey: .photoUrls)
         try container.encode(isActive, forKey: .isActive)
         try container.encodeIfPresent(dateUninstalled, forKey: .dateUninstalled)
+        try container.encodeIfPresent(fieldSurveyAudit, forKey: .fieldSurveyAudit)
     }
 }
 
@@ -752,7 +756,8 @@ extension ProductionDataService {
     func uploadEquipment(companyId:String,equipment:Equipment) async throws {
         var equipmentToSave = equipment
         equipmentToSave.createdAt = equipmentToSave.createdAt ?? Date()
-        try equipmentCollection(companyId: companyId).document(equipmentToSave.id).setData(from: equipmentToSave, merge: false)
+        let data = try Firestore.Encoder().encode(equipmentToSave)
+        try await equipmentDoc(companyId: companyId, equipmentId: equipmentToSave.id).setData(data)
         do {
             try await syncUniversalEquipmentSuggestion(
                 db: db,

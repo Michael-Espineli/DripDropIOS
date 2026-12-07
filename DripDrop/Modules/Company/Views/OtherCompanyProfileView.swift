@@ -10,264 +10,224 @@ import MapKit
 import CoreLocation
 
 struct OtherCompanyProfileView: View {
-    @StateObject var VM : OtherCompanyProfileViewModel
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @EnvironmentObject var dataService : ProductionDataService
-    
-    init( dataService:any ProductionDataServiceProtocol,company:Company){
-        _VM = StateObject(wrappedValue: OtherCompanyProfileViewModel(dataService: dataService,company: company))
-        _company = State(wrappedValue: company)
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var VM: OtherCompanyProfileViewModel
+    @State private var isSaving = false
+    @State private var actionError: String?
+
+    private let company: Company
+    private let dataService: any ProductionDataServiceProtocol
+
+    init(dataService: any ProductionDataServiceProtocol, company: Company) {
+        self.company = company
+        self.dataService = dataService
+        _VM = StateObject(wrappedValue: OtherCompanyProfileViewModel(dataService: dataService, company: company))
     }
-    @State var company: Company
+
+    private var isOwnCompany: Bool { masterDataManager.currentCompany?.id == company.id }
+
+    private var savedBusiness: AssociatedBusiness? {
+        let saved = masterDataManager.currentCompany == nil ? VM.savedBuisnessList : VM.buisnessList
+        return saved.first { $0.companyId == company.id }
+    }
+
+    private var services: [String] {
+        Array(Set(company.services.filter { !$0.isEmpty })).sorted()
+    }
+
+    private var zipCodes: [String] {
+        Array(Set(company.serviceZipCodes.filter { !$0.isEmpty })).sorted()
+    }
 
     var body: some View {
-        ZStack {
-            Color(.systemGray6).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 16) {
-                    header
-                    actionBar
-                    servicesSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                WorkspaceIdentityHeader(
+                    title: company.name,
+                    eyebrow: company.verified ? "Verified Company" : "Company Profile",
+                    systemImage: "storefront",
+                    imageURL: webURL(company.photoUrl ?? "")
+                )
+
+                if webURL(company.websiteURL) != nil || (!isOwnCompany && masterDataManager.user != nil) {
+                    contacts
+                }
+                servicesSection
+                serviceAreaSection
+                if !VM.reviews.isEmpty || VM.isLoadingReviews {
                     reviewsSection
-                    serviceAreaSection
                 }
-                .padding(12)
             }
+            .padding(14)
         }
-        .navigationTitle(company.name)
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle(isOwnCompany ? "Public Page" : company.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if let user = masterDataManager.user {
-                do {
-                    if let currentCompany = masterDataManager.currentCompany {
-                        try await VM.getAssociatedBuisnesses(companyId: currentCompany.id)
-                    } else {
-                        try await VM.getSavedCompanies(userId: user.id)
-                    }
-                } catch {
-                    print("[OtherCompanyProfileView][task] Error")
-                    print(error)
-                }
-            }
-        }
-    }
-}
-
-extension OtherCompanyProfileView {
-    @ViewBuilder
-    var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(company.name)
-                .font(.largeTitle).bold()
-                .foregroundColor(.primary)
-            // Add additional metadata or logo if available using company.photoUrl
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
-    }
-
-    @ViewBuilder
-    var actionBar: some View {
-        HStack {
-            // Internal Chat navigation template
-            NavigationLink(value: Route.initiateChat(dataService: dataService, userId: company.id), label: {
-                Text("Message")
-                    .font(.subheadline).bold()
-                    .foregroundColor(.white)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 16)
-                    .background(Color.green)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                
-            })
-
-            Spacer()
-
-            Button {
-                Task {
-                    do {
-                        if let user = masterDataManager.user {
-                            if let currentCompany = masterDataManager.currentCompany {
-                                //If there is a company selected Saved info to Company
-                                if let business = VM.buisnessList.first(where: { $0.companyId == company.id }) {
-                                    try await VM.deleteAssociatedBusinessToCompany(
-                                        companyId: currentCompany.id,
-                                        businessId: business.id
-                                    )
-                                } else {
-                                    try await VM.saveAssociatedBusinessToCompany(
-                                        companyId: currentCompany.id,
-                                        business: AssociatedBusiness(
-                                            companyId: company.id,
-                                            companyName: company.name
-                                        )
-                                    )
-                                }
-                                try await VM.getAssociatedBuisnesses(companyId: currentCompany.id)
-                            } else {
-                                //If there is not a company selected Save into to User
-                                if let business = VM.savedBuisnessList.first(where: { $0.companyId == company.id }) {
-                                    try await VM.deleteAssociatedBusinessToCompany(
-                                        userId: user.id,
-                                        businessId: business.id
-                                    )
-                                } else {
-                                    try await VM.saveAssociatedBusinessToUser(
-                                        userId: user.id,
-                                        business: AssociatedBusiness(
-                                            companyId: company.id,
-                                            companyName: company.name
-                                        )
-                                    )
-                                }
-                                try await VM.getSavedCompanies(userId: user.id)
-                            }
-                        }
-                    } catch {
-                        print("[OtherCompanyProfileView][Button on action Bar] Associate toggle error: \(error)")
-                    }
-                    
-                }
-            } label: {
-                if masterDataManager.currentCompany != nil{
-                    let isAssociated = VM.buisnessList.contains(where: { $0.companyId == company.id })
-                    Text(isAssociated ? "Unsave Associate Buisness" : "Save As Associate")
-                        .font(.subheadline).bold()
-                        .foregroundColor(.white)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-                        .background(isAssociated ? Color.red : Color.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .task(id: [masterDataManager.currentCompany?.id ?? "", masterDataManager.user?.id ?? "", company.id]) {
+            guard !isOwnCompany, let user = masterDataManager.user else { return }
+            do {
+                if let currentCompany = masterDataManager.currentCompany {
+                    try await VM.getAssociatedBuisnesses(companyId: currentCompany.id)
                 } else {
-                    let isAssociated = VM.savedBuisnessList.contains(where: { $0.companyId == company.id })
-                    Text(isAssociated ? "Unsave Buisness" : "Save Business")
-                        .font(.subheadline).bold()
-                        .foregroundColor(.white)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-                        .background(isAssociated ? Color.red : Color.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    try await VM.getSavedCompanies(userId: user.id)
                 }
+            } catch {
+                if !Task.isCancelled { actionError = error.userFacingMessage }
             }
         }
-        .padding()
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
-    }
-
-    @ViewBuilder
-    var servicesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Services")
-                .font(.title3).bold()
-                .foregroundColor(.primary)
-
-            if !company.services.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(company.services, id: \.self) { service in
-                        HStack(alignment: .top, spacing: 8) {
-                            Circle().fill(Color.gray.opacity(0.4)).frame(width: 6, height: 6).padding(.top, 7)
-                            Text(service).foregroundColor(.secondary)
-                        }
-                    }
-                }
-            } else {
-                Text("No services listed.")
-                    .foregroundColor(.secondary)
-            }
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
-    }
-
-    @ViewBuilder
-    var reviewsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Reviews")
-                .font(.title3).bold()
-                .foregroundColor(.primary)
-
-            if VM.isLoadingReviews {
-                ProgressView().padding(.vertical)
-            } else if VM.reviews.isEmpty {
-                Text("No reviews yet.")
-                    .foregroundColor(.secondary)
-            } else {
-                VStack(spacing: 12) {
-                    ForEach(VM.reviews) { review in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(review.reviewerName).bold()
-                                Spacer()
-                                Text(review.createdAt.formatted(date: .abbreviated, time: .omitted))
-                                    .foregroundColor(.secondary)
-                                    .font(.caption)
-                            }
-                            HStack(spacing: 4) {
-                                ForEach(0..<5, id: \.self) { idx in
-                                    Image(systemName: idx < Int(round(review.rating)) ? "star.fill" : "star")
-                                        .foregroundColor(.yellow)
-                                        .font(.caption)
-                                }
-                                Spacer()
-                                if review.verified {
-                                    Text("Verified").font(.caption2).padding(4).background(Color.green.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 4))
-                                }
-                            }
-                            Text(review.description).foregroundColor(.secondary)
-                        }
-                        .padding()
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .shadow(color: .black.opacity(0.04), radius: 4, x: 0, y: 1)
-                    }
-                }
-            }
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
         .task {
             await VM.loadReviewsIfNeeded()
-        }
-    }
-
-    @ViewBuilder
-    var serviceAreaSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Service Area")
-                .font(.title3).bold()
-                .foregroundColor(.primary)
-
-            if let geocodeError = VM.geocodeError {
-                Text(geocodeError).foregroundColor(.red)
-            }
-
-            Map(coordinateRegion: $VM.mapRegion, annotationItems: VM.mapLocations) { loc in
-                MapMarker(coordinate: loc.coordinate, tint: .blue)
-            }
-            .frame(height: 300)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
-        .task {
             await VM.geocodeServiceZipCodes()
         }
     }
 
+    private var contacts: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { contactActions }
+                VStack(alignment: .leading, spacing: 8) { contactActions }
+            }
+            if let actionError {
+                Label(actionError, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(WorkspaceTone.rose.foreground(in: colorScheme))
+            }
+        }
+    }
 
+    @ViewBuilder
+    private var contactActions: some View {
+        if !isOwnCompany, masterDataManager.user != nil {
+            NavigationLink(value: Route.initiateChat(dataService: dataService, userId: company.id)) {
+                Label("Message", systemImage: "bubble")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
 
+            Button {
+                Task { await toggleSavedBusiness() }
+            } label: {
+                Label(saveActionTitle, systemImage: savedBusiness == nil ? "bookmark" : "bookmark.fill")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+            .disabled(isSaving)
+        }
+
+        if let url = webURL(company.websiteURL) {
+            Link(destination: url) {
+                Label("Website", systemImage: "arrow.up.right")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .cyan))
+        }
+    }
+
+    private var saveActionTitle: String {
+        if masterDataManager.currentCompany != nil {
+            return savedBusiness == nil ? "Save as Associate" : "Remove Associate"
+        }
+        return savedBusiness == nil ? "Save Business" : "Unsave Business"
+    }
+
+    private var servicesSection: some View {
+        WorkspacePanel(title: "Services", systemImage: "checklist") {
+            if services.isEmpty {
+                Text("No services listed.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 8) {
+                    ForEach(services, id: \.self) { service in
+                        Label(service, systemImage: "checkmark.circle")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(WorkspaceInputSurface())
+                    }
+                }
+            }
+        }
+    }
+
+    private var serviceAreaSection: some View {
+        WorkspacePanel(title: "Service Area", systemImage: "mappin.and.ellipse") {
+            if zipCodes.isEmpty {
+                Text("No service ZIP codes listed.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                WorkspaceDetailField(title: "ZIP Codes", value: zipCodes.joined(separator: ", "))
+                if !VM.mapLocations.isEmpty {
+                    Map(coordinateRegion: $VM.mapRegion, annotationItems: VM.mapLocations) { location in
+                        MapMarker(coordinate: location.coordinate, tint: .blue)
+                    }
+                    .frame(height: 210)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else if VM.geocodeError != nil {
+                    Text("The map is temporarily unavailable.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var reviewsSection: some View {
+        WorkspacePanel(title: "Reviews", systemImage: "star") {
+            if VM.isLoadingReviews {
+                ProgressView("Loading reviews…")
+            }
+            ForEach(VM.reviews) { review in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(review.reviewerName).font(.subheadline.weight(.semibold))
+                    Label("\(review.rating.formatted()) out of 5", systemImage: "star.fill")
+                        .foregroundStyle(WorkspaceTone.amber.foreground(in: colorScheme))
+                    Text(review.description).font(.subheadline)
+                    Text(review.createdAt.formatted(date: .abbreviated, time: .omitted))
+                        .foregroundStyle(.secondary)
+                    if review.verified {
+                        Label("Verified", systemImage: "checkmark.seal")
+                            .foregroundStyle(WorkspaceTone.emerald.foreground(in: colorScheme))
+                    }
+                }
+                .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(WorkspaceInputSurface())
+            }
+        }
+    }
+
+    @MainActor
+    private func toggleSavedBusiness() async {
+        guard !isSaving, !isOwnCompany, let user = masterDataManager.user else { return }
+        let business = AssociatedBusiness(companyId: company.id, companyName: company.name)
+        let existing = savedBusiness
+        isSaving = true
+        actionError = nil
+        defer { isSaving = false }
+
+        do {
+            if let currentCompany = masterDataManager.currentCompany {
+                if let existing {
+                    try await VM.deleteAssociatedBusinessToCompany(companyId: currentCompany.id, businessId: existing.id)
+                } else {
+                    try await VM.saveAssociatedBusinessToCompany(companyId: currentCompany.id, business: business)
+                }
+                try await VM.getAssociatedBuisnesses(companyId: currentCompany.id)
+            } else {
+                if let existing {
+                    try await VM.deleteAssociatedBusinessToCompany(userId: user.id, businessId: existing.id)
+                } else {
+                    try await VM.saveAssociatedBusinessToUser(userId: user.id, business: business)
+                }
+                try await VM.getSavedCompanies(userId: user.id)
+            }
+        } catch {
+            actionError = error.userFacingMessage
+        }
+    }
+
+    private func webURL(_ value: String) -> URL? {
+        guard let url = URL(string: value), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.host != nil else { return nil }
+        return url
+    }
 }

@@ -8,167 +8,151 @@
 import SwiftUI
 
 struct AddNewTermsTemplate: View {
-    init(dataService: some ProductionDataServiceProtocol) {
-        self.dataService = dataService
-    }
-    @EnvironmentObject var masterDataManager: MasterDataManager
+    @EnvironmentObject private var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
-    
-    private let dataService: any ProductionDataServiceProtocol
-    
-    @State private var templateName: String = ""
-    @State private var templateDescription: String = ""
+    let dataService: any ProductionDataServiceProtocol
 
-    @State private var terms: [ContractTerms] = [ContractTerms(id: UUID().uuidString, description: "")]
-    @State private var isSubmitting: Bool = false
-    @State private var alertMessage: String = ""
-    @State private var showAlert: Bool = false
-    @State private var dismissOnSuccess: Bool = false
-    
+    @State private var templateID = "terms_" + UUID().uuidString
+    @State private var templateName = ""
+    @State private var templateDescription = ""
+    @State private var terms = [ContractTerms(id: "term_" + UUID().uuidString, description: "")]
+    @State private var writtenTermIDs: Set<String> = []
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
 
-    
     var body: some View {
-        NavigationView {
-            Form {
-                Section(header: Text("Template Info")) {
-                    TextField("Enter template name", text: $templateName)
-                        .autocapitalization(.words)
-                    TextField("Enter template Description", text: $templateDescription)
-                        .autocapitalization(.words)
-                }
-                HStack{
-                    Spacer()
-                    Button(action: {
-                        terms.append(ContractTerms(id: UUID().uuidString, description: ""))
-                    }) {
-                        Label("Add Term", systemImage: "plus.circle")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    TermsTemplateEditorFields(name: $templateName, description: $templateDescription, terms: $terms)
+                        .disabled(isSubmitting)
+
+                    if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                Section(header: Text("Contract Terms")) {
-                    ForEach(terms.indices, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: 6) {
-                            TextField("Term Description", text: $terms[index].description)
-                                .autocapitalization(.sentences)
-                                .disableAutocorrection(false)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    if terms.count > 1 {
-                        HStack {
-                            Spacer()
-                            Button(role: .destructive, action: {
-                                terms.removeLast()
-                            }) {
-                                Label("Remove Last Term", systemImage: "minus.circle")
-                            }
-                        }
-                    }
-                }
-                
-                Section {
-                    Button {
-                        Task {
-                            await submitTemplate()
-                        }
-                    } label: {
-                        if isSubmitting {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle())
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        } else {
-                            Text("Submit")
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
-                    .disabled(isSubmitting)
-                }
+                .padding(14)
             }
+            .background(Color.listColor.ignoresSafeArea())
             .navigationTitle("New Terms Template")
-            .alert(alertMessage, isPresented: $showAlert) {
-                Button("OK") {
-                    if dismissOnSuccess {
-                        dismiss()
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isSubmitting)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSubmitting)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSubmitting ? "Saving…" : "Save") {
+                        Task { await submitTemplate() }
                     }
+                    .disabled(isSubmitting || masterDataManager.currentCompany == nil)
                 }
             }
         }
     }
-    
+
+    @MainActor
     private func submitTemplate() async {
-        guard let currentCompany = masterDataManager.currentCompany else {
-            alertMessage = "No company selected. Please select a company before adding a terms template."
-            showAlert = true
+        guard !isSubmitting, let companyID = masterDataManager.currentCompany?.id else { return }
+        let name = templateName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let description = templateDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validTerms = terms.compactMap { term -> ContractTerms? in
+            let text = term.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : ContractTerms(id: term.id, description: text)
+        }
+
+        guard !name.isEmpty else {
+            errorMessage = "Enter a template name."
             return
         }
-        
-        let trimmedName = templateName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedDescription = templateDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedName.isEmpty {
-            alertMessage = "Please enter a valid template name."
-            showAlert = true
+        guard !validTerms.isEmpty else {
+            errorMessage = "Enter at least one contract term."
             return
         }
-        
-        // At least one term with non-empty title
-        let validTerms = terms.filter { !$0.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        if validTerms.isEmpty {
-            alertMessage = "Please provide at least one contract term with a title."
-            showAlert = true
-            return
-        }
-        
+
         isSubmitting = true
-        
-        let newTemplateId = "terms_" + UUID().uuidString
-        // Assuming TermsTemplate has id, name, dateCreated and other fields optional or defaulted
-        let newTemplate = TermsTemplate(
-            id: newTemplateId,
-            name: trimmedName,
-            description: trimmedDescription
-            // Add other required properties with defaults if needed
-        )
-        
+        errorMessage = nil
+        defer { isSubmitting = false }
         do {
-            try await dataService.addTermsTemplate(companyId: currentCompany.id, termsTemplate: newTemplate)
-            
+            try await dataService.addTermsTemplate(
+                companyId: companyID, termsTemplate: TermsTemplate(id: templateID, name: name, description: description)
+            )
             for term in validTerms {
-                let newTermId = "term_" + UUID().uuidString
-                let newTerm = ContractTerms(
-                    id: newTermId,
-                    description: term.description.trimmingCharacters(in: .whitespacesAndNewlines)
-                    // Add other properties if needed, else defaults
-                )
-                try await dataService.addTermsToTermsTemplate(
-                    companyId: currentCompany.id,
-                    termsTemplateId: newTemplate.id,
-                    terms: newTerm
-                )
+                try await dataService.addTermsToTermsTemplate(companyId: companyID, termsTemplateId: templateID, terms: term)
+                writtenTermIDs.insert(term.id)
             }
-            
-            alertMessage = "Terms template and its contract terms were successfully added."
-            dismissOnSuccess = true
+            for termID in writtenTermIDs.subtracting(validTerms.map(\.id)) {
+                try await dataService.deleteTerms(companyId: companyID, termsTemplateId: templateID, termsId: termID)
+                writtenTermIDs.remove(termID)
+            }
+            dismiss()
         } catch {
-            alertMessage = "Failed to add terms template: \(error.userFacingMessage)"
+            errorMessage = error.userFacingMessage
         }
-        
-        showAlert = true
-        isSubmitting = false
     }
 }
 
-//#Preview {
-//    // Mock implementations to avoid build errors
-//    class MockDataService: ProductionDataServiceProtocol {
-//        func addTermsTemplate(companyId: String, termsTemplate: TermsTemplate) async throws {}
-//        func addTermsToTermsTemplate(companyId: String, termsTemplateId: String, terms: ContractTerms) async throws {}
-//    }
-//    class MockMasterDataManager: MasterDataManager, ObservableObject {
-//        override init() {
-//            super.init()
-//            self.currentCompany = Company(id: "company_1", name: "Mock Company")
-//        }
-//    }
-//    
-//    AddNewTermsTemplate(dataService: MockDataService())
-//        .environmentObject(MockMasterDataManager())
-//}
+struct TermsTemplateEditorFields: View {
+    @Binding var name: String
+    @Binding var description: String
+    @Binding var terms: [ContractTerms]
+    var allowEmptyTerms = false
+
+    var body: some View {
+        WorkspacePanel(title: "Template Details", systemImage: "doc.text") {
+            field("Name") {
+                TextField("Template name", text: $name)
+                    .textInputAutocapitalization(.words)
+            }
+            field("Description") {
+                TextField("Optional description", text: $description, axis: .vertical)
+                    .lineLimit(2...6)
+            }
+        }
+
+        WorkspacePanel(title: "Contract Terms", systemImage: "list.number") {
+            if terms.isEmpty {
+                Text("No terms yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach($terms) { $term in
+                VStack(alignment: .leading, spacing: 8) {
+                    field("Term") {
+                        TextField("Term text", text: $term.description, axis: .vertical)
+                            .lineLimit(2...7)
+                    }
+                    if allowEmptyTerms || terms.count > 1 {
+                        Button(role: .destructive) {
+                            let id = term.id
+                            terms.removeAll { $0.id == id }
+                        } label: {
+                            Label("Remove Term", systemImage: "trash")
+                        }
+                        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
+                    }
+                }
+            }
+
+            Button {
+                terms.append(ContractTerms(id: "term_" + UUID().uuidString, description: ""))
+            } label: {
+                Label("Add Term", systemImage: "plus")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+        }
+    }
+
+    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            content()
+                .modifier(WorkspaceInputSurface())
+        }
+    }
+}

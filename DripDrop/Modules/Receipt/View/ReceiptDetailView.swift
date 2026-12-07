@@ -17,212 +17,144 @@ enum FilePickerType:Identifiable{
     }
 }
 struct ReceiptDetailView: View {
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @StateObject var receiptFileVM =  ReceiptFileViewModel()
-    @State var receipt: Receipt
-    @State var activeReceipt: Receipt? = nil
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var receiptFileVM = ReceiptFileViewModel()
 
-    @State var showDocumentpicker:Bool = false
-    @State private var pickerType:FilePickerType? = nil
-    @State private var selectedPickerType:FilePickerType? = nil
+    let receipt: Receipt
+    @State private var selectedReceipt: Receipt?
+    @State private var showAttachmentPicker = false
+    @State private var pickerType: FilePickerType?
+    @State private var attachmentTarget: (companyID: String, receipt: Receipt)?
+    @State private var selectedImage: UIImage?
+    @State private var selectedDocumentURL: URL?
+    @State private var selectedContact: CNContact?
 
-    @State var selectedImage:UIImage? = nil
-    @State var selectedDocumentUrl:URL? = nil
-    @State var selectedContact:CNContact? = nil
+    private var displayedReceipt: Receipt { selectedReceipt ?? receipt }
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack{
-                if UIDevice.isIPhone {
-                    ScrollView{
-                        LazyVStack(alignment: .center, pinnedViews: [.sectionHeaders], content: {
-                            Section(content: {
-                                
-                                listOfItems
-                                    .padding(.leading,20)
-                                
-                            }, header: {
-                                receiptInfo
-                            })
-                        })
-                        .padding(.top,20)
-                        .clipped()
-                    }
-                } else {
-                    HStack{
-                        receiptInfo
-                            .padding(5)
-                        Divider()
-                        //                search
-                        listOfItems
-                            .border(.gray, width: 2)
-                            .padding(5)
-                    }
-                    Spacer()
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                WorkspaceIdentityHeader(
+                    title: displayedReceipt.storeName.flatMap { $0.isEmpty ? nil : $0 } ?? "Receipt",
+                    eyebrow: "Purchase receipt",
+                    subtitle: displayedReceipt.date.map { fullDate(date: $0) } ?? "",
+                    systemImage: "receipt"
+                )
+                summary
+                attachments
+                items
             }
-            .padding(5)
+            .padding(14)
         }
-        ZStack{
-            VStack{
-
-                
-                VStack{
-                    VStack{
-                        if (self.selectedPickerType == .photo && self.selectedImage != nil) {
-                            Image(uiImage: self.selectedImage!)
-                                .resizable()
-                                .frame(width: 200, height: 200)
-                        } else  if (self.selectedPickerType == .file && self.selectedDocumentUrl != nil) {
-                            Text("Document Selected \(String(describing: self.selectedDocumentUrl))")
-                        } else  if (self.selectedPickerType == .contact && self.selectedContact != nil) {
-                            Text("Contact Card Selected >> \(self.selectedContact!.givenName) \(self.selectedContact!.familyName)")
-                        }
-                        
-                    }
-
-                }
-                Spacer()
-            }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Receipt Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: masterDataManager.selectedReceipt) { selection in
+            guard let selection else { return }
+            selectedReceipt = selection
         }
-        .task{
-            activeReceipt = receipt
+        .onChange(of: receipt.id) { _ in selectedReceipt = nil }
+        .onChange(of: displayedReceipt.id) { _ in
+            selectedImage = nil
+            selectedDocumentURL = nil
         }
-        .onChange(of: masterDataManager.selectedReceipt, perform: { receipt in
-            if let receipt {
-                activeReceipt = receipt
-            }
-        })
-        .onChange(of: selectedImage, perform: { image in
-            if let company = masterDataManager.currentCompany {
-                
-                if image != nil {
-                    receiptFileVM.saveReceiptPhoto(companyId: company.id, receipt: receipt, receiptPhoto: image!)
-                }
-            }
-        })
-        .onChange(of: selectedDocumentUrl, perform: { url in
-            if let company = masterDataManager.currentCompany {
-                if url != nil {
-                    receiptFileVM.saveReceiptFile(companyId: company.id, receipt: receipt, documentUrl: url!)
-                }
-            }
-        })
-        .sheet(item: self.$pickerType,onDismiss: {print("dismiss")}){ item in
-            switch item {
-            case .photo:
-                NavigationView{
-                    ImagePicker(image: self.$selectedImage)
-                }
-            case .file:
-                NavigationView{
-                    DocumentPicker(filePath: self.$selectedDocumentUrl)
-                }
-            case .contact:
-                NavigationView{
-                    ContactPicker(selectedContact: self.$selectedContact)
-                }
-            }
+        .onChange(of: selectedImage) { image in
+            guard let target = attachmentTarget, let image else { return }
+            receiptFileVM.saveReceiptPhoto(companyId: target.companyID, receipt: target.receipt, receiptPhoto: image)
         }
-        .toolbar{
-            ToolbarItem(content: {
-                Button(action: {
-                    
-                }, label: {
-                    Text("Edit")
-                    .modifier(EditButtonModifier())
-                })
-            })
+        .onChange(of: selectedDocumentURL) { url in
+            guard let target = attachmentTarget, let url else { return }
+            receiptFileVM.saveReceiptFile(companyId: target.companyID, receipt: target.receipt, documentUrl: url)
         }
-    }
-}
-
-
-extension ReceiptDetailView {
-    var receiptInfo: some View {
-        VStack(alignment: .leading){
-            if let activeReceipt {
-                Text("Purchase Date: \(fullDate(date:activeReceipt.date))")
-
-                Text("Refrence: \(activeReceipt.invoiceNum)")
-                Text("Vender: \(activeReceipt.storeName ?? "")")
-                Text("Tech: \(activeReceipt.tech ?? "")")
-
-                Text("\(activeReceipt.id)")
-                Text("Number Of Items: \(String(activeReceipt.numberOfItems))")
-                Text("Cost \(PurchaseMoneyFormatter.string(fromStoredCents: activeReceipt.cost))")
-                Text("Cost After Tax \(PurchaseMoneyFormatter.string(fromStoredCents: activeReceipt.costAfterTax))")
-            }
-            images
-        }
-    }
-    var listOfItems : some View{
-        VStack{
-            if let activeReceipt {
-                Text("List Of Items")
-                    ScrollView(.horizontal, content: {
-                        ForEach(activeReceipt.purchasedItemIds ?? [],id:\.self){ id in
-                            Text("\(id)")
-                        }
-                    })
-                
+        .sheet(item: $pickerType) { type in
+            NavigationView {
+                switch type {
+                case .photo:
+                    ImagePicker(image: $selectedImage)
+                case .file:
+                    DocumentPicker(filePath: $selectedDocumentURL)
+                case .contact:
+                    ContactPicker(selectedContact: $selectedContact)
+                }
             }
         }
     }
-    var images: some View {
-        ScrollView(.horizontal){
-            HStack{
-                //DEVELOPER EXAMPLE OF A PICKER CONTACT FILE AND PHOTO
-                Button(action: {
-                    showDocumentpicker.toggle()
-                }, label: {
-                    Image(systemName: "plus.app")
-                        .font(.title)
-                        .modifier(AddButtonModifier())
-                })
-                .confirmationDialog("Select Type", isPresented: self.$showDocumentpicker, actions: {
-                    Button(action: {
-                        self.pickerType = .photo
-                        self.selectedPickerType = .photo
-                        
-                    }, label: {
-                        Text("Photo")
-                    })
-                    Button(action: {
-                        self.pickerType = .file
-                        self.selectedPickerType = .file
-                        
-                    }, label: {
-                        Text("File")
-                    })
-                    //DO NOT DELETE IT IS EXAMPLE FOR CONTACT SELECTOR, I WILL PUT THIS IN THE CUSTOMER PAGE SOON
-                    
-                    //                    Button(action: {
-                    //                        self.pickerType = .contact
-                    //                        self.selectedPickerType = .contact
-                    //
-                    //                    }, label: {
-                    //                        Text("Contact")
-                    //                    })
-                })
-                HStack{
-                    ForEach(receipt.pdfUrlList ?? [],id: \.self){ receiptUrl in
-                        VStack{
-                            ImageDisplayPopUp(urlString: receiptUrl)
-                            HStack{
-                                Spacer()
-                                Button(action: {
-                                    print("Add Remove PDF URL Logic")
-                                }, label: {
-                                    Image(systemName: "trash.fill")
-                                        .modifier(DismissButtonModifier())
-                                })
-                            }
+
+    private var summary: some View {
+        WorkspacePanel(title: "Receipt Summary", systemImage: "list.bullet.rectangle") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), alignment: .topLeading)], alignment: .leading, spacing: 12) {
+                WorkspaceDetailField(title: "Total After Tax", value: PurchaseMoneyFormatter.string(fromStoredCents: displayedReceipt.costAfterTax))
+                WorkspaceDetailField(title: "Subtotal", value: PurchaseMoneyFormatter.string(fromStoredCents: displayedReceipt.cost))
+                WorkspaceDetailField(title: "Items", value: displayedReceipt.numberOfItems.formatted())
+                WorkspaceDetailField(title: "Reference", value: displayedReceipt.invoiceNum ?? "")
+                WorkspaceDetailField(title: "Technician", value: displayedReceipt.tech ?? "")
+                WorkspaceDetailField(title: "Receipt ID", value: displayedReceipt.id)
+            }
+        }
+    }
+
+    private var attachments: some View {
+        WorkspacePanel(title: "Attachments", systemImage: "paperclip") {
+            if let urls = displayedReceipt.pdfUrlList, !urls.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(urls, id: \.self) { url in
+                            ImageDisplayPopUp(urlString: url)
+                                .frame(width: 128, height: 128)
+                                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                         }
-                        .frame(maxWidth: 150)
                     }
                 }
+            } else if selectedImage == nil && selectedDocumentURL == nil {
+                Text("No attachments yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let selectedImage {
+                Image(uiImage: selectedImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 160)
+                    .accessibilityLabel("Selected receipt photo")
+            }
+
+            if let selectedDocumentURL {
+                Label(selectedDocumentURL.lastPathComponent, systemImage: "doc")
+                    .font(.subheadline)
+            }
+
+            Button { showAttachmentPicker = true } label: {
+                Label("Add Attachment", systemImage: "plus")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .disabled(masterDataManager.currentCompany == nil)
+            .confirmationDialog("Add Attachment", isPresented: $showAttachmentPicker) {
+                Button("Photo") { openAttachmentPicker(.photo) }
+                Button("File") { openAttachmentPicker(.file) }
+            }
+        }
+    }
+
+    private func openAttachmentPicker(_ type: FilePickerType) {
+        guard let companyID = masterDataManager.currentCompany?.id else { return }
+        attachmentTarget = (companyID, displayedReceipt)
+        pickerType = type
+    }
+
+    private var items: some View {
+        WorkspacePanel(title: "Purchased Items", systemImage: "cart") {
+            if let itemIDs = displayedReceipt.purchasedItemIds, !itemIDs.isEmpty {
+                ForEach(itemIDs, id: \.self) { id in
+                    Label(id, systemImage: "tag")
+                        .font(.subheadline)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 3)
+                }
+            } else {
+                Text("No linked purchased items.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
     }

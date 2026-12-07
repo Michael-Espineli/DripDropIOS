@@ -68,9 +68,9 @@ struct RouteManagmentView2: View {
                 }, content: {
                     ZStack{
                         Color.listColor.ignoresSafeArea()
-                        if let selectedRoute = VM.selectedRoute, let tech = VM.selectedTech, let day = VM.selectedDay {
-//                            ModifyRecurringRoute(dataService: dataService, tech: tech, day: day, recurringRoute: selectedRoute)
-                            NewRouteView(dataService: dataService, tech: tech, day: day)
+                        if let selectedRoute = VM.selectedRoute {
+                            NewRouteView(dataService: dataService, tech: VM.selectedTech,
+                                         day: selectedRoute.day, route: selectedRoute)
 
 	                        }
 	                    }

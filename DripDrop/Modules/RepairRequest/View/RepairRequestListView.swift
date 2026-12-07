@@ -92,30 +92,34 @@ extension RepairRequestListView{
                         .modifier(AddButtonModifier())
                 })
             } else {
-                ScrollView{
-                    ForEach(filteredRequests, id: \.queueId){ repair in
-                        if repair.sourcePath == "homeowner", let url = homeownerRequestURL(repair) {
-                            Link(destination: url) {
-                                RepairRequestCardView(repairRequest: repair)
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(filteredRequests, id: \.queueId) { repair in
+                            if repair.sourcePath == "homeowner", let url = homeownerRequestURL(repair) {
+                                Link(destination: url) {
+                                    RepairRequestCardView(repairRequest: repair)
+                                }
+                            } else if UIDevice.isIPhone {
+                                NavigationLink(value: Route.repairRequest(repairRequest: repair, dataService: dataService)) {
+                                    RepairRequestCardView(repairRequest: repair)
+                                }
+                            } else {
+                                Button {
+                                    masterDataManager.selectedRepairRequest = repair
+                                    navigationManager.routes.append(Route.repairRequest(repairRequest: repair, dataService: dataService))
+                                } label: {
+                                    RepairRequestCardView(repairRequest: repair)
+                                }
                             }
-                        } else if UIDevice.isIPhone {
-                            NavigationLink(value: Route.repairRequest(repairRequest: repair,dataService:dataService), label: {
-                                RepairRequestCardView(repairRequest: repair)
-
-                            })
-                        } else {
-                            Button(action: {
-                                masterDataManager.selectedRepairRequest = repair
-                                navigationManager.routes.append(Route.repairRequest(repairRequest: repair,dataService:dataService))
-                            }, label: {
-                                RepairRequestCardView(repairRequest: repair)
-                            })
                         }
                     }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
                 }
             }
         }
-        .padding(8)
+        .padding(.vertical, 8)
     }
 var icons: some View{
     VStack{

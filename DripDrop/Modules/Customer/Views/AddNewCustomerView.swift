@@ -9,121 +9,44 @@
 import SwiftUI
 
 struct AddNewCustomerView: View {
-    //Enviromental
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @EnvironmentObject var dataService : ProductionDataService
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var customerVM: CustomerViewModel
 
-    //State Object
-    @StateObject private var customerVM : CustomerViewModel
-
-    init(dataService:any ProductionDataServiceProtocol){
+    init(dataService: any ProductionDataServiceProtocol) {
         _customerVM = StateObject(wrappedValue: CustomerViewModel(dataService: dataService))
     }
-    //received variables
 
-    //Variables for use
-    //string
-    //Form Variables
-    //Customer info
-    @State var firstName:String = ""
-    @State var lastName:String = ""
-    @State var companyName:String = ""
-    @State var rate:Double = 0
-    @State var email:String = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var companyName = ""
+    @State private var phoneNumber = ""
+    @State private var email = ""
+    @State private var displayAsCompany = false
 
-    @State var notes:String = ""
-    @State var contactNotes:String = ""
-    @State var phoneNumber:String = ""
-    //Billing Address
+    @State private var useDifferentBillingAddress = false
+    @State private var billingAddressQuery = ""
+    @State private var billingAddress: Address?
+    @State private var serviceLocationAddressQuery = ""
+    @State private var serviceLocationAddress: Address?
 
-    @State var billingAddressStreetAddress:String = ""
-    @State var billingAddressCity:String = ""
-    @State var billingAddressState:String = ""
-    @State var billingAddressZip:String = ""
-    
-    //Service Location
+    @State private var serviceLocationMainContactNickName = "Main"
+    @State private var serviceLocationMainContactGateCode = ""
+    @State private var dogName = ""
+    @State private var isPreText = false
+    @State private var contactNotes = ""
 
-    @State var serviceLocationAddressStreetAddress:String = ""
-    @State var serviceLocationAddressCity:String = ""
-    @State var serviceLocationAddressState:String = ""
-    @State var serviceLocationAddressZip:String = ""
-    
-    @State var serviceLocationMainContactName:String = ""
-    @State var serviceLocationMainContactPhoneNumber:String = ""
-    @State var serviceLocationMainContactEmail:String = ""
-    @State var serviceLocationMainContactNotes:String = ""
-    
-    @State var serviceLocationMainContactGateCode:String = ""
-    @State var serviceLocationMainContactNickName:String = "Main"
-    @State var locationHasSeperateContact:Bool = false
-
-    @State var estimatedTime:String = "15"
-    @State var dogName:String = ""
-    @State var isPreText:Bool = false
-
-
-    
-    //bool
-    @State var displayAsCompany:Bool = false
-    
-    @State var showAlert:Bool = false
-    @State var alertMessage:String = ""
-    @State var addFirstServiceLocation:Bool = false
-    
-    //Custom
-    @State var billingAddressQuery:String = ""
-
-    @State var billingAddress:Address? = nil
-    
-    @State var serviceLocationAddressQuery:String = ""
-    @State var serviceLocationAddress:Address? = nil
-    
-    @State var useDifferentBillingAddress:Bool = false
-
-    @State var testAddress:Address = Address(streetAddress: "", city: "", state: "", zip: "",latitude: 0,longitude: 0)
-
-    @State var serviceLocation:ServiceLocation = ServiceLocation(
-        id: UUID().uuidString,
-        nickName: "",
-        address: Address(
-            streetAddress: "",
-            city: "",
-            state: "",
-            zip: "",
-            latitude: 0,
-            longitude: 0
-        ),
-        gateCode: "",
-        dogName: nil,
-        estimatedTime: 15,
-        mainContact: Contact(
-            id: UUID().uuidString,
-            name: "",
-            phoneNumber: "",
-            email: "",
-            notes: ""
-        ),
-        notes: "",
-        bodiesOfWaterId: [""],
-        rateType: "",
-        laborType:"",
-        chemicalCost:"",
-        laborCost: "",
-        rate: "",
-        customerId: "",
-        customerName: "",
-        preText: false,
-        isActive: true
-    )
+    @State private var locationHasSeparateContact = false
+    @State private var serviceLocationMainContactName = ""
+    @State private var serviceLocationMainContactPhoneNumber = ""
+    @State private var serviceLocationMainContactEmail = ""
+    @State private var serviceLocationMainContactNotes = ""
     @FocusState private var focusedField: NewCustomerFormLabels?
-    @State var enableSheetDismiss:Bool = false
-    @State var confirmDismiss:Bool = false
 
     var body: some View {
-        ZStack{
+        ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
-            ScrollView(showsIndicators: false){
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Add Customer")
@@ -134,280 +57,142 @@ struct AddNewCustomerView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 4)
-                    
-                    basicInfo
-                    serviceLocationView
-                    submitButton
+
+                    Group {
+                        basicInfo
+                        serviceLocationView
+                    }
+                    .disabled(customerVM.newCustomerSaveState != .idle)
+                    .onSubmit(advanceFocus)
+
+                    NewCustomerSaveControls(customerVM: customerVM, onAdd: submitCustomer) {
+                        dismiss()
+                    }
                 }
+                .padding(16)
             }
-            .padding(.init(top: 16, leading: 16, bottom: 0, trailing: 16))
-            .onSubmit {
-                   switch focusedField {
-                   case .firstName:
-                       focusedField = .lastName
-                   case .lastName:
-                       if displayAsCompany {
-                           focusedField = .companyName
-                       } else {
-                           focusedField = .phoneNumber
-                       }
-                   case .companyName:
-                       focusedField = .phoneNumber
-                   case .phoneNumber:
-                       focusedField = .email
-                   case .email:
-                       focusedField = .billingAddressStreetAddress
-                   case .billingAddressStreetAddress:
-                       focusedField = .billingAddressCity
-                   case .billingAddressCity:
-                       focusedField = .billingAddressState
-                   case .billingAddressState:
-                       focusedField = .billingAddressZip
-                   case .billingAddressZip:
-                           focusedField = .serviceLocationMainContactNickName
-                   case .serviceLocationMainContactNickName:
-                       focusedField = .serviceLocationMainContactGateCode
-                   case .serviceLocationMainContactGateCode:
-                       focusedField = .dogName
-                   case .dogName:
-                       focusedField = .estimatedTime
-                   case .estimatedTime:
-                       focusedField = .contactNotes
-                   case .contactNotes:
-                       focusedField = .serviceLocationAddressStreetAddress
-                       
-                   case .serviceLocationAddressStreetAddress:
-                       focusedField = .serviceLocationAddressCity
-                   case .serviceLocationAddressCity:
-                       focusedField = .serviceLocationAddressState
-                   case .serviceLocationAddressState:
-                       focusedField = .serviceLocationAddressZip
-                   case .serviceLocationAddressZip:
-                       focusedField = .serviceLocationMainContactName
-                   case .serviceLocationMainContactName:
-                       focusedField = .serviceLocationMainContactPhoneNumber
-                   case .serviceLocationMainContactPhoneNumber:
-                       focusedField = .serviceLocationMainContactEmail
-                   case .serviceLocationMainContactEmail:
-                       focusedField = .serviceLocationMainContactNotes
-                   default:
-                       if let company = masterDataManager.currentCompany {
-                           Task{
-                               do {
-                                   let customerId = UUID().uuidString
-                                   if displayAsCompany {
-                                       if companyName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                           showAlert = true
-                                           alertMessage = "Add FIrst Name"
-                                           print(alertMessage)
-                                           return
-                                       }
-                                   } else {
-                                       if firstName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                           showAlert = true
-                                           alertMessage = "Add FIrst Name"
-                                           print(alertMessage)
-                                           return
-                                       }
-                                       if firstName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                           showAlert = true
-                                           alertMessage = "Add First Name"
-                                           print(alertMessage)
-                                           return
-                                       }
-                                   }
-                                   
-                                   if phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                       showAlert = true
-                                       alertMessage = "Add phone Number"
-                                       print(alertMessage)
-                                       return
-                                   }
-                                   
-                                   if email.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                       showAlert = true
-                                       alertMessage = "Add email"
-                                       print(alertMessage)
-                                       return
-                                   }
-                                   if !useDifferentBillingAddress {
-                                       //Only Needs ServiceLocation Address
-                                       billingAddress = serviceLocationAddress
-                                   }
-                                    guard let newServiceLocationAddress = serviceLocationAddress else  {
-                                       showAlert = true
-                                       alertMessage = "Billing Street Address Empty"
-                                       print(alertMessage)
-                                       return
-                                   }
-                                    guard let newBillingAddress = billingAddress else  {
-                                       showAlert = true
-                                       alertMessage = "Billing Street Address Empty"
-                                       print(alertMessage)
-                                       return
-                                   }
-                                   let fullName = firstName + " " + lastName
-
-                                   var contact:Contact? = nil
-                                   if locationHasSeperateContact {
-                                       //Use Fields
-                                       if serviceLocationMainContactName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                          showAlert = true
-                                          alertMessage = "Add Contact Name or use Main Contact Information"
-                                          print(alertMessage)
-                                          return
-                                       }
-                                       if serviceLocationMainContactPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                          showAlert = true
-                                          alertMessage = "Add Phone Number or use Main Contact Information"
-                                          print(alertMessage)
-                                          return
-                                       }
-                                       if serviceLocationMainContactEmail.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                          showAlert = true
-                                          alertMessage = "Add Email or use Main Contact Information"
-                                          print(alertMessage)
-                                          return
-                                       }
-                                       
-                                       contact = Contact(
-                                        id: UUID().uuidString,
-                                        name: serviceLocationMainContactName.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        phoneNumber: serviceLocationMainContactPhoneNumber,
-                                        email: serviceLocationMainContactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        notes: contactNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    )
-
-                                   } else {
-                                       // Use Primary Information
-                                       contact = Contact(
-                                        id: UUID().uuidString,
-                                        name: fullName,
-                                        phoneNumber: phoneNumber,
-                                        email: email,
-                                        notes: ""
-                                       )
-                                   }
-                                   guard let contact else {
-                                       showAlert = true
-                                       alertMessage = "Contact Error"
-                                       print(alertMessage)
-                                       return
-                                   }
-                                   guard let time = Int(estimatedTime) else {
-                                       throw ServiceLocationError.invalidTime
-                                   }
-                                   
-                                   let pushFirstName = firstName
-                                   let pushLastName = lastName
-                                   let pushEmail = email
-                                   let pushPhoneNumber = phoneNumber
-                                   let pushRate = rate
-                                   let pushCompany = companyName
-                                   let pushDisplayAsCompany = displayAsCompany
-                                   
-                                           
-                                   try await customerVM.addNewCustomerWithLocation(
-                                    customer:Customer(
-                                        id: customerId,
-                                        firstName:pushFirstName,
-                                        lastName:pushLastName,
-                                        email: pushEmail ,
-                                        billingAddress: newBillingAddress,
-                                        phoneNumber: pushPhoneNumber,
-                                        active: true,
-                                        company: pushCompany,
-                                        displayAsCompany: pushDisplayAsCompany,
-                                        hireDate:Date(),
-                                        billingNotes: "",
-                                        linkedInviteId: UUID().uuidString
-                                    ),
-                                    serviceLocation: ServiceLocation(
-                                        id: UUID().uuidString,
-                                        nickName: serviceLocationMainContactNickName,
-                                        address: newServiceLocationAddress,
-                                        gateCode: serviceLocationMainContactGateCode,
-                                        dogName: [dogName],
-                                        estimatedTime: time,
-                                        mainContact: contact,
-                                        notes: notes,
-                                        bodiesOfWaterId: [""],
-                                        rateType: "",
-                                        laborType:"",
-                                        chemicalCost:"",
-                                        laborCost: "",
-                                        rate: String(
-                                            rate
-                                        ),
-                                        customerId: customerId,
-                                        customerName: fullName,
-                                        isActive: true
-                                    ),
-                                    companyId: company.id
-                                   )
-                                   showAlert = true
-                                   alertMessage = "Success"
-                                   print(alertMessage)
-                                           
-                                   
-                                   firstName = ""
-                                   lastName = ""
-                                   email = ""
-                                   billingAddress = nil
-                                   serviceLocationAddress = nil
-                                   phoneNumber = ""
-                                   rate = 0
-                                   companyName = ""
-                                   displayAsCompany = false
-                                   enableSheetDismiss = true
-
-                                   dismiss()
-                               } catch {
-                                   print("")
-                                   showAlert = true
-                                   print(error)
-                                   alertMessage = "Failed To Upload"
-                                   print(alertMessage)
-                                   print(error)
-                                   print("")
-                                   return
-                               }
-                               
-                           }
-                       }
-                       
-                   }
-               }
         }
-        .interactiveDismissDisabled(enableSheetDismiss)
+        .interactiveDismissDisabled(customerVM.newCustomerSaveState == .saving)
+        .navigationBarBackButtonHidden(customerVM.newCustomerSaveState == .saving)
+    }
 
-//        .navigationTitle("Create Customer")
-        .alert(isPresented:$showAlert) {
-            Alert(
-                title: Text("Alert"),
-                message: Text("\(alertMessage)"),
-                primaryButton: .destructive(Text("Delete")) {
-                    print("Deleting...")
-                },
-                secondaryButton: .cancel()
-            )
-        }
-        .alert(isPresented:$confirmDismiss) {
-            Alert(
-                title: Text("Confirm"),
-                message: Text("Leave Without Saving"),
-                primaryButton: .destructive(Text("Delete")) {
-                    enableSheetDismiss = true
-                    dismiss()
-                    print("...")
-                },
-                secondaryButton: .cancel()
-            )
+    private func advanceFocus() {
+        switch focusedField {
+        case .firstName:
+            focusedField = .lastName
+        case .lastName:
+            focusedField = displayAsCompany ? .companyName : .phoneNumber
+        case .companyName:
+            focusedField = .phoneNumber
+        case .phoneNumber:
+            focusedField = .email
+        case .email:
+            focusedField = nil
+        case .serviceLocationMainContactNickName:
+            focusedField = .serviceLocationMainContactGateCode
+        case .serviceLocationMainContactGateCode:
+            focusedField = .dogName
+        case .dogName:
+            focusedField = .contactNotes
+        case .contactNotes:
+            if locationHasSeparateContact {
+                focusedField = .serviceLocationMainContactName
+            } else {
+                submitCustomer()
+            }
+        case .serviceLocationMainContactName:
+            focusedField = .serviceLocationMainContactPhoneNumber
+        case .serviceLocationMainContactPhoneNumber:
+            focusedField = .serviceLocationMainContactEmail
+        case .serviceLocationMainContactEmail:
+            focusedField = .serviceLocationMainContactNotes
+        case .serviceLocationMainContactNotes:
+            submitCustomer()
+        default:
+            break
         }
     }
-    
-}
-extension AddNewCustomerView{
+
+    private func submitCustomer() {
+        guard customerVM.newCustomerSaveState == .idle else { return }
+        guard let companyId = masterDataManager.currentCompany?.id else {
+            customerVM.showNewCustomerError("Select a company before adding a customer.")
+            return
+        }
+        guard customerVM.validateNewCustomer(
+            firstName: firstName, lastName: lastName, companyName: companyName,
+            displayAsCompany: displayAsCompany, email: email
+        ) else { return }
+        guard let serviceLocationAddress else {
+            customerVM.showNewCustomerError("Select a service location address from the search results.")
+            return
+        }
+        guard let customerBillingAddress = useDifferentBillingAddress ? billingAddress : serviceLocationAddress else {
+            customerVM.showNewCustomerError("Select a billing address from the search results.")
+            return
+        }
+
+        let customerId = UUID().uuidString
+        let fullName = displayAsCompany ? companyName : "\(firstName) \(lastName)"
+        let contactName = locationHasSeparateContact ? serviceLocationMainContactName : fullName
+        let contactPhone = locationHasSeparateContact ? serviceLocationMainContactPhoneNumber : phoneNumber
+        let contactEmail = locationHasSeparateContact ? serviceLocationMainContactEmail : email
+        if locationHasSeparateContact {
+            guard !contactName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                customerVM.showNewCustomerError("Enter a name for the service location contact.")
+                return
+            }
+            let trimmedEmail = contactEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmedEmail.isEmpty || isValidEmail(trimmedEmail) else {
+                customerVM.showNewCustomerError("Enter a valid email address for the service location contact.")
+                return
+            }
+        }
+        focusedField = nil
+        customerVM.submitNewCustomer(
+            companyId: companyId,
+            customer: Customer(
+                id: customerId,
+                firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines),
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                billingAddress: customerBillingAddress,
+                phoneNumber: phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+                active: true,
+                company: companyName.trimmingCharacters(in: .whitespacesAndNewlines),
+                displayAsCompany: displayAsCompany,
+                hireDate: Date(),
+                billingNotes: "",
+                linkedInviteId: UUID().uuidString
+            ),
+            serviceLocation: ServiceLocation(
+                id: UUID().uuidString,
+                nickName: serviceLocationMainContactNickName,
+                address: serviceLocationAddress,
+                gateCode: serviceLocationMainContactGateCode,
+                dogName: [dogName],
+                estimatedTime: 15,
+                mainContact: Contact(
+                    id: UUID().uuidString,
+                    name: contactName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    phoneNumber: contactPhone.trimmingCharacters(in: .whitespacesAndNewlines),
+                    email: contactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+                    notes: serviceLocationMainContactNotes
+                ),
+                notes: contactNotes,
+                bodiesOfWaterId: [],
+                rateType: "",
+                laborType: "",
+                chemicalCost: "",
+                laborCost: "",
+                rate: "0.0",
+                customerId: customerId,
+                customerName: fullName.trimmingCharacters(in: .whitespacesAndNewlines),
+                preText: isPreText,
+                isActive: true
+            )
+        )
+    }
 
     var basicInfo: some View {
         VStack(alignment: .leading, spacing: 12){
@@ -455,7 +240,7 @@ extension AddNewCustomerView{
                         .padding(8)
                     } else {
                         HStack{
-                            Text("Induvidual")
+                            Text("Individual")
                             Image(systemName: "person.fill")
                         }
                         .padding(4)
@@ -505,7 +290,7 @@ extension AddNewCustomerView{
                 .modifier(PlainTextFieldModifier())
                 .keyboardType(.emailAddress)
                 .focused($focusedField, equals: .email)
-                     .submitLabel(.next)
+                .submitLabel(.done)
             }
             Toggle(isOn: $useDifferentBillingAddress, label: {
                 Text("Use Different Billing Address")
@@ -513,7 +298,8 @@ extension AddNewCustomerView{
             if useDifferentBillingAddress {
                 AddressAutocompleteView(
                     text: $billingAddressQuery,
-                    selectedAddress: $billingAddress
+                    selectedAddress: $billingAddress,
+                    placeholder: "Search billing address"
                 )
             }
         }
@@ -531,9 +317,9 @@ extension AddNewCustomerView{
                         .bold()
                     
                     AddressAutocompleteView(
-        //                        text: $vm.addressQuery,
                         text: $serviceLocationAddressQuery,
-                        selectedAddress: $serviceLocationAddress
+                        selectedAddress: $serviceLocationAddress,
+                        placeholder: "Search service address"
                     )
                 }
                 Text("Service Location Info")
@@ -583,7 +369,7 @@ extension AddNewCustomerView{
                         )
                         .modifier(PlainTextFieldModifier())
                         .focused($focusedField, equals: .contactNotes)
-                             .submitLabel(.next)
+                             .submitLabel(locationHasSeparateContact ? .next : .done)
                     }
                 }
                 VStack(alignment: .leading, spacing: 10){
@@ -591,12 +377,12 @@ extension AddNewCustomerView{
                         .font(.headline)
                     HStack{
                         Spacer()
-                        Toggle(isOn: $locationHasSeperateContact, label: {
-                            Text("Use Seperate Contact")
+                        Toggle(isOn: $locationHasSeparateContact, label: {
+                            Text("Use Separate Contact")
                         })
                     }
                     .padding(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 10))
-                    if locationHasSeperateContact {
+                    if locationHasSeparateContact {
                         HStack{
                             Text("Name")
                             TextField(
@@ -638,7 +424,7 @@ extension AddNewCustomerView{
                             )
                             .modifier(PlainTextFieldModifier())
                             .focused($focusedField, equals: .serviceLocationMainContactNotes)
-                            .submitLabel(.next)
+                            .submitLabel(.done)
                         }
                     }
                 }
@@ -647,199 +433,52 @@ extension AddNewCustomerView{
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
-    
-    var submitButton:some View {
-        Button(action: {
-            if let company = masterDataManager.currentCompany {
-                Task{
-                    do {
-                        let customerId = UUID().uuidString
-                        if displayAsCompany {
-                            if companyName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                showAlert = true
-                                alertMessage = "Add company Name"
-                                print(alertMessage)
-                                return
-                            }
-                        } else {
-                            if firstName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                showAlert = true
-                                alertMessage = "Add First Name"
-                                print(alertMessage)
-                                return
-                            }
-                            if firstName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                                showAlert = true
-                                alertMessage = "Add First Name"
-                                print(alertMessage)
-                                return
-                            }
-                        }
-                        
-                        if phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                            showAlert = true
-                            alertMessage = "Add phone Number"
-                            print(alertMessage)
-                            return
-                        }
-                        
-                        if email.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                            showAlert = true
-                            alertMessage = "Add email"
-                            print(alertMessage)
-                            return
-                        }
-                        if !useDifferentBillingAddress {
-                            //Only Needs ServiceLocation Address
-                            billingAddress = serviceLocationAddress
-                        }
-                         guard let newServiceLocationAddress = serviceLocationAddress else  {
-                            showAlert = true
-                            alertMessage = "Billing Street Address Empty"
-                            print(alertMessage)
-                            return
-                        }
-                         guard let newBillingAddress = billingAddress else  {
-                            showAlert = true
-                            alertMessage = "Billing Street Address Empty"
-                            print(alertMessage)
-                            return
-                        }
-                        let fullName = firstName + " " + lastName
+}
 
-                        var contact:Contact? = nil
-                        if locationHasSeperateContact {
-                            //Use Fields
-                            if serviceLocationMainContactName.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                               showAlert = true
-                               alertMessage = "Add Contact Name or use Main Contact Information"
-                               print(alertMessage)
-                               return
-                            }
-                            if serviceLocationMainContactPhoneNumber.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                               showAlert = true
-                               alertMessage = "Add Phone Number or use Main Contact Information"
-                               print(alertMessage)
-                               return
-                            }
-                            if serviceLocationMainContactEmail.trimmingCharacters(in: .whitespacesAndNewlines) == "" {
-                               showAlert = true
-                               alertMessage = "Add Email or use Main Contact Information"
-                               print(alertMessage)
-                               return
-                            }
-                            
-                            contact = Contact(
-                             id: UUID().uuidString,
-                             name: serviceLocationMainContactName.trimmingCharacters(in: .whitespacesAndNewlines),
-                             phoneNumber: serviceLocationMainContactPhoneNumber,
-                             email: serviceLocationMainContactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                             notes: contactNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-                         )
+struct NewCustomerSaveControls: View {
+    @ObservedObject var customerVM: CustomerViewModel
+    let onAdd: () -> Void
+    let onDone: () -> Void
 
-                        } else {
-                            // Use Primary Information
-                            contact = Contact(
-                             id: UUID().uuidString,
-                             name: fullName,
-                             phoneNumber: phoneNumber,
-                             email: email,
-                             notes: ""
-                            )
-                        }
-                        guard let contact else {
-                            showAlert = true
-                            alertMessage = "Contact Error"
-                            print(alertMessage)
-                            return
-                        }
-                        guard let time = Int(estimatedTime) else {
-                            throw ServiceLocationError.invalidTime
-                        }
-                        
-                        let pushFirstName = firstName
-                        let pushLastName = lastName
-                        let pushEmail = email
-                        let pushPhoneNumber = phoneNumber
-                        let pushCompany = companyName
-                        let pushDisplayAsCompany = displayAsCompany
-                        
-                                
-                        try await customerVM.addNewCustomerWithLocation(
-                         customer:Customer(
-                             id: customerId,
-                             firstName:pushFirstName,
-                             lastName:pushLastName,
-                             email: pushEmail ,
-                             billingAddress: newBillingAddress,
-                             phoneNumber: pushPhoneNumber,
-                             active: true,
-                             company: pushCompany,
-                             displayAsCompany: pushDisplayAsCompany,
-                             hireDate:Date(),
-                             billingNotes: "",
-                             linkedInviteId: UUID().uuidString
-                         ),
-                         serviceLocation: ServiceLocation(
-                             id: UUID().uuidString,
-                             nickName: serviceLocationMainContactNickName,
-                             address: newServiceLocationAddress,
-                             gateCode: serviceLocationMainContactGateCode,
-                             dogName: [dogName],
-                             estimatedTime: time,
-                             mainContact: contact,
-                             notes: notes,
-                             bodiesOfWaterId: [""],
-                             rateType: "",
-                             laborType:"",
-                             chemicalCost:"",
-                             laborCost: "",
-                             rate: String(
-                                 rate
-                             ),
-                             customerId: customerId,
-                             customerName: fullName,
-                             isActive: true
-                         ),
-                         companyId: company.id
-                        )
-                        showAlert = true
-                        alertMessage = "Success"
-                        print(alertMessage)
-                                
-                        
-                        firstName = ""
-                        lastName = ""
-                        email = ""
-                        billingAddress = nil
-                        serviceLocationAddress = nil
-                        phoneNumber = ""
-                        rate = 0
-                        companyName = ""
-                        displayAsCompany = false
-                        enableSheetDismiss = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if customerVM.newCustomerSaveState == .saved {
+                Label("Customer added", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(Color.poolGreen)
 
-                        dismiss()
-                    } catch {
-                        print("")
-                        showAlert = true
-                        print(error)
-                        alertMessage = "Failed To Upload"
-                        print(alertMessage)
-                        print(error)
-                        print("")
-                        return
-                    }
-                    
+                Button(action: onDone) {
+                    Text("Done")
+                        .modifier(SubmitButtonModifier())
                 }
+            } else {
+                Button(action: onAdd) {
+                    if customerVM.newCustomerSaveState == .saving {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .accessibilityHidden(true)
+                            Text("Adding Customer…")
+                        }
+                        .modifier(SubmitButtonModifier())
+                    } else {
+                        Text("Add Customer")
+                            .modifier(SubmitButtonModifier())
+                    }
+                }
+                .disabled(customerVM.newCustomerSaveState == .saving)
             }
-            
-        },
-               label: {
-            Text("Submit")
-                .modifier(SubmitButtonModifier())
-
-        })
+        }
+        .alert(item: $customerVM.newCustomerError) { error in
+            Alert(
+                title: Text("Couldn’t Add Customer"),
+                message: Text(error.message),
+                dismissButton: .default(Text("OK"))
+            )
+        }
+        .onChange(of: customerVM.newCustomerSaveState) { state in
+            if state == .saved {
+                UIAccessibility.post(notification: .announcement, argument: "Customer added")
+            }
+        }
     }
-
 }

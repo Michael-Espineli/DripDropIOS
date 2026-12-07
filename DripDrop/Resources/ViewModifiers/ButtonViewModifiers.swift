@@ -85,13 +85,25 @@ struct WorkspaceIdentityHeader: View {
     var subtitle: String = ""
     var systemImage: String = ""
     var compact: Bool = false
+    var imageURL: URL?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            if !systemImage.isEmpty {
-                Image(systemName: systemImage).font(.headline).foregroundStyle(.white)
+            if let imageURL {
+                AsyncImage(url: imageURL) { image in
+                    image.resizable().scaledToFit()
+                } placeholder: {
+                    identityIcon
+                }
+                .frame(width: 52, height: 52)
+                .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            } else if !systemImage.isEmpty {
+                identityIcon
                     .frame(width: 36, height: 36)
                     .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
                 Text(eyebrow.uppercased()).font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(.white.opacity(0.75))
@@ -102,6 +114,12 @@ struct WorkspaceIdentityHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(compact ? 12 : 16)
         .background(Color(.sRGB, red: 14/255, green: 36/255, blue: 92/255, opacity: 1), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var identityIcon: some View {
+        Image(systemName: systemImage)
+            .font(.headline)
+            .foregroundStyle(.white)
     }
 }
 
@@ -117,6 +135,189 @@ struct WorkspaceSectionHeading: View {
                 .background(WorkspaceTone.blue.background(in: colorScheme), in: RoundedRectangle(cornerRadius: 6))
             Text(title).font(.headline.weight(.semibold)).foregroundStyle(.primary)
         }
+    }
+}
+
+struct WorkspacePanel<Content: View>: View {
+    let title: String
+    let systemImage: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WorkspaceSectionHeading(title: title, systemImage: systemImage)
+            content
+        }
+        .modifier(WorkspacePanelSurface())
+    }
+}
+
+struct WorkspacePanelSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        content
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background, in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
+    }
+}
+
+struct WorkspaceDetailField: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Color.primary.opacity(0.72))
+            Text(value.isEmpty ? "—" : value)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+struct WorkspaceInputSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        content
+            .padding(10)
+            .background(Color.primary.opacity(0.05), in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
+    }
+}
+
+struct WorkspaceSettingsRow: View {
+    let title: String
+    let systemImage: String
+    var subtitle = ""
+    var accessory = ""
+    var tone: WorkspaceTone = .blue
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tone.foreground(in: colorScheme))
+                .frame(width: 36, height: 36)
+                .background(tone.background(in: colorScheme), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Color.primary.opacity(0.72))
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !accessory.isEmpty {
+                    Text(accessory)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(tone.foreground(in: colorScheme))
+                }
+            }
+            .padding(.vertical, 2)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 5)
+                .accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .modifier(WorkspacePanelSurface())
+        .contentShape(Rectangle())
+    }
+}
+
+struct WorkspaceStatusCard<Details: View>: View {
+    let title: String
+    let systemImage: String
+    let status: String
+    let tone: WorkspaceTone
+    var showsDisclosureIndicator = true
+    @ViewBuilder var details: Details
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let statusForeground = tone.foreground(in: colorScheme)
+        let statusBackground = tone.background(in: colorScheme)
+        let statusBorder = tone.border(in: colorScheme)
+        let headingLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(statusForeground)
+                .frame(width: 38, height: 38)
+                .background(statusBackground, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                headingLayout {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(status)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(statusForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(statusBackground, in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(statusBorder, lineWidth: 1)
+                        }
+                        .layoutPriority(1)
+                }
+
+                details
+                    .font(.caption)
+                    .foregroundStyle(Color.primary.opacity(0.72))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
+
+            if showsDisclosureIndicator {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(12)
+        .background(.background, in: shape)
+        .overlay {
+            shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        }
+        .contentShape(shape)
     }
 }
 

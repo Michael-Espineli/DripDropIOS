@@ -17,6 +17,8 @@ struct PurchaseDetailView: View {
     @EnvironmentObject var dataService : ProductionDataService
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     
     @StateObject private var customerVM : CustomerViewModel
     @StateObject private var jobVM : JobViewModel
@@ -100,30 +102,37 @@ struct PurchaseDetailView: View {
     ]
     
     var body: some View {
-        VStack{
-            ScrollView{
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                 if !UIDevice.isIPhone {
-                    HStack{
-                        Spacer()
-                        Button(action: {
-                            masterDataManager.selectedPurchases = nil
-                        }, label: {
-                            Image(systemName: "xmark")
-                                .modifier(DismissButtonTextModifier())
-                        })
-                        .padding(5)
-                        .background(Color.red)
-                        .cornerRadius(5)
+                    Button {
+                        masterDataManager.selectedPurchases = nil
+                    } label: {
+                        Label("Close Details", systemImage: "xmark")
                     }
+                    .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+
+                WorkspaceIdentityHeader(
+                    title: purchase.name.isEmpty ? "Unnamed purchase" : purchase.name,
+                    eyebrow: "Purchased item",
+                    subtitle: [purchase.venderName, fullDate(date: purchase.date)]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " • "),
+                    systemImage: "cart"
+                )
                 purchaseView
                 if let companyId = masterDataManager.currentCompany?.id {
                     PartInvoiceStatusCard(companyId: companyId, collection: "purchasedItems", recordId: purchase.id)
-                        .padding(.horizontal, 12)
                 }
                 search
             }
+            .padding(14)
         }
+        .background(Color.listColor.ignoresSafeArea())
+        .navigationTitle("Purchase Details")
+        .navigationBarTitleDisplayMode(.inline)
         .task{
             useablePurchaseItem = purchase
             notes = purchase.notes
@@ -220,52 +229,41 @@ struct PurchaseDetailView: View {
 extension PurchaseDetailView{
     
     var purchaseView: some View {
-        ZStack{
-            if UIDevice.isIPhone {
-                VStack(spacing: 14){
-                    info
-                    money
-                }
-                .padding(.horizontal, 12)
-            } else {
-                HStack(alignment: .top, spacing: 14){
-                    info
-                    money
-                }
-                .padding(.horizontal, 12)
-            }
-            if loading {
-                ProgressView()
-            }
+        let layout = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+
+        return layout {
+            info
+            money
+        }
+        .overlay {
+            if loading { ProgressView() }
         }
     }
+
     var info: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Purchase Details", systemImage: "cart")
-                .font(.headline.weight(.semibold))
+            WorkspaceSectionHeading(title: "Item Details", systemImage: "tag")
 
             if let useablePurchaseItem {
-                Text(useablePurchaseItem.name.isEmpty ? "Unnamed purchase" : useablePurchaseItem.name)
-                    .font(.subheadline.weight(.semibold))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-
                 HStack(alignment: .top, spacing: 8) {
-                    detailRow("Store", useablePurchaseItem.venderName)
+                    WorkspaceDetailField(title: "Vendor", value: useablePurchaseItem.venderName)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         showStoreInfo = true
                     } label: {
                         Image(systemName: "info.circle")
-                            .frame(minWidth: 44, minHeight: 44)
                     }
-                    .accessibilityLabel("Store information")
+                    .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+                    .accessibilityLabel("Vendor information")
                 }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading, spacing: 8) {
-                    purchaseFact("SKU", value: useablePurchaseItem.sku)
-                    purchaseFact("Invoice", value: useablePurchaseItem.invoiceNum)
-                    purchaseFact("Tech", value: useablePurchaseItem.techName)
-                    purchaseFact("Date", value: shortDate(date: useablePurchaseItem.date))
+                    WorkspaceDetailField(title: "SKU", value: useablePurchaseItem.sku)
+                    WorkspaceDetailField(title: "Invoice", value: useablePurchaseItem.invoiceNum)
+                    WorkspaceDetailField(title: "Tech", value: useablePurchaseItem.techName)
+                    WorkspaceDetailField(title: "Date", value: shortDate(date: useablePurchaseItem.date))
                 }
             }
 
@@ -275,17 +273,13 @@ extension PurchaseDetailView{
                     .foregroundStyle(.secondary)
                 TextEditor(text: $notes)
                     .font(.subheadline)
-                    .padding(6)
-                    .frame(height: 72)
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                    }
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 72)
+                    .modifier(WorkspaceInputSurface())
                     .accessibilityLabel("Purchase notes")
             }
         }
-        .purchaseSurface()
+        .modifier(WorkspacePanelSurface())
         .sheet(isPresented: $showStoreInfo) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 10) {
@@ -311,14 +305,13 @@ extension PurchaseDetailView{
 
     var money: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Money", systemImage: "dollarsign.circle")
-                .font(.headline.weight(.semibold))
+            WorkspaceSectionHeading(title: "Cost & Billing", systemImage: "dollarsign.circle")
 
             if let useablePurchaseItem {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 8) {
-                    purchaseFact("Unit Price", value: PurchaseMoneyFormatter.string(fromStoredCents: useablePurchaseItem.price))
-                    purchaseFact("Quantity", value: useablePurchaseItem.quantityString)
-                    purchaseFact("Total After Tax", value: PurchaseMoneyFormatter.string(fromStoredCents: useablePurchaseItem.totalAfterTax))
+                    WorkspaceDetailField(title: "Unit Price", value: PurchaseMoneyFormatter.string(fromStoredCents: useablePurchaseItem.price))
+                    WorkspaceDetailField(title: "Quantity", value: useablePurchaseItem.quantityString)
+                    WorkspaceDetailField(title: "Total After Tax", value: PurchaseMoneyFormatter.string(fromStoredCents: useablePurchaseItem.totalAfterTax))
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 16) {
@@ -389,7 +382,7 @@ extension PurchaseDetailView{
                 .presentationDetents([.medium, .large])
             }
         }
-        .purchaseSurface()
+        .modifier(WorkspacePanelSurface())
     }
 
     private var returnedButton: some View {
@@ -422,18 +415,6 @@ extension PurchaseDetailView{
         Text("Returned: \(item.returned == true ? "Yes" : "No")")
             .font(.caption)
             .foregroundStyle(.secondary)
-    }
-
-    private func purchaseFact(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(value.isEmpty ? "—" : value)
-                .font(.subheadline.weight(.semibold))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     var oldMoneyUnused: some View {
@@ -573,28 +554,20 @@ extension PurchaseDetailView{
         }
     }
     var search: some View {
-        ZStack{
-            if UIDevice.isIPhone {
-                VStack(spacing: 14){
-                    searchForShoppingList
-                    searchForJob
-                    searchForCustomer
-                }
-                .padding(.horizontal, 12)
-            } else {
-                HStack(alignment: .top, spacing: 14){
-                    searchForShoppingList
-                    searchForJob
-                    searchForCustomer
-                }
-                .padding(.horizontal, 12)
-            }
+        let layout = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+
+        return layout {
+            searchForShoppingList
+            searchForJob
+            searchForCustomer
         }
     }
+
     var searchForJob: some View {
         VStack(alignment: .leading, spacing: 12){
-            Label("Job", systemImage: "briefcase")
-                .font(.headline.weight(.semibold))
+            WorkspaceSectionHeading(title: "Job", systemImage: "briefcase")
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Connected Job")
@@ -608,12 +581,12 @@ extension PurchaseDetailView{
             Button {
                 selectedJobPicker.toggle()
             } label: {
-                purchaseAssignmentButtonLabel(
-                    title: displayJobName.isEmpty ? "Select Job" : "Change Job",
+                Label(
+                    displayJobName.isEmpty ? "Select Job" : "Change Job",
                     systemImage: "link.badge.plus"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
             .sheet(isPresented: $selectedJobPicker, content: {
                 PurchaseJobPickerSheet(
                     selectedJob: $jobEntity,
@@ -623,12 +596,11 @@ extension PurchaseDetailView{
                 .presentationDetents([.medium, .large])
             })
         }
-        .purchaseSurface()
+        .modifier(WorkspacePanelSurface())
     }
     var searchForCustomer: some View {
             VStack(alignment: .leading, spacing: 12){
-                Label("Customer", systemImage: "person.crop.circle")
-                    .font(.headline.weight(.semibold))
+                WorkspaceSectionHeading(title: "Customer", systemImage: "person.crop.circle")
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Connected Customer")
@@ -642,24 +614,23 @@ extension PurchaseDetailView{
                 Button {
                     selectedCustomerPicker.toggle()
                 } label: {
-                    purchaseAssignmentButtonLabel(
-                        title: displayCustomerName.isEmpty ? "Select Customer" : "Change Customer",
+                    Label(
+                        displayCustomerName.isEmpty ? "Select Customer" : "Change Customer",
                         systemImage: "person.badge.plus"
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
                 .sheet(isPresented: $selectedCustomerPicker, content: {
                     CustomerPickerScreen(dataService: dataService, customer: $customerEntity)
                 })
             }
-            .purchaseSurface()
+            .modifier(WorkspacePanelSurface())
         
     }
 
     var searchForShoppingList: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Shopping List", systemImage: "list.bullet.clipboard")
-                .font(.headline.weight(.semibold))
+            WorkspaceSectionHeading(title: "Shopping List", systemImage: "list.bullet.clipboard")
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Connected Item")
@@ -673,12 +644,12 @@ extension PurchaseDetailView{
             Button {
                 selectedShoppingListPicker.toggle()
             } label: {
-                purchaseAssignmentButtonLabel(
-                    title: displayShoppingListItemName.isEmpty ? "Select Shopping Item" : "Change Shopping Item",
+                Label(
+                    displayShoppingListItemName.isEmpty ? "Select Shopping Item" : "Change Shopping Item",
                     systemImage: "cart.badge.plus"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
             .sheet(isPresented: $selectedShoppingListPicker) {
                 PurchaseShoppingListPickerSheet(dataService: dataService, purchaseId: purchase.id) { item in
                     Task {
@@ -688,17 +659,7 @@ extension PurchaseDetailView{
                 .presentationDetents([.medium, .large])
             }
         }
-        .purchaseSurface()
-    }
-
-    private func purchaseAssignmentButtonLabel(title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
 }
@@ -886,25 +847,6 @@ private extension PurchaseDetailView {
             displayShoppingListItemName = "Linked"
             print("[PurchaseDetailView][loadLinkedShoppingListItemName] \(error)")
         }
-    }
-}
-
-private struct PurchaseSurfaceModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            }
-    }
-}
-
-private extension View {
-    func purchaseSurface() -> some View {
-        modifier(PurchaseSurfaceModifier())
     }
 }
 

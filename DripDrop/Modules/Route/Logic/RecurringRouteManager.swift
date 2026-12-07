@@ -21,6 +21,26 @@ struct recurringRouteOrder:Identifiable,Equatable, Codable,Hashable{
     var customerId:String
     var customerName:String
     var locationId:String
+
+    init(id: String, order: Int, recurringServiceStopId: String, customerId: String, customerName: String, locationId: String) {
+        self.id = id
+        self.order = order
+        self.recurringServiceStopId = recurringServiceStopId
+        self.customerId = customerId
+        self.customerName = customerName
+        self.locationId = locationId
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        recurringServiceStopId = try fields.decodeIfPresent(String.self, forKey: .recurringServiceStopId) ?? ""
+        id = try fields.decodeIfPresent(String.self, forKey: .id) ?? recurringServiceStopId
+        order = (try? fields.decode(Int.self, forKey: .order))
+            ?? (try? fields.decode(String.self, forKey: .order)).flatMap(Int.init) ?? 0
+        customerId = try fields.decodeIfPresent(String.self, forKey: .customerId) ?? ""
+        customerName = try fields.decodeIfPresent(String.self, forKey: .customerName) ?? ""
+        locationId = try fields.decodeIfPresent(String.self, forKey: .locationId) ?? ""
+    }
 }
 struct ServiceStopOrder:Identifiable,Equatable, Codable,Hashable{
     var id:String

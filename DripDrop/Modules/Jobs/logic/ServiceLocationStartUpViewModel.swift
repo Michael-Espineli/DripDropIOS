@@ -20,6 +20,7 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
         self.dataService = dataService
     }
     @Published var isLoading:Bool = false
+    @discardableResult
     func createLocation(
         companyId: String,
         customerId: String,
@@ -32,7 +33,7 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
         gateCode: String? = nil,
         locationNotes: String? = nil,
         serviceLocationPhotos: [DripDropImage] = []
-    ) async throws {
+    ) async throws -> (waterIDs: [String: String], equipmentIDs: [String: String]) {
         self.isLoading = true
         defer { self.isLoading = false }
         print("")
@@ -78,6 +79,10 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
             customerId: customerId,
             serviceLocationId: serviceLocationId
         )
+        let incomingEquipmentIDs = Dictionary(
+            zip(reconciledEquipment.map(\.id), equipmentList.map(\.id)),
+            uniquingKeysWith: { original, _ in original }
+        )
 
         if let locationNickName {
             try await dataService.updateServiceLocationNickName(
@@ -104,16 +109,18 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
         }
 
         if !serviceLocationPhotos.isEmpty {
+            let location = try await dataService.getServiceLocationById(companyId: companyId, locationId: serviceLocationId)
+            let savedPhotoIDs = Set((location.photoUrls ?? []).map(\.id))
             var storedServiceLocationImages: [DripDropStoredImage] = []
 
-            for image in serviceLocationPhotos {
+            for image in serviceLocationPhotos where !savedPhotoIDs.contains(image.id.uuidString) {
                 let result = try await dataService.uploadServiceLocationImage(
                     companyId: companyId,
                     serviceLocationId: serviceLocationId,
                     image: image
                 )
                 storedServiceLocationImages.append(
-                    DripDropStoredImage(description: image.name, imageURL: result.path)
+                    DripDropStoredImage(id: image.id.uuidString, description: image.name, imageURL: result.path)
                 )
             }
 
@@ -131,11 +138,12 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
                 imageKey == BOW.id || bodyOfWaterIdMap[imageKey] == BOW.id
             }
             if let BOWImageKey = bodyOfWaterImageKey,let BOWDripDropImages = bodyOfWaterImages[BOWImageKey] {
-                for image in BOWDripDropImages {
+                let savedPhotoIDs = Set((BOW.photoUrls ?? []).map(\.id))
+                for image in BOWDripDropImages where !savedPhotoIDs.contains(image.id.uuidString) {
                     let result = try await dataService.uploadBodyOfWaterImage(companyId: companyId, bodyOfWaterId: BOW.id, image: image)
                     print("")
                     print("result \(result)")
-                    storedBOWImages.append(DripDropStoredImage(description: image.name, imageURL: result.path))
+                    storedBOWImages.append(DripDropStoredImage(id: image.id.uuidString, description: image.name, imageURL: result.path))
                 }
                 
             }
@@ -162,10 +170,12 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
             for equipment in selectedEquipmentList {
                 //Upload Equipment Images
                 var storedEquipmentImages:[DripDropStoredImage] = []
-                if let equipmentImageKey = equipmentImages.keys.first(where: {$0 == equipment.id}),let equipmentDripDropImages = equipmentImages[equipmentImageKey] {
-                    for image in equipmentDripDropImages {
+                let equipmentImageKey = incomingEquipmentIDs[equipment.id] ?? equipment.id
+                if let equipmentDripDropImages = equipmentImages[equipmentImageKey] {
+                    let savedPhotoIDs = Set((equipment.photoUrls ?? []).map(\.id))
+                    for image in equipmentDripDropImages where !savedPhotoIDs.contains(image.id.uuidString) {
                         let result = try await dataService.uploadEquipmentImage(companyId: companyId, equipmentId: equipment.id, image: image)
-                        storedEquipmentImages.append(DripDropStoredImage(description: image.name, imageURL: result.path))
+                        storedEquipmentImages.append(DripDropStoredImage(id: image.id.uuidString, description: image.name, imageURL: result.path))
                     }
                     
                 }
@@ -180,6 +190,12 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
                 try await dataService.uploadEquipment(companyId: companyId, equipment: uploadEquipment)
             }
         }
+
+        let equipmentIDs = Dictionary(
+            zip(equipmentList.map(\.id), reconciledEquipment.map(\.id)),
+            uniquingKeysWith: { first, _ in first }
+        )
+        return (bodyOfWaterIdMap, equipmentIDs)
     }
 
     private func reconciledBodyOfWaterList(
@@ -200,6 +216,7 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
             ) {
                 uploadBodyOfWater.id = match.id
                 uploadBodyOfWater.photoUrls = match.photoUrls
+                uploadBodyOfWater.fieldSurveyProfile = uploadBodyOfWater.fieldSurveyProfile ?? match.fieldSurveyProfile
                 unmatchedExisting.removeAll { $0.id == match.id }
             }
 
@@ -252,6 +269,7 @@ final class ServiceLocationStartUpViewModel:ObservableObject{
             ) {
                 uploadEquipment.id = match.id
                 uploadEquipment.photoUrls = match.photoUrls
+                uploadEquipment.fieldSurveyAudit = uploadEquipment.fieldSurveyAudit ?? match.fieldSurveyAudit
                 unmatchedExisting.removeAll { $0.id == match.id }
             }
 

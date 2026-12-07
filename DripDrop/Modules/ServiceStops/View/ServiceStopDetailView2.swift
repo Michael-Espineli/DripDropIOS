@@ -22,6 +22,8 @@ struct ServiceStopDetailView2: View {
     @EnvironmentObject private var vm: MobileDailyRouteDisplayViewModel
     
     @StateObject private var VM : ServiceStopDetailViewModel
+    @StateObject private var surveyProfileAutosave = ServiceSurveyAutosave()
+    @StateObject private var surveyEstimateAutosave = ServiceSurveyAutosave()
     
 
     @State var serviceStopId: String
@@ -825,6 +827,8 @@ private extension ServiceStopDetailView2 {
             serviceLocationId: stop.serviceLocationId,
             serviceStop: stop,
             serviceLocation: VM.location,
+            profileAutosave: surveyProfileAutosave,
+            estimateAutosave: surveyEstimateAutosave,
             onOpenServiceAgreementWorkflow: {
                 selectedTab = "Agreement"
             }
@@ -6911,8 +6915,6 @@ extension ServiceStopDetailView2 {
 
         finishErrorMessage = nil
         statusActionInProgress = .finished
-        opStatus = .finished
-        let previousStop = vm.optimisticallyFinishServiceStop(stop)
 
         Task {
             var shouldNavigateBack = false
@@ -6924,6 +6926,21 @@ extension ServiceStopDetailView2 {
                 }
             }
 
+            if stop.resolvedCategory == .serviceAgreementEstimate {
+                do {
+                    try await surveyProfileAutosave.flush()
+                    try await surveyEstimateAutosave.flush()
+                } catch {
+                    let message = "Could not save the survey. Tap Finish to retry. \(error.userFacingMessage)"
+                    finishErrorMessage = message
+                    vm.alertMessage = message
+                    vm.showAlert = true
+                    return
+                }
+            }
+
+            opStatus = .finished
+            let previousStop = vm.optimisticallyFinishServiceStop(stop)
             do {
                 print("")
                 print("Finishing Screen")

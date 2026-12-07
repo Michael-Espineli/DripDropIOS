@@ -33,18 +33,31 @@ enum DaysOfWeek: String { case monday = "Monday" }
 '''
 stubs += block(source, 'enum RouteMovePayload {')
 stubs += block(source, 'private actor RouteMoveRequests {')
-stubs += '''final class Bridge {
+stubs += '''enum CurrentWeekRouteSheet {
+ struct RefreshReview: Error {}
+ static func present(response: [String: Any], save: ([String: Any]) async throws -> [String: Any]) async throws -> [String: Any] {
+   try await save(["action": "commit", "previewId": response["previewId"] ?? "preview"])
+ }
+}
+final class Bridge {
  var response: [String:Any] = ["status":200,"companyId":"company"]
  var transportFails = false
  var returned = false
+ var reviewActions: [String] = []
  func technicianWorkflow(_ name:String,payload:[String:Any]) async throws -> [String:Any] {
    try await Task.sleep(nanoseconds:1_000_000)
    if transportFails { throw NSError(domain:"network",code:-1) }
+   if let review = payload["currentWeekReview"] as? [String: Any], let action = review["action"] as? String {
+     reviewActions.append(action)
+     if action == "preview" { return ["status":200,"previewId":"preview"] }
+   }
    returned = true
    return response
  }
 '''
-stubs += block(source, 'func updateServiceStopPermanently(') + '}\n'
+stubs += block(source, 'func updateServiceStopPermanently(')
+stubs += block(source, 'private func reviewedRecurringChange(')
+stubs += block(source, 'private func verifiedRecurringResponse(') + '}\n'
 vm = (root / 'DripDrop/Modules/Dashboard/Logic/MobileDailyRouteDisplayViewModel.swift').read_text()
 stubs += block(vm, 'struct RouteOrderBuilder {')
 checks = r'''
@@ -74,6 +87,7 @@ checks = r'''
  let bridge = Bridge()
  try await bridge.updateServiceStopPermanently(companyId:"company",serviceStopList:[first],newTech:CompanyUser(),newDay:.monday)
  check(bridge.returned,"The bridge awaits the actual server response")
+ check(bridge.reviewActions == ["preview", "commit"], "A permanent move previews before committing")
  for response in [["status":500,"error":"Coverage must be resolved"],["status":200,"companyId":"wrong"],[:]] as [[String:Any]] {
    bridge.response = response
    do {try await bridge.updateServiceStopPermanently(companyId:"company",serviceStopList:[first],newTech:CompanyUser(),newDay:.monday);preconditionFailure("Must reject failed/unconfirmed result")} catch {count += 1}

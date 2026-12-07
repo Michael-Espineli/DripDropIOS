@@ -8,22 +8,14 @@
 import SwiftUI
 
 struct ReadingTemplateCardView: View {
-    let template : SavedReadingsTemplate
+    let template: SavedReadingsTemplate
 
     var body: some View {
-        VStack{
-            HStack{
-                Text("\(template.name)")
-                Spacer()
-            }
-            .padding(8)
-        }
-        .modifier(ListButtonModifier())
-    }
-}
-
-struct ReadingTemplateCardView_Previews: PreviewProvider {
-    static var previews: some View {
-        ReadingTemplateCardView(template: SavedReadingsTemplate(id: "",readingsTemplateId: "", name: "", amount: [], UOM: "", chemType: "", linkedDosage: "", editable: true, order: 0 , highWarning: 0, lowWarning: 0))
+        WorkspaceSettingsRow(
+            title: template.name,
+            systemImage: "drop",
+            subtitle: [template.chemType, template.UOM].filter { !$0.isEmpty }.joined(separator: " • "),
+            accessory: template.amount.count == 1 ? "1 preset" : "\(template.amount.count) presets"
+        )
     }
 }

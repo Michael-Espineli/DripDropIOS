@@ -8,7 +8,7 @@
 import SwiftUI
 import Contacts
 enum NewCustomerPickerType:Identifiable{
-    case new, contacts, upload
+    case new, contacts
     var id:Int {
         hashValue
     }
@@ -23,7 +23,6 @@ final class CustomerListViewModel:ObservableObject{
     @Published private(set) var customers:[Customer] = []
     @Published var displayCustomers:[Customer] = []
     
-    @Published var selectedDocumentUrl:URL? = nil
     @Published var isPresented: Bool = false
     @Published var editing: Bool = false
     @Published var isLoading: Bool = false
@@ -38,13 +37,10 @@ final class CustomerListViewModel:ObservableObject{
     @Published var showSearch:Bool = false
     @Published var showAddNew:Bool = false
     @Published var pickerType:NewCustomerPickerType? = nil
-    @Published var selectedPickerType:NewCustomerPickerType? = nil
     @Published var showConfirmationSheet:Bool = false
-    @Published var showSelectedContact:Bool = false
     
     @Published var selectedContact:CNContact? = nil
     @Published var showFilters:Bool = false
-    @Published var showCustomerUploadScreen:Bool = false
     
     @Published var customerSortOption: CustomerSortOptions = .lastNameHigh
     @Published var customerFilterOption : CustomerFilterOptions = .active
@@ -103,14 +99,6 @@ final class CustomerListViewModel:ObservableObject{
             print("Customer Count: \(filteredListOfCustomers.count)")
         }
     }
-    
-    func addContact(){
-            //        self.showConfirmationSheet = true
-        self.showSelectedContact = true
-    }
-    func uploadCustomer(){
-        self.showCustomerUploadScreen = true
-    }
 }
 struct CustomerListView: View{
     @EnvironmentObject var navigationManager: NavigationStateManager
@@ -138,7 +126,8 @@ struct CustomerListView: View{
             }
             icons
         }
-        .navigationTitle("Customers")
+        .navigationTitle(UIDevice.isIPhone ? "" : "Customers")
+        .navigationBarTitleDisplayMode(UIDevice.isIPhone ? .inline : .automatic)
         .toolbar {
             if !UIDevice.isIPhone {
                 ToolbarItem {
@@ -188,9 +177,6 @@ struct CustomerListView: View{
                     }
                 }
             }
-        })
-        .onChange(of: VM.selectedDocumentUrl, perform: { doc in
-            VM.showCustomerUploadScreen = true
         })
         .onChange(of: VM.customerSortOption, perform: { sort in
             if let company = masterDataManager.currentCompany {
@@ -887,28 +873,11 @@ extension CustomerListView {
                     HStack{
                         Spacer()
                         Text("")
-                            .sheet(isPresented: $VM.showCustomerUploadScreen,onDismiss: {
-                                VM.selectedDocumentUrl = nil
-                            }, content: {
-                                if let doc = VM.selectedDocumentUrl {
-                                    UploadXLSXFileForCustomer(selectedDocumentUrl: doc)
-                                } else {
-                                    DocumentPicker(filePath: self.$VM.selectedDocumentUrl)
-                                }
-                            })
-                            .sheet(isPresented: $VM.showSelectedContact,onDismiss: {
-                                    //                                    selectedContact = nil
-                                VM.showConfirmationSheet = true
-                            }, content: {
-                                ContactPicker(selectedContact: self.$VM.selectedContact)
-                            })
                             .sheet(isPresented: $VM.showConfirmationSheet,onDismiss: {
                                 VM.selectedContact = nil
                             }, content: {
-                                ZStack{
-                                    if VM.selectedContact != nil {
-                                        AddNewCustomerConfirmationScreen(dataService: dataService,contact:VM.selectedContact!)
-                                    }
+                                if let contact = VM.selectedContact {
+                                    AddNewCustomerConfirmationScreen(dataService: dataService, contact: contact)
                                 }
                             })
 
@@ -943,55 +912,25 @@ extension CustomerListView {
                                     )
                                 }
                                 .buttonStyle(.plain)
-                                .confirmationDialog("Select Type", isPresented: self.$VM.showCustomerPicker, actions: {
-                                    Button(action: {
+                                .confirmationDialog("Add Customer", isPresented: $VM.showCustomerPicker) {
+                                    Button("Create New") {
                                         VM.pickerType = .new
-                                        VM.selectedPickerType = .new
-                                    }, label: {
-                                        Text("New")
-                                    })
-                                    Button(action: {
-                                        VM.pickerType = .contacts
-                                        VM.selectedPickerType = .contacts
-                                        
-                                    }, label: {
-                                        Text("From Contacts")
-                                    })
-                                    Button(action: {
-                                        VM.pickerType = .upload
-                                        VM.selectedPickerType = .upload
-                                        
-                                    }, label: {
-                                        Text("Upload")
-                                    })
-                                })
-                                .sheet(item: self.$VM.pickerType,onDismiss: {
-                                    print("dismiss")
-                                    if VM.selectedContact != nil {
-                                        print("Show Confirmation Sheet")
-                                        VM.showConfirmationSheet = true
                                     }
-                                }){ item in
+                                    Button("From Contacts") {
+                                        VM.pickerType = .contacts
+                                    }
+                                }
+                                .sheet(item: $VM.pickerType, onDismiss: {
+                                    VM.showConfirmationSheet = VM.selectedContact != nil
+                                }) { item in
                                     switch item {
                                     case .new:
-                                        NavigationView{
+                                        NavigationView {
                                             AddNewCustomerView(dataService: dataService)
                                         }
                                     case .contacts:
-                                        NavigationView{
-                                            if let contact = VM.selectedContact{
-                                                AddNewCustomerConfirmationScreen(dataService: dataService,contact : contact)
-                                            } else {
-                                                ContactPicker(selectedContact: self.$VM.selectedContact)
-                                            }
-                                        }
-                                    case .upload:
-                                        NavigationView{
-                                            if let doc = VM.selectedDocumentUrl {
-                                                UploadXLSXFileForCustomer(selectedDocumentUrl: doc)
-                                            } else {
-                                                DocumentPicker(filePath: self.$VM.selectedDocumentUrl)
-                                            }
+                                        NavigationView {
+                                            ContactPicker(selectedContact: $VM.selectedContact)
                                         }
                                     }
                                 }

@@ -4,28 +4,6 @@
 //
 //  Created by Michael Espineli on 2/7/26.
 //
-//  Functions In Page
-//  -------------------
-//  ---RouteBoardViewModel---
-//  start
-//  stopListeners
-//  route
-//  stops
-//  stop
-//  reconcileRoutesWithStops [private]
-//  checkForRouteOnDayAndTech
-//  submitOrUpdateRoute
-//  createNewRoute [private]
-//  updateCurrentRoute [private]
-//  onDismissOfCustomerPicker
-//  removeRecurringstops
-//  createNewRecurringRouteWithVerification [private]
-//  modifyRecurringRouteWithVerification [private]
-//  checkRecurringServiceStopListAndOrderListAreSame [private]
-//  deleteRecurringRoute
-//  deleteRecurringServiceStop
-//  deleteRoute [private]
-
 import Foundation
 
 enum PlannedRouteAssignmentMode {
@@ -63,7 +41,7 @@ final class RouteBoardViewModel: ObservableObject {
     @Published private(set) var recurringRoutes: [RecurringRoute] = []
     @Published private(set) var recurringStops: [RecurringServiceStop] = []
     
-    @Published var isInitialLoading: Bool = false
+    @Published var isInitialLoading: Bool = true
     @Published var isLoading: Bool = false
 
     //Alerts
@@ -94,10 +72,8 @@ final class RouteBoardViewModel: ObservableObject {
     @Published var searchText: String = ""
     
     //For New Route
-    @Published private(set) var currentRouteRecurringStops: [RecurringServiceStop] = []
     @Published private(set) var currentSelectedRoute: RecurringRoute? = nil
     @Published var newRouteRecurringStops: [RecurringServiceStop] = []
-    @Published var newSelectedRoute: RecurringRoute? = nil
     @Published var showCustomerPicker: Bool = false
     
     @Published var newSelectedDay: DaysOfWeek = .monday
@@ -108,105 +84,75 @@ final class RouteBoardViewModel: ObservableObject {
     
     @Published var noEndDate:Bool = true
     @Published var standardFrequencyType:LaborContractFrequency = .weekly
-    @Published var customEvery:Int = 1
     @Published var showCustomerSheet:Bool = false
-    @Published var newSelectedTech:CompanyUser = CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active,workerType: .contractor)
+    @Published var editorTechnicianId = ""
+    @Published private(set) var editorRouteConflict = false
+    @Published private(set) var unavailableEditorStopCount = 0
 
-    @Published var customer:Customer = Customer(
-        id: "",
-        firstName: "",
-        lastName: "",
-        email: "",
-        billingAddress: Address(
-            streetAddress: "",
-            city: "",
-            state: "",
-            zip: "0",
-            latitude: 0,
-            longitude: 0
-        ),
-        active: false,
-        displayAsCompany: false,
-        hireDate: Date(),
-        billingNotes: "",
-        linkedInviteId: UUID().uuidString
-    )
-    @Published var location:ServiceLocation = ServiceLocation(
-        id: "",
-        nickName: "Location",
-        address: Address(streetAddress: "",
-                         city: "",
-                         state: "",
-                         zip: "0",
-                         latitude: 0,
-                         longitude: 0),
-        gateCode: "",
-        mainContact: Contact(id: "", name: "", phoneNumber: "", email: ""),
-        bodiesOfWaterId: [],
-        rateType: "",
-        laborType: "",
-        chemicalCost: "",
-        laborCost: "",
-        rate: "",
-        customerId: "",
-        customerName: "",
-        preText: false,
-        isActive: true
-    )
-    
-    
+    private var editorOriginalStopIds = Set<String>()
+    private var newRouteId = ""
+    private var listenerGeneration = UUID()
+    private var receivedRouteSnapshot = false
+    private var receivedStopSnapshot = false
+    private var receivedUserSnapshot = false
+
     let dataService: any ProductionDataServiceProtocol
     init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
     }
 
     func start(companyId: String?) {
-            self.isInitialLoading = true
-            guard let companyId else {return}
-            print("")
-            print("---------------[RouteBoardViewModel][start][companyId]---------------")
-            dataService.addCompanyUserListener(companyId: companyId, status: "Active",
-            ) { [weak self] route in
-                Task { @MainActor in
-                    self?.companyUsers = route
-                }
+        guard let companyId else { return }
+        let generation = UUID()
+        listenerGeneration = generation
+        isInitialLoading = true
+        receivedRouteSnapshot = false
+        receivedStopSnapshot = false
+        receivedUserSnapshot = false
+
+        dataService.addCompanyUserListener(companyId: companyId, status: "Active") { [weak self] users in
+            Task { @MainActor in
+                guard let self, self.listenerGeneration == generation else { return }
+                self.companyUsers = users
+                self.receivedUserSnapshot = true
+                self.updateInitialLoading()
             }
-                //RecurringRoutes
-            dataService.addListenerForRecurringRoute(
-                companyId: companyId,
-            ) { [weak self] route in
-                Task { @MainActor in
-                    
-                    self?.recurringRoutes = route
-                    self?.reconcileRoutesWithStops()
-                }
+        }
+        dataService.addListenerForRecurringRoute(companyId: companyId) { [weak self] routes in
+            Task { @MainActor in
+                guard let self, self.listenerGeneration == generation else { return }
+                self.recurringRoutes = routes
+                self.receivedRouteSnapshot = true
+                self.updateInitialLoading()
             }
-                //Recurring Stops
-            dataService.addListenerForRecurringServiceStop(
-                companyId: companyId,
-            ) { [weak self] stops in
-                Task { @MainActor in
-                    
-                    self?.recurringStops = stops
-                    self?.reconcileRoutesWithStops()
-                }
+        }
+        dataService.addListenerForRecurringServiceStop(companyId: companyId) { [weak self] stops in
+            Task { @MainActor in
+                guard let self, self.listenerGeneration == generation else { return }
+                self.recurringStops = stops
+                self.receivedStopSnapshot = true
+                self.updateInitialLoading()
             }
-            self.isInitialLoading = false
-        
+        }
+    }
+
+    private func updateInitialLoading() {
+        isInitialLoading = !(receivedRouteSnapshot && receivedStopSnapshot && receivedUserSnapshot)
     }
 
     func stopListeners() {
+        listenerGeneration = UUID()
         dataService.removeRecurringRouteListener()
         dataService.removeRecurringServiceStopListener()
         dataService.removeCompanyUserListener()
     }
-    
+
     func forceRecompute(companyId: String?) {
+        start(companyId: companyId)
     }
-    func route(for techId: String, day: DaysOfWeek) -> RecurringRoute? {
-        recurringRoutes.first {
-            $0.techId == techId && $0.day == day
-        }
+
+    func technician(for route: RecurringRoute) -> CompanyUser? {
+        companyUsers.first { $0.userId == route.techId || $0.id == route.techId }
     }
 
     var isSearching: Bool {
@@ -223,35 +169,25 @@ final class RouteBoardViewModel: ObservableObject {
         }
     }
 
-    func visibleTechnicians(for day: DaysOfWeek) -> [CompanyUser] {
-        companyUsers.filter { technician in
-            let technicianIds = [technician.userId, technician.id].filter { !$0.isEmpty }
-
-            return recurringRoutes.contains { route in
-                route.day == day &&
-                technicianIds.contains(route.techId) &&
-                (!isSearching || !visibleOrders(for: route).isEmpty)
+    func visibleRoutes(for day: DaysOfWeek) -> [RecurringRoute] {
+        recurringRoutes
+            .filter { $0.day == day && (!isSearching || !visibleOrders(for: $0).isEmpty) }
+            .sorted {
+                let nameOrder = technicianName(for: $0).localizedCaseInsensitiveCompare(technicianName(for: $1))
+                return nameOrder == .orderedSame ? $0.id < $1.id : nameOrder == .orderedAscending
             }
-        }
     }
 
-    func stops(for techId: String, day: DaysOfWeek) -> [RecurringServiceStop] {
-        recurringStops.filter {
-            $0.techId == techId && $0.day == day
-        }
-    }
     func stop(for recurringServiceStopId: String) -> RecurringServiceStop? {
         recurringStops.first(where: {$0.id == recurringServiceStopId})
 
     }
     func orderedStops(for route: RecurringRoute) -> [RecurringServiceStop] {
-        route.order
-            .sorted { $0.order < $1.order }
-            .compactMap { stop(for: $0.recurringServiceStopId) }
+        route.membershipOrder.compactMap { stop(for: $0.recurringServiceStopId) }
     }
 
     func visibleOrders(for route: RecurringRoute) -> [recurringRouteOrder] {
-        let orderedItems = route.order.sorted { $0.order < $1.order }
+        let orderedItems = route.membershipOrder
         guard isSearching else { return orderedItems }
 
         return orderedItems.filter { order in
@@ -307,10 +243,10 @@ final class RouteBoardViewModel: ObservableObject {
             return "No route selected"
         }
 
-        return "\(route.day.rawValue) - \(technicianName(for: route)) - \(route.order.count) stops"
+        return "\(route.day.rawValue) - \(technicianName(for: route)) - \(route.membershipOrder.count) stops"
     }
     func destinationRouteLabel(_ route: RecurringRoute) -> String {
-        "\(route.day.rawValue) - \(technicianName(for: route)) (\(route.order.count) stops)"
+        "\(route.day.rawValue) - \(technicianName(for: route)) (\(route.membershipOrder.count) stops)"
     }
     func prepareAssignment(mode: PlannedRouteAssignmentMode) {
         assignmentMode = mode
@@ -359,7 +295,7 @@ final class RouteBoardViewModel: ObservableObject {
 
         if assignmentMode != .stop,
            let selectedRoute,
-           stopsToAssign.count != selectedRoute.order.count {
+           stopsToAssign.count != selectedRoute.membershipOrder.count {
             alertMessage = "Some recurring service stops could not be loaded. Refresh and try again."
             showAlert = true
             return false
@@ -406,366 +342,133 @@ final class RouteBoardViewModel: ObservableObject {
             return false
         }
     }
-    private func reconcileRoutesWithStops() {
-        print("    [RouteBoardViewModel][reconcileRoutesWithStops] Current Route : \(recurringRoutes.count)")
-        print("    [RouteBoardViewModel][reconcileRoutesWithStops] Current Recurring Service Stops: \(recurringStops.count)")
+    func beginRouteEditor(day: DaysOfWeek, technician: CompanyUser?, route: RecurringRoute?) {
+        newRouteId = "com_rr_" + UUID().uuidString
+        showCustomerPicker = false
+        showCustomerSheet = false
+        newRouteRecurringStops = []
+        newSelectedDay = day
+        editorTechnicianId = technician.map(technicianId(for:)) ?? ""
+        startDate = Date()
+        endDate = startDate
+        noEndDate = true
+        standardFrequencyType = .weekly
+        editorRouteConflict = false
+        loadEditorRoute(route)
+        if route == nil { checkEditorAssignment() }
     }
-    func onLoad(day:DaysOfWeek, techId:String?) {
-        if let techId {
-            checkForRouteOnDayAndTech(techId: techId, day: day)
-            if let first = companyUsers.first(where: {$0.id == techId}) {
-                self.newSelectedTech = first
+
+    func technicianId(for technician: CompanyUser) -> String {
+        technician.userId.isEmpty ? technician.id : technician.userId
+    }
+
+    func checkEditorAssignment() {
+        guard currentSelectedRoute == nil else { return }
+        guard let technician = companyUsers.first(where: { technicianId(for: $0) == editorTechnicianId }) else {
+            editorRouteConflict = false
+            return
+        }
+        let matches = recurringRoutes.filter {
+            $0.day == newSelectedDay && !$0.techId.isEmpty && [technician.id, technician.userId].contains($0.techId)
+        }
+        editorRouteConflict = matches.count > 1
+        if matches.count == 1, let route = matches.first {
+            loadEditorRoute(route)
+        }
+    }
+
+    private func loadEditorRoute(_ route: RecurringRoute?) {
+        currentSelectedRoute = route
+        description = route?.description ?? ""
+        editorOriginalStopIds = []
+        unavailableEditorStopCount = 0
+        guard let route else { return }
+
+        newSelectedDay = route.day
+        let existing = orderedStops(for: route)
+        editorOriginalStopIds = Set(existing.map(\.id))
+        unavailableEditorStopCount = route.membershipOrder.count - existing.count
+        newRouteRecurringStops = existing + newRouteRecurringStops
+    }
+
+    var canSaveRoute: Bool {
+        let hasStops = !newRouteRecurringStops.isEmpty || unavailableEditorStopCount > 0
+        let needsTechnician = currentSelectedRoute == nil || newRouteRecurringStops.contains {
+            !editorOriginalStopIds.contains($0.id)
+        }
+        return hasStops && !editorRouteConflict && (!needsTechnician || !editorTechnicianId.isEmpty) && !isLoading
+    }
+
+    func submitOrUpdateRoute(companyId: String?) async -> Bool {
+        guard let companyId, canSaveRoute else { return false }
+        isLoading = true
+        defer { isLoading = false }
+
+        do {
+            if let route = currentSelectedRoute {
+                try await saveChanges(to: route, companyId: companyId)
             } else {
-                if !companyUsers.isEmpty {
-                    self.newSelectedTech = companyUsers.first!
-                    checkForRouteOnDayAndTech(techId: newSelectedTech.id, day: day)
-                }
+                try await createRoute(companyId: companyId)
             }
-        } else {
-            if !companyUsers.isEmpty {
-                self.newSelectedTech = companyUsers.first!
-                checkForRouteOnDayAndTech(techId: newSelectedTech.id, day: day)
-            }
+            return true
+        } catch {
+            alertMessage = error.userFacingMessage
+            showAlert = true
+            return false
         }
     }
-    func checkForRouteOnDayAndTech(techId:String, day:DaysOfWeek){
-        //Check to see if it exists
-        print("  [RouteBoardViewModel][checkForRouteOnDayAndTech] techId: \(techId) & day: \(day.rawValue)")
-        print("  [RouteBoardViewModel][checkForRouteOnDayAndTech] recurringStops: \(recurringStops.count)")
-        print("  [RouteBoardViewModel][checkForRouteOnDayAndTech] recurringRoutes \(recurringRoutes.count)")
-        for stop in recurringStops {
-            print("\(stop.id) \(stop.day) \(stop.day.rawValue) \(stop.techId)")
-        }
-        self.currentRouteRecurringStops = recurringStops.filter({$0.techId == techId && $0.day == day})
-        self.currentSelectedRoute = recurringRoutes.first(where: {$0.techId == techId && $0.day == day})
 
-        print("")
-        print("  RouteBoardViewModel][checkForRouteOnDayAndTech]  recurringStops")
-        for stop in recurringStops {
-            print("-")
-            print(stop)
-            
+    private func saveChanges(to route: RecurringRoute, companyId: String) async throws {
+        let current = try await dataService.getSingleRoute(companyId: companyId, recurringRouteId: route.id)
+        guard current.day == route.day, current.techId == route.techId else {
+            throw NSError(domain: "PlannedRoute", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The route assignment changed. Reopen the route before saving.",
+            ])
         }
-        print("")
-//        print(currentRouteRecurringStops)
-//        print("")
-//        print("  RouteBoardViewModel][checkForRouteOnDayAndTech]  recurringRoutes")
-//        print(recurringRoutes)
-//        print("")
-//        print(currentSelectedRoute)
-//        print("")
-        print("  [RouteBoardViewModel][checkForRouteOnDayAndTech] currentRouteRecurringStops: \(currentRouteRecurringStops.count), currentSelectedRoute: \(currentSelectedRoute?.id ?? "nil")")
-        //Update Modifyable varables
-        self.newRouteRecurringStops = currentRouteRecurringStops
-        self.newSelectedRoute = currentSelectedRoute
-        
-        //Update Form to match received Variables
-        self.newSelectedDay = day
 
-    }
-    func submitOrUpdateRoute(companyId:String?){
-        guard let companyId else {return}
-        
-        self.isLoading = true
-        if currentSelectedRoute == nil && currentRouteRecurringStops.isEmpty{
-            print("  [RouteBoardViewModel][submitOrUpdateRoute]Creating New Route")
-            createNewRoute(companyId: companyId)
-        } else {
-            print("  [RouteBoardViewModel][submitOrUpdateRoute] Modifying Route")
-            updateCurrentRoute(companyId: companyId)
+        let draftIds = Set(newRouteRecurringStops.map(\.id))
+        for stop in newRouteRecurringStops where !editorOriginalStopIds.contains(stop.id) {
+            try await FunctionsManager.shared.createFirstRecurringServiceStop(
+                companyId: companyId, recurringServiceStop: stopForSave(stop), destinationRouteId: route.id
+            )
+            editorOriginalStopIds.insert(stop.id)
+        }
+
+        let removedIds = editorOriginalStopIds.subtracting(draftIds)
+        for item in current.membershipOrder where removedIds.contains(item.recurringServiceStopId) {
+            try await FunctionsManager.shared.deleteRecurringServiceStop(companyId: companyId, stopId: item.recurringServiceStopId)
+            editorOriginalStopIds.remove(item.recurringServiceStopId)
+        }
+
+        if description != route.description {
+            try await dataService.updatePlannedRouteDescription(companyId: companyId, routeId: route.id, description: description)
         }
     }
-    
-    private func createNewRoute(companyId:String){
-        if newSelectedTech.id == "" {return}
-        Task{
-            do {
-                try await createNewRecurringRouteWithVerification(
-                    companyId: companyId,
-                    tech: newSelectedTech,
-                    recurringStopsList: newRouteRecurringStops,
-                    noEndDate: noEndDate,
-                    description: description,
-                    day: newSelectedDay,
-                    standardFrequencyType: standardFrequencyType,
-                    customFrequencyType: customEvery,
-                    startDate: startDate,
-                    endDate: endDate,
-                )
-                self.isLoading = false
-                self.alertMessage = "Success"
-                print(alertMessage)
-                self.showAlert = true
-                
-            } catch {
-                print("      [NewRouteViewModel][createNewRoute] Error \(error)")
-            }
+
+    private func createRoute(companyId: String) async throws {
+        guard let technician = companyUsers.first(where: { technicianId(for: $0) == editorTechnicianId }) else {
+            throw NSError(domain: "PlannedRoute", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Select an active technician before saving.",
+            ])
         }
-    }
-    private func updateCurrentRoute(companyId:String){
-        guard let newSelectedRoute else {return}
-        guard let currentSelectedRoute else {return}
-        Task{
-            do {
-                try await modifyRecurringRouteWithVerification(
-                    companyId: companyId,
-                    tech: newSelectedTech,
-                    noEndDate: noEndDate,
-                    day: newSelectedDay,
-                    frequency: standardFrequencyType,
-                    perTimes: customEvery,
-                    transitionDate: startDate,
-                    newEndDate: endDate,
-                    description: description,
-                    newList: newRouteRecurringStops,
-                    oldList: currentRouteRecurringStops,
-                    newRoute: newSelectedRoute,
-                    oldRoute: currentSelectedRoute
-                )
-                
-                self.isLoading = false
-                self.alertMessage = "Success"
-                print(alertMessage)
-                self.showAlert = true
-            } catch {
-                print("      [NewRouteViewModel][updateCurrentRoute] Error \(error)")
-            }
+        for stop in newRouteRecurringStops {
+            try await FunctionsManager.shared.createFirstRecurringServiceStop(
+                companyId: companyId, recurringServiceStop: stopForSave(stop), syncRoute: false
+            )
         }
+        let order = newRouteRecurringStops.enumerated().map { offset, stop in
+            recurringRouteOrder(id: stop.id, order: offset + 1, recurringServiceStopId: stop.id,
+                                customerId: stop.customerId, customerName: stop.customerName, locationId: stop.serviceLocationId)
+        }
+        let route = RecurringRoute(id: newRouteId, tech: technician.userName, techId: editorTechnicianId,
+                                   day: newSelectedDay, order: order, description: description, writeMembershipAliases: true)
+        try await dataService.uploadRoute(companyId: companyId, recurringRoute: route)
     }
-    func onDismissOfCustomerPicker() {
 
-        if location.id == "" {return}
-        if customer.id == "" {return}
-        let techFullName = (newSelectedTech.userName)
-        print("    [NewRouteViewModel][onDismissOfCustomerPicker] Location Id: \(location.id) Customer Id: \(customer.id ) techFullName: \(techFullName)")
-        let fallbackTypeFields = ServiceStopTypeResolver.serviceStopTypeFields(
-            selectedType: nil,
-            useCase: .recurringRoute
-        )
-
-        self.newRouteRecurringStops.append(
-            RecurringServiceStop(id: UUID().uuidString,
-                                 internalId: "", //DEVELOPER
-                                 type: fallbackTypeFields.type,
-                                 typeId: fallbackTypeFields.typeId,
-                                 typeImage: fallbackTypeFields.typeImage,
-                                 customerName: location.customerName,
-                                 customerId: location.customerId,
-                                 address: location.address,
-                                 tech: techFullName,
-                                 techId: newSelectedTech.userId,
-                                 dateCreated: Date(),
-                                 startDate: startDate,
-                                 endDate: endDate,
-                                 noEndDate: noEndDate,
-                                 frequency: standardFrequencyType,
-                                 day: newSelectedDay,
-                                 description: description,
-                                 lastCreated: Date(),
-                                 serviceLocationId: location.id,
-                                 estimatedTime: location.estimatedTime ?? 15, //Min
-                                 otherCompany: false,
-                                 laborContractId: "",
-                                 contractedCompanyId: "")
-        )
-        print("  [NewRouteViewModel][onDismissOfCustomerPicker] Stops Count : \(newRouteRecurringStops.count) ")
-
-        customer.id = ""
-        location.id = ""
-    }
     func removeRecurringstops(at offsets: IndexSet) {
         newRouteRecurringStops.remove(atOffsets: offsets)
     }
 
-    private func createNewRecurringRouteWithVerification(
-        companyId: String,
-        tech:CompanyUser,
-        recurringStopsList:[RecurringServiceStop],
-        noEndDate:Bool,
-        description:String,
-        day:DaysOfWeek,
-        standardFrequencyType:LaborContractFrequency,
-        customFrequencyType:Int,
-        startDate:Date,
-        endDate:Date,
-    ) async throws {
-
-            //Create a new recurring Route
-        let techFullName = tech.userName
-        
-        print("    [RouteBoardViewModel][createNewRecurringRouteWithVerification] Creating Route with \(recurringStopsList.count) stops for \(techFullName) - \(day)")
-        var binder:[recurringRouteOrder] = []
-        var count:Int = 1
-        let routeTypeFields = await dataService.resolvedServiceStopTypeFields(
-            companyId: companyId,
-            useCase: .recurringRoute,
-            context: "RouteBoardViewModel.createNewRecurringRouteWithVerification"
-        )
-        for RSS in recurringStopsList {
-            let rssCount = try await dataService.getRecurringServiceStopCount(companyId: companyId)
-
-            print("    [RouteBoardViewModel][createNewRecurringRouteWithVerification] Creating Recurring Service Stop Id >>  \(RSS.id) - \(RSS.customerName) - \(RSS.frequency)")
-            let shouldResolveRouteType = RSS.typeId.isBlank ||
-                RSS.typeId == PayrollSystemSourceIds.recurringServiceStop ||
-                RSS.typeId == PayrollSystemSourceIds.jobServiceStop ||
-                RSS.typeId == PayrollSystemSourceIds.unknownServiceStop
-            let typeFields: ServiceStopTypeFields
-            if shouldResolveRouteType {
-                typeFields = routeTypeFields
-            } else {
-                typeFields = ServiceStopTypeFields(
-                    typeId: RSS.typeId,
-                    type: RSS.type,
-                    typeImage: RSS.typeImage
-                )
-            }
-            let rssId = try await dataService.addNewRecurringServiceStop(
-                companyId: companyId,
-                recurringServiceStop: RecurringServiceStop(
-                    id: "com_rss_" + UUID().uuidString,
-                    internalId: "RSS" + String(rssCount),
-                    type: typeFields.type,
-                    typeId: typeFields.typeId,
-                    typeImage: typeFields.typeImage,
-                    customerName: RSS.customerName,
-                    customerId: RSS.customerId,
-                    address: RSS.address,
-                    tech: techFullName,
-                    techId: tech.userId,
-                    dateCreated: Date(),
-                    startDate: startDate,
-                    endDate: endDate,
-                    noEndDate: noEndDate,
-                    frequency: standardFrequencyType,
-                    day: day,
-                    description: description,
-                    lastCreated: Date(),
-                    serviceLocationId: RSS.serviceLocationId,
-                    estimatedTime: RSS.estimatedTime,
-                    otherCompany: RSS.otherCompany,
-                    laborContractId: RSS.laborContractId,
-                    contractedCompanyId: RSS.contractedCompanyId
-                )
-            )
-            guard let rssId else {
-                print("    [RouteBoardViewModel][createNewRecurringRouteWithVerification] Rss Id failure")
-                return
-                
-            }
-            let order = count
-            count = count + 1
-            let page = recurringRouteOrder(
-                id: UUID().uuidString,
-                order: order,
-                recurringServiceStopId: rssId,
-                customerId: RSS.customerId,
-                customerName: RSS.customerName,
-                locationId: RSS.serviceLocationId
-            )
-            binder.append(page)
-        }
-//            let recurringRouteId = day + tech.userId // DEVELOPER
-        let recurringRouteId = UUID().uuidString
-        print("    [RouteBoardViewModel][createNewRecurringRouteWithVerification] Uploading Recurring Route Id >> \(recurringRouteId)")
-        let recurringRoute:RecurringRoute = RecurringRoute(id: recurringRouteId, tech: techFullName, techId: tech.userId, day: day, order: binder, description: "")
-        try await dataService.uploadRoute(companyId: companyId, recurringRoute: recurringRoute)
-    
-    }
-    
-    private func modifyRecurringRouteWithVerification(
-        companyId: String,
-        tech:CompanyUser,
-        noEndDate:Bool,
-        day:DaysOfWeek,
-        frequency:LaborContractFrequency,
-        perTimes:Int,
-        transitionDate:Date,
-        newEndDate:Date,
-        description:String,
-        newList:[RecurringServiceStop],
-        oldList:[RecurringServiceStop],
-        newRoute:RecurringRoute,
-        oldRoute:RecurringRoute
-    ) async throws {
-        //Update the Curring Recurring route
-
-        var routeListChanged: Bool = false
-        var EndDateChanged: Bool = false
-        print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] Updating Existing Recurring Route For \(oldRoute.tech) - \(oldRoute.day)")
-        //Handle Day / Tech Change in Reassign Route
-        
-        //Check if each reecurring service stop is in the recurring route.
-        if checkRecurringServiceStopListAndOrderListAreSame(recurringServiceStops: newList, order: newRoute.order) {
-            print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] No Changes in Recurring Service Stops List Have Been Made")
-            routeListChanged = false
-        } else {
-            print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] Changes to Recurring Service Stop List Have been Made")
-            routeListChanged = true
-            //Update RecurringService Stops and Order list
-            let result = diffStops(old: oldList, new: newList, key: { $0.id })
-            print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] Recurring Service Stops List Changes:")
-            print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] Added: \(result.added)")
-            print("      [RouteBoardViewModel][createNewRecurringRouteWithVerification] Removed: \(result.removed)")
-            for RSS in result.added {
-                let rssCount = try await dataService.getRecurringServiceStopCount(companyId: companyId)
-
-                print("    [RouteBoardViewModel][createNewRecurringRouteWithVerification] Creating Recurring Service Stop Id >>  \(RSS.id) - \(RSS.customerName) - \(RSS.frequency)")
-                var pushRSS = RSS
-                pushRSS.internalId = "RSS" + String(rssCount)
-                let rssId = try await dataService.addNewRecurringServiceStop(
-                    companyId: companyId,
-                    recurringServiceStop: pushRSS
-                )
-            }
-            for RSS in result.removed {
-                try await FunctionsManager.shared.deleteRecurringServiceStop(companyId: companyId,stopId: RSS.id)
-            }
-            #warning("Need to do Delete of Recurring Service Stops")
-        }
-        // Checks End Date
-        // Add End Date TO Recurring Route
-        // Make updates
-        
-    }
-    struct DiffRecurringServiceStops<T> {
-        let added: [T]
-        let removed: [T]
-    }
-
-    func diffStops(
-        old: [RecurringServiceStop],
-        new: [RecurringServiceStop],
-        key: (RecurringServiceStop) -> String
-    ) -> DiffRecurringServiceStops<RecurringServiceStop> {
-        let oldByKey = Dictionary(uniqueKeysWithValues: old.map { (key($0), $0) })
-        let newByKey = Dictionary(uniqueKeysWithValues: new.map { (key($0), $0) })
-
-        let oldKeys = Set(oldByKey.keys)
-        let newKeys = Set(newByKey.keys)
-
-        let addedKeys = newKeys.subtracting(oldKeys)
-        let removedKeys = oldKeys.subtracting(newKeys)
-
-        let added = addedKeys.compactMap { newByKey[$0] }
-        let removed = removedKeys.compactMap { oldByKey[$0] }
-
-        return DiffRecurringServiceStops(added: added, removed: removed)
-    }
-    private func checkRecurringServiceStopListAndOrderListAreSame(recurringServiceStops:[RecurringServiceStop],order:[recurringRouteOrder])-> Bool {
-        for RSS in recurringServiceStops {
-            //Check Each Recurring Stop To make Sure all are in the order list
-            if !order.contains(where: {$0.recurringServiceStopId == RSS.id}){
-                return false
-            }
-        }
-        for recurringRouteOrder in order {
-            //Check Each Recurring Stop To make Sure all are in the order list
-            if !recurringServiceStops.contains(where: {$0.id == recurringRouteOrder.recurringServiceStopId}){
-                return false
-            }
-        }
-        return true
-    }
     func deleteRecurringRoute(companyId:String?) {
         guard let companyId else {return}
         guard let selectedTech else {return}
@@ -861,14 +564,8 @@ final class RouteBoardViewModel: ObservableObject {
         try await dataService.endRecurringServiceStop(companyId: companyId, recurringServiceStopId: rss.id, endDate: transitionDate)
   
     }
-    func addRecurringStopSelectionToNewRoute(
-        selection: RouteRecurringStopSelection
-    ) {
-        print("  [RouteBoardViewModel][addRecurringStopSelectionToNewRoute] Adding Recurring Service Stop to New Route")
-        customer = selection.customer
-        location = selection.location
-        
-            print("  [RouteBoardViewModel][addRecurringStopSelectionToNewRoute] 1")
+    func addRecurringStopSelectionToNewRoute(selection: RouteRecurringStopSelection) {
+        let now = Date()
         let recurringStop = RecurringServiceStop(
             id: "comp_rss_" + UUID().uuidString,
             internalId: "",
@@ -878,28 +575,35 @@ final class RouteBoardViewModel: ObservableObject {
             customerName: resolvedCustomerName(selection.customer),
             customerId: selection.customer.id,
             address: selection.location.address,
-            tech: newSelectedTech.userName,
-            techId: newSelectedTech.userId,
-            dateCreated: Date(),
+            tech: "",
+            techId: editorTechnicianId,
+            dateCreated: now,
             startDate: startDate,
             endDate: noEndDate ? nil : endDate,
             noEndDate: noEndDate,
             frequency: standardFrequencyType,
             day: newSelectedDay,
             description: description,
-            lastCreated: Date(),
+            lastCreated: now,
             serviceLocationId: selection.location.id,
             estimatedTime: selection.location.estimatedTime ?? 15,
             otherCompany: false
         )
-        
-        print("  [RouteBoardViewModel][addRecurringStopSelectionToNewRoute] before newRouteRecurringStops \(newRouteRecurringStops.count)")
-        self.newRouteRecurringStops.append(recurringStop)
-        print("  [RouteBoardViewModel][addRecurringStopSelectionToNewRoute] after newRouteRecurringStops \(newRouteRecurringStops.count)")
-        
-        print("  [RouteBoardViewModel][addRecurringStopSelectionToNewRoute] 3")
- 
+        newRouteRecurringStops.append(recurringStop)
     }
+
+    private func stopForSave(_ draft: RecurringServiceStop) -> RecurringServiceStop {
+        RecurringServiceStop(
+            id: draft.id, internalId: draft.internalId, type: draft.type, typeId: draft.typeId,
+            typeImage: draft.typeImage, customerName: draft.customerName, customerId: draft.customerId,
+            address: draft.address, tech: "", techId: editorTechnicianId, dateCreated: draft.dateCreated,
+            startDate: draft.startDate, endDate: draft.endDate, noEndDate: draft.noEndDate,
+            frequency: draft.frequency, day: newSelectedDay, description: draft.description,
+            lastCreated: draft.lastCreated, serviceLocationId: draft.serviceLocationId,
+            estimatedTime: draft.estimatedTime, otherCompany: draft.otherCompany
+        )
+    }
+
     private func resolvedCustomerName(_ customer: Customer) -> String {
         if customer.displayAsCompany {
             return customer.company ?? "Company Name"
@@ -907,7 +611,7 @@ final class RouteBoardViewModel: ObservableObject {
 
         return "\(customer.firstName) \(customer.lastName)"
     }
-    private func technicianName(for route: RecurringRoute) -> String {
+    func technicianName(for route: RecurringRoute) -> String {
         technicianName(forTechId: route.techId, fallback: route.tech)
     }
     private var normalizedSearchText: String {
@@ -933,7 +637,7 @@ final class RouteBoardViewModel: ObservableObject {
     }
     private func technicianName(forTechId techId: String, fallback: String = "") -> String {
         companyUsers.first { $0.userId == techId || $0.id == techId }?.userName
-            ?? (fallback.isEmpty ? techId : fallback)
+            ?? (fallback.isEmpty ? (techId.isEmpty ? "Unassigned" : techId) : fallback)
     }
     private func assignmentStopsForCurrentSelection() -> [RecurringServiceStop] {
         switch assignmentMode {

@@ -45,7 +45,7 @@ struct RouteDayView: View {
                     
                     .sheet(isPresented: $showAddNewRoute, content: {
                         //DEVLOPER PLEASE FIX
-                        NewRouteView(dataService: dataService, tech: CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active,workerType: .contractor), day: day)
+                        NewRouteView(dataService: dataService, tech: nil, day: day)
                     })
                 }
                 .padding(.vertical, 8)
@@ -56,8 +56,8 @@ struct RouteDayView: View {
                 )
                 .padding(.vertical, 4)
                 
-                ForEach(VM.visibleTechnicians(for: day)){ tech in
-                    RouteTechView2(tech: tech, day: day)
+                ForEach(VM.visibleRoutes(for: day)) { route in
+                    RouteTechView2(route: route, tech: VM.technician(for: route))
                 }
                 .padding(.leading, 16)
             }

@@ -558,6 +558,10 @@
                     detailRow(title: "Date Installed", value: fullDate(date: activeEquipment.dateInstalled), systemImage: "calendar")
                 }
 
+                if let audit = activeEquipment.fieldSurveyAudit {
+                    FieldSurveyProfileRows(title: "Equipment Audit", rows: audit.profileRows)
+                }
+
                 serviceInfoBlock
 
                 if activeEquipment.type == .filter {

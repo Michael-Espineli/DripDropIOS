@@ -8,217 +8,234 @@
 import SwiftUI
 import Contacts
 struct AddNewCustomerConfirmationScreen: View {
-    //Enviromental
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var masterDataManager : MasterDataManager
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var customerVM: CustomerViewModel
 
-    //State Object
-    @StateObject private var customerVM : CustomerViewModel
+    private let contact: CNContact
 
-    init(dataService:any  ProductionDataServiceProtocol,contact:CNContact){
+    init(dataService: any ProductionDataServiceProtocol, contact: CNContact) {
         _customerVM = StateObject(wrappedValue: CustomerViewModel(dataService: dataService))
-        _contact = State(wrappedValue: contact)
+        self.contact = contact
     }
 
-    //received variables
-    @State var contact:CNContact
-    @State var testAddress:Address = Address(streetAddress: "", city: "", state: "", zip: "",latitude: 0,longitude: 0)
-    //Variables for use
-    //string
-    //Form Variables
-    //Customer info
-    @State var firstName:String = ""
-    @State var lastName:String = ""
-    @State var companyName:String = ""
-    @State var rate:Double = 0
-    @State var email:String = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var companyName = ""
+    @State private var email = ""
+    @State private var phoneNumber = ""
+    @State private var displayAsCompany = false
 
-    @State var notes:String = ""
-    @State var contactNotes:String = ""
-    @State var phoneNumber:String = ""
-    //Billing Address
+    @State private var billingAddressStreetAddress = ""
+    @State private var billingAddressCity = ""
+    @State private var billingAddressState = ""
+    @State private var billingAddressZip = ""
 
-    @State var billingAddressStreetAddress:String = ""
-    @State var billingAddressCity:String = ""
-    @State var billingAddressState:String = ""
-    @State var billingAddressZip:String = ""
-    
-    //Service Location
-
-    @State var serviceLocationAddressStreetAddress:String = ""
-    @State var serviceLocationAddressCity:String = ""
-    @State var serviceLocationAddressState:String = ""
-    @State var serviceLocationAddressZip:String = ""
-    @State var preText:Bool = false
-
-    @State var serviceLocationMainContactName:String = ""
-    @State var serviceLocationMainContactPhoneNumber:String = ""
-    @State var serviceLocationMainContactEmail:String = ""
-    @State var serviceLocationMainContactNotes:String = ""
-    
-    @State var serviceLocationMainContactGateCode:String = ""
-    @State var serviceLocationMainContactNickName:String = ""
-
-    @State var estimatedTime:String = "15"
-    @State var dogName:String = ""
-
-
-    
-    //bool
-    @State var displayAsCompany:Bool = false
-    
-    @State var showAlert:Bool = false
-    @State var alertMessage:String = ""
-    //Custom
-    @State var billingAddress:Address = Address(streetAddress: "", city: "", state: "", zip: "",latitude: 0,longitude: 0)
-    @State var serviceLocation:ServiceLocation = ServiceLocation(
-        id: UUID().uuidString,
-        nickName: "",
-        address: Address(
-            streetAddress: "",
-            city: "",
-            state: "",
-            zip: "",
-            latitude: 0,
-            longitude: 0
-        ),
-        gateCode: "",
-        dogName: nil,
-        estimatedTime: 15,
-        mainContact: Contact(
-            id: UUID().uuidString,
-            name: "",
-            phoneNumber: "",
-            email: "",
-            notes: ""
-        ),
-        notes: "",
-        bodiesOfWaterId: [""],
-        rateType: "",
-        laborType:"",
-        chemicalCost:"",
-        laborCost: "",
-        rate: "",
-        customerId: "",
-        customerName: "",
-        preText: false,
-        isActive: true
-    )
-    @State var addFirstServiceLocation:Bool = false
-
+    @State private var serviceLocationAddressStreetAddress = ""
+    @State private var serviceLocationAddressCity = ""
+    @State private var serviceLocationAddressState = ""
+    @State private var serviceLocationAddressZip = ""
+    @State private var serviceLocationMainContactName = ""
+    @State private var serviceLocationMainContactPhoneNumber = ""
+    @State private var serviceLocationMainContactEmail = ""
+    @State private var serviceLocationMainContactNotes = ""
+    @State private var serviceLocationMainContactGateCode = ""
+    @State private var serviceLocationMainContactNickName = ""
+    @State private var estimatedTime = "15"
+    @State private var dogName = ""
+    @State private var contactNotes = ""
 
     @FocusState private var focusedField: NewCustomerFormLabels?
 
     var body: some View {
-        ZStack{
-            ScrollView{
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("Confirm Information")
                     .font(.title)
                     .bold()
-                basicInfo
-                Rectangle()
-                    .frame(height: 1)
-                billingAddressView
-                Rectangle()
-                    .frame(height: 1)
-                serviceLocationView
-                Rectangle()
-                    .frame(height: 1)
-                buttonView
-            }
-            .padding(.init(top: 40, leading: 20, bottom: 0, trailing: 0))
-        }
-        
+                VStack(spacing: 16) {
+                    basicInfo
+                    Divider()
+                    billingAddressView
+                    Divider()
+                    serviceLocationView
+                }
+                .disabled(customerVM.newCustomerSaveState != .idle)
+                .onSubmit(advanceFocus)
 
-//        .navigationTitle("Create Customer")
-        .alert(isPresented:$showAlert) {
-            Alert(
-                title: Text("Alert"),
-                message: Text("\(alertMessage)"),
-                primaryButton: .destructive(Text("Delete")) {
-                    print("Deleting...")
-                },
-                secondaryButton: .cancel()
-            )
+                NewCustomerSaveControls(customerVM: customerVM, onAdd: submitCustomer) {
+                    dismiss()
+                }
+            }
+            .padding(16)
         }
+        .interactiveDismissDisabled(customerVM.newCustomerSaveState == .saving)
+        .navigationBarBackButtonHidden(customerVM.newCustomerSaveState == .saving)
         .task {
             firstName = contact.givenName
             lastName = contact.familyName
             phoneNumber = contact.phoneNumbers.first?.value.stringValue ?? ""
             email = contact.emailAddresses.first?.value.description ?? ""
-            billingAddressStreetAddress = contact.postalAddresses.first?.value.street ?? ""
-            billingAddressCity = contact.postalAddresses.first?.value.city ?? ""
-            billingAddressState = contact.postalAddresses.first?.value.state ?? ""
-            billingAddressZip = contact.postalAddresses.first?.value.postalCode ?? ""
-            
-            serviceLocationAddressStreetAddress = contact.postalAddresses.first?.value.street ?? ""
-            serviceLocationAddressCity = contact.postalAddresses.first?.value.city ?? ""
-            serviceLocationAddressState = contact.postalAddresses.first?.value.state ?? ""
-            serviceLocationAddressZip = contact.postalAddresses.first?.value.postalCode ?? ""
-            serviceLocationMainContactName = firstName + " " + lastName
+
+            let postalAddress = contact.postalAddresses.first?.value
+            billingAddressStreetAddress = postalAddress?.street ?? ""
+            billingAddressCity = postalAddress?.city ?? ""
+            billingAddressState = postalAddress?.state ?? ""
+            billingAddressZip = postalAddress?.postalCode ?? ""
+            serviceLocationAddressStreetAddress = billingAddressStreetAddress
+            serviceLocationAddressCity = billingAddressCity
+            serviceLocationAddressState = billingAddressState
+            serviceLocationAddressZip = billingAddressZip
+            serviceLocationMainContactName = "\(firstName) \(lastName)"
             serviceLocationMainContactPhoneNumber = phoneNumber
             serviceLocationMainContactEmail = email
-            print(contact)
         }
-        .onSubmit {
-               switch focusedField {
-               case .firstName:
-                   focusedField = .lastName
-               case .lastName:
-                   if displayAsCompany {
-                       focusedField = .companyName
-                   } else {
-                       focusedField = .phoneNumber
-                   }
-               case .companyName:
-                   focusedField = .phoneNumber
-               case .phoneNumber:
-                   focusedField = .email
-               case .email:
-                   focusedField = .billingAddressStreetAddress
-               case .billingAddressStreetAddress:
-                   focusedField = .billingAddressCity
-               case .billingAddressCity:
-                   focusedField = .billingAddressState
-               case .billingAddressState:
-                   focusedField = .billingAddressZip
-               case .billingAddressZip:
-                   if addFirstServiceLocation {
-                       focusedField = .serviceLocationMainContactNickName
-                   }
-               case .serviceLocationMainContactNickName:
-                   focusedField = .serviceLocationMainContactGateCode
-               case .serviceLocationMainContactGateCode:
-                   focusedField = .dogName
-               case .dogName:
-                   focusedField = .estimatedTime
-               case .estimatedTime:
-                   focusedField = .contactNotes
-               case .contactNotes:
-                   focusedField = .serviceLocationAddressStreetAddress
-                   
-               case .serviceLocationAddressStreetAddress:
-                   focusedField = .serviceLocationAddressCity
-               case .serviceLocationAddressCity:
-                   focusedField = .serviceLocationAddressState
-               case .serviceLocationAddressState:
-                   focusedField = .serviceLocationAddressZip
-               case .serviceLocationAddressZip:
-                   focusedField = .serviceLocationMainContactName
-               case .serviceLocationMainContactName:
-                   focusedField = .serviceLocationMainContactPhoneNumber
-               case .serviceLocationMainContactPhoneNumber:
-                   focusedField = .serviceLocationMainContactEmail
-               case .serviceLocationMainContactEmail:
-                   focusedField = .serviceLocationMainContactNotes
-               default:
-                   focusedField = .serviceLocationMainContactNotes
-               }
-           }
     }
-}
 
-extension AddNewCustomerConfirmationScreen {
+    private func advanceFocus() {
+        switch focusedField {
+        case .firstName:
+            focusedField = .lastName
+        case .lastName:
+            focusedField = displayAsCompany ? .companyName : .phoneNumber
+        case .companyName:
+            focusedField = .phoneNumber
+        case .phoneNumber:
+            focusedField = .email
+        case .email:
+            focusedField = .billingAddressStreetAddress
+        case .billingAddressStreetAddress:
+            focusedField = .billingAddressCity
+        case .billingAddressCity:
+            focusedField = .billingAddressState
+        case .billingAddressState:
+            focusedField = .billingAddressZip
+        case .billingAddressZip:
+            focusedField = .serviceLocationMainContactNickName
+        case .serviceLocationMainContactNickName:
+            focusedField = .serviceLocationMainContactGateCode
+        case .serviceLocationMainContactGateCode:
+            focusedField = .dogName
+        case .dogName:
+            focusedField = .estimatedTime
+        case .estimatedTime:
+            focusedField = .contactNotes
+        case .contactNotes:
+            focusedField = .serviceLocationAddressStreetAddress
+        case .serviceLocationAddressStreetAddress:
+            focusedField = .serviceLocationAddressCity
+        case .serviceLocationAddressCity:
+            focusedField = .serviceLocationAddressState
+        case .serviceLocationAddressState:
+            focusedField = .serviceLocationAddressZip
+        case .serviceLocationAddressZip:
+            focusedField = .serviceLocationMainContactName
+        case .serviceLocationMainContactName:
+            focusedField = .serviceLocationMainContactPhoneNumber
+        case .serviceLocationMainContactPhoneNumber:
+            focusedField = .serviceLocationMainContactEmail
+        case .serviceLocationMainContactEmail:
+            focusedField = .serviceLocationMainContactNotes
+        case .serviceLocationMainContactNotes:
+            submitCustomer()
+        default:
+            break
+        }
+    }
+
+    private func submitCustomer() {
+        guard customerVM.newCustomerSaveState == .idle else { return }
+        guard let companyId = masterDataManager.currentCompany?.id else {
+            customerVM.showNewCustomerError("Select a company before adding a customer.")
+            return
+        }
+        guard customerVM.validateNewCustomer(
+            firstName: firstName, lastName: lastName, companyName: companyName,
+            displayAsCompany: displayAsCompany, email: email
+        ) else { return }
+
+        let billingFields = [billingAddressStreetAddress, billingAddressCity, billingAddressState, billingAddressZip]
+        let serviceFields = [serviceLocationAddressStreetAddress, serviceLocationAddressCity, serviceLocationAddressState, serviceLocationAddressZip]
+        guard billingFields.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            customerVM.showNewCustomerError("Complete the billing street address, city, state, and ZIP code.")
+            return
+        }
+        guard serviceFields.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            customerVM.showNewCustomerError("Complete the service location street address, city, state, and ZIP code.")
+            return
+        }
+        guard let time = Int(estimatedTime.trimmingCharacters(in: .whitespacesAndNewlines)), time > 0 else {
+            customerVM.showNewCustomerError("Enter the estimated time as a positive whole number of minutes.")
+            return
+        }
+        let locationEmail = serviceLocationMainContactEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard locationEmail.isEmpty || isValidEmail(locationEmail) else {
+            customerVM.showNewCustomerError("Enter a valid email address for the service location contact.")
+            return
+        }
+
+        let customerId = UUID().uuidString
+        let fullName = displayAsCompany ? companyName : "\(firstName) \(lastName)"
+        focusedField = nil
+        customerVM.submitNewCustomer(
+            companyId: companyId,
+            customer: Customer(
+                id: customerId,
+                firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines),
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                billingAddress: Address(
+                    streetAddress: billingAddressStreetAddress,
+                    city: billingAddressCity,
+                    state: billingAddressState,
+                    zip: billingAddressZip,
+                    latitude: 0,
+                    longitude: 0
+                ),
+                phoneNumber: phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+                active: true,
+                company: companyName.trimmingCharacters(in: .whitespacesAndNewlines),
+                displayAsCompany: displayAsCompany,
+                hireDate: Date(),
+                billingNotes: "",
+                linkedInviteId: UUID().uuidString
+            ),
+            serviceLocation: ServiceLocation(
+                id: UUID().uuidString,
+                nickName: serviceLocationMainContactNickName,
+                address: Address(
+                    streetAddress: serviceLocationAddressStreetAddress,
+                    city: serviceLocationAddressCity,
+                    state: serviceLocationAddressState,
+                    zip: serviceLocationAddressZip,
+                    latitude: 0,
+                    longitude: 0
+                ),
+                gateCode: serviceLocationMainContactGateCode,
+                dogName: [dogName],
+                estimatedTime: time,
+                mainContact: Contact(
+                    id: UUID().uuidString,
+                    name: serviceLocationMainContactName,
+                    phoneNumber: serviceLocationMainContactPhoneNumber,
+                    email: locationEmail,
+                    notes: serviceLocationMainContactNotes
+                ),
+                notes: contactNotes,
+                bodiesOfWaterId: [],
+                rateType: "",
+                laborType: "",
+                chemicalCost: "",
+                laborCost: "",
+                rate: "0.0",
+                customerId: customerId,
+                customerName: fullName.trimmingCharacters(in: .whitespacesAndNewlines),
+                preText: false,
+                isActive: true
+            )
+        )
+    }
+
     var basicInfo: some View {
         VStack{
             HStack{
@@ -263,7 +280,7 @@ extension AddNewCustomerConfirmationScreen {
                         .padding(8)
                     } else {
                         HStack{
-                            Text("Induvidual")
+                            Text("Individual")
                             Image(systemName: "person.fill")
                         }
                         .padding(4)
@@ -365,360 +382,194 @@ extension AddNewCustomerConfirmationScreen {
                 .modifier(PlainTextFieldModifier())
                 .focused($focusedField, equals: .billingAddressZip)
                 .keyboardType(.decimalPad)
-                .submitLabel(addFirstServiceLocation ? .next : .done)
+                .submitLabel(.next)
             }
         }
     }
     
     var serviceLocationView: some View {
         VStack{
-            HStack{
-                Spacer()
-                Button(action: {
-                    addFirstServiceLocation.toggle()
-                }, label: {
-                    Text(addFirstServiceLocation ?  "Add Location Later" : "Add First Location")
-                })
-                .modifier(AddButtonModifier())
-            }
-            if addFirstServiceLocation {
+            VStack{
+                Text("Service Location Info")
                 VStack{
-                    Text("Service Location Info")
-                    VStack{
-                        HStack{
-                            Text("Nick Name")
-                                .font(.headline)
-                            TextField(
-                                "Nick Name",
-                                text: $serviceLocationMainContactNickName
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationMainContactNickName)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Gate Code")
-                                .font(.headline)
-                            TextField(
-                                "Gate Code",
-                                text: $serviceLocationMainContactGateCode
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationMainContactGateCode)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Dog Name")
-                                .font(.headline)
-                            TextField(
-                                "Dog Name",
-                                text: $dogName
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .dogName)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Estimated Time")
-                                .font(.headline)
-                            TextField(
-                                "Estimated Time",
-                                text: $estimatedTime
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .estimatedTime)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Notes")
-                                .font(.headline)
-                            TextField(
-                                "Notes",
-                                text: $contactNotes
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .contactNotes)
-                                 .submitLabel(.next)
-                        }
-                    }
-                    VStack{
-                        Text("Service Location")
-                            .font(.title)
-                        HStack{
-                            Spacer()
-                            
-                            Button(action: {
-                                serviceLocationAddressStreetAddress = billingAddressStreetAddress
-                                serviceLocationAddressCity = billingAddressCity
-                                serviceLocationAddressState = billingAddressState
-                                serviceLocationAddressZip = billingAddressZip
-                            }, label: {
-                                Text("Use Billing Address")
-                            })
-                            .modifier(AddButtonModifier())
-                        }
-                        .padding(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 10))
-                        HStack{
-                            TextField(
-                                "Street Address",
-                                text: $serviceLocationAddressStreetAddress
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationAddressStreetAddress)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            
-                            TextField(
-                                "City",
-                                text: $serviceLocationAddressCity
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationAddressCity)
-                                 .submitLabel(.next)
-                            TextField(
-                                "State",
-                                text: $serviceLocationAddressState
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationAddressState)
-                                 .submitLabel(.next)
-                            TextField(
-                                "Zip",
-                                text: $serviceLocationAddressZip
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .keyboardType(.decimalPad)
-                            .focused($focusedField, equals: .serviceLocationAddressZip)
-                                 .submitLabel(.next)
-                        }
-                    }
-                    VStack{
-                        Text("Service Location Contact")
+                    HStack{
+                        Text("Nick Name")
                             .font(.headline)
-                        HStack{
-                            Spacer()
-                            Button(action: {
-                                serviceLocationMainContactName = firstName + " " + lastName
-                                serviceLocationMainContactPhoneNumber = phoneNumber
-                                serviceLocationMainContactEmail = email
-                                
-                            }, label: {
-                                Text("Use Main Contact")
-                                
-                            })
-                            .modifier(AddButtonModifier())
-                        }
-                        .padding(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 10))
-                        HStack{
-                            Text("Name")
-                                .font(.headline)
-                            
-                            TextField(
-                                "Name",
-                                text: $serviceLocationMainContactName
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationMainContactName)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Phone Number")
-                                .font(.headline)
-                            
-                            TextField(
-                                "Phone Number",
-                                text: $serviceLocationMainContactPhoneNumber
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .keyboardType(.namePhonePad)
-                            .focused($focusedField, equals: .serviceLocationMainContactPhoneNumber)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("Email")
-                                .font(.headline)
-                            
-                            TextField(
-                                "Email",
-                                text: $serviceLocationMainContactEmail
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .keyboardType(.emailAddress)
-                            .focused($focusedField, equals: .serviceLocationMainContactEmail)
-                                 .submitLabel(.next)
-                        }
-                        HStack{
-                            Text("notes")
-                                .font(.headline)
-                            
-                            TextField(
-                                "notes",
-                                text: $serviceLocationMainContactNotes
-                            )
-                            .modifier(PlainTextFieldModifier())
-                            .focused($focusedField, equals: .serviceLocationMainContactNotes)
-                                 .submitLabel(.next)
-                            
-                        }
+                        TextField(
+                            "Nick Name",
+                            text: $serviceLocationMainContactNickName
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationMainContactNickName)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Gate Code")
+                            .font(.headline)
+                        TextField(
+                            "Gate Code",
+                            text: $serviceLocationMainContactGateCode
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationMainContactGateCode)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Dog Name")
+                            .font(.headline)
+                        TextField(
+                            "Dog Name",
+                            text: $dogName
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .dogName)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Estimated Time")
+                            .font(.headline)
+                        TextField(
+                            "Estimated Time",
+                            text: $estimatedTime
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .estimatedTime)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Notes")
+                            .font(.headline)
+                        TextField(
+                            "Notes",
+                            text: $contactNotes
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .contactNotes)
+                             .submitLabel(.next)
+                    }
+                }
+                VStack{
+                    Text("Service Location")
+                        .font(.title)
+                    HStack{
+                        Spacer()
+
+                        Button(action: {
+                            serviceLocationAddressStreetAddress = billingAddressStreetAddress
+                            serviceLocationAddressCity = billingAddressCity
+                            serviceLocationAddressState = billingAddressState
+                            serviceLocationAddressZip = billingAddressZip
+                        }, label: {
+                            Text("Use Billing Address")
+                        })
+                        .modifier(AddButtonModifier())
+                    }
+                    .padding(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 10))
+                    HStack{
+                        TextField(
+                            "Street Address",
+                            text: $serviceLocationAddressStreetAddress
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationAddressStreetAddress)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+
+                        TextField(
+                            "City",
+                            text: $serviceLocationAddressCity
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationAddressCity)
+                             .submitLabel(.next)
+                        TextField(
+                            "State",
+                            text: $serviceLocationAddressState
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationAddressState)
+                             .submitLabel(.next)
+                        TextField(
+                            "Zip",
+                            text: $serviceLocationAddressZip
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .keyboardType(.decimalPad)
+                        .focused($focusedField, equals: .serviceLocationAddressZip)
+                             .submitLabel(.next)
+                    }
+                }
+                VStack{
+                    Text("Service Location Contact")
+                        .font(.headline)
+                    HStack{
+                        Spacer()
+                        Button(action: {
+                            serviceLocationMainContactName = firstName + " " + lastName
+                            serviceLocationMainContactPhoneNumber = phoneNumber
+                            serviceLocationMainContactEmail = email
+
+                        }, label: {
+                            Text("Use Main Contact")
+
+                        })
+                        .modifier(AddButtonModifier())
+                    }
+                    .padding(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 10))
+                    HStack{
+                        Text("Name")
+                            .font(.headline)
+
+                        TextField(
+                            "Name",
+                            text: $serviceLocationMainContactName
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationMainContactName)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Phone Number")
+                            .font(.headline)
+
+                        TextField(
+                            "Phone Number",
+                            text: $serviceLocationMainContactPhoneNumber
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .keyboardType(.namePhonePad)
+                        .focused($focusedField, equals: .serviceLocationMainContactPhoneNumber)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("Email")
+                            .font(.headline)
+
+                        TextField(
+                            "Email",
+                            text: $serviceLocationMainContactEmail
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .keyboardType(.emailAddress)
+                        .focused($focusedField, equals: .serviceLocationMainContactEmail)
+                             .submitLabel(.next)
+                    }
+                    HStack{
+                        Text("notes")
+                            .font(.headline)
+
+                        TextField(
+                            "notes",
+                            text: $serviceLocationMainContactNotes
+                        )
+                        .modifier(PlainTextFieldModifier())
+                        .focused($focusedField, equals: .serviceLocationMainContactNotes)
+                             .submitLabel(.done)
+
                     }
                 }
             }
         }
     }
-    var buttonView: some View {
-        Button(action: {
-            Task{
-                do {
-                    let customerId = UUID().uuidString
-                    if billingAddressStreetAddress == "" {
-                        showAlert = true
-                        alertMessage = "Billing Street Address Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if billingAddressCity == "" {
-                        showAlert = true
-                        alertMessage = "Billing City Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if billingAddressState == "" {
-                        showAlert = true
-                        alertMessage = "Billing State Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if billingAddressZip == "" {
-                        showAlert = true
-                        alertMessage = "Billing Zip Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if serviceLocationAddressStreetAddress == "" {
-                        showAlert = true
-                        alertMessage = "Service Location Street Address Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if serviceLocationAddressCity == "" {
-                        showAlert = true
-                        alertMessage = "Service Location City Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if serviceLocationAddressState == "" {
-                        showAlert = true
-                        alertMessage = "Service Location State Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    if serviceLocationAddressZip == "" {
-                        showAlert = true
-                        alertMessage = "Service Location Zip Empty"
-                        print(alertMessage)
-                        return
-                    }
-                    guard let time = Int(estimatedTime) else {
-                        throw ServiceLocationError.invalidTime
-                    }
-                    let fullName = firstName + " " + lastName
-                    
-                    let pushFirstName = firstName
-                    let pushLastName = lastName
-                    let pushEmail = email
-                    let pushAddress = billingAddress
-                    let pushPhoneNumber = phoneNumber
-                    let pushRate = rate
-                    let pushCompany = companyName
-                    let pushDisplayAsCompany = displayAsCompany
-                    
-                    try await customerVM.addNewCustomerWithLocation(
-                        customer:Customer(
-                            id: customerId,
-                            firstName:pushFirstName,
-                            lastName:pushLastName,
-                            email: pushEmail ,
-                            billingAddress: Address(
-                                streetAddress: billingAddressStreetAddress,
-                                city: billingAddressCity,
-                                state: billingAddressState,
-                                zip: billingAddressZip,
-                                latitude: 0,
-                                longitude: 0
-                            ),
-                            phoneNumber: pushPhoneNumber,
-                            active: true,
-                            company: pushCompany,
-                            displayAsCompany: pushDisplayAsCompany,
-                            hireDate:Date(),
-                            billingNotes: "",
-                            linkedInviteId: UUID().uuidString
-                        ),
-                        serviceLocation: ServiceLocation(
-                            id: UUID().uuidString,
-                            nickName: serviceLocationMainContactNickName,
-                            address: Address(
-                                streetAddress: serviceLocationAddressStreetAddress,
-                                city: serviceLocationAddressCity,
-                                state: serviceLocationAddressState,
-                                zip: serviceLocationAddressZip,
-                                latitude: 0,
-                                longitude: 0
-                            ),
-                            gateCode: serviceLocationMainContactGateCode,
-                            dogName: [dogName],
-                            estimatedTime: time,
-                            mainContact: Contact(
-                                id: UUID().uuidString,
-                                name: serviceLocationMainContactName,
-                                phoneNumber: serviceLocationMainContactPhoneNumber,
-                                email: serviceLocationMainContactEmail,
-                                notes: contactNotes
-                            ),
-                            notes: notes,
-                            bodiesOfWaterId: [""],
-                            rateType: "",
-                            laborType:"",
-                            chemicalCost:"",
-                            laborCost: "",
-                            rate: String(
-                                rate
-                            ),
-                            customerId: customerId,
-                            customerName: fullName,
-                            preText: preText,
-                            isActive: true
-                        ),
-                        companyId: masterDataManager.currentCompany!.id
-                    )
-                    showAlert = true
-                    alertMessage = "Success"
-                    print(alertMessage)
-                    firstName = ""
-                    lastName = ""
-                    email = ""
-                    billingAddress = Address(streetAddress: "", city: "", state: "", zip: "",latitude: 0,longitude: 0)
-                    phoneNumber = ""
-                    rate = 0
-                    companyName = ""
-                    displayAsCompany = false
-                    dismiss()
-                    
-                    
-                } catch {
-                    print("Error uploading file: \(error)")
-                    showAlert = true
-                    alertMessage = "Upload Failed"
-                }
-            }
-        },
-       label: {
-            Text("Submit")
-                .modifier(SubmitButtonModifier())
-        })
-    }
-
 }
-
-

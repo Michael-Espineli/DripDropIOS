@@ -8,27 +8,15 @@
 import SwiftUI
 
 struct TaskGroupCardView: View {
-    @State var taskGroup : JobTaskGroup
+    let taskGroup: JobTaskGroup
+
     var body: some View {
-        VStack{
-            HStack{
-                Spacer()
-                Text("\(taskGroup.name)")
-                    .font(.headline)
-                Spacer()
-            }
-            HStack{
-                Text("\(String(taskGroup.numberOfTasks))")
-                    .font(.footnote)
-                Text("\(taskGroup.description)")
-                    .font(.footnote)
-            }
-        }
-        .modifier(ListButtonModifier())
-        .padding(8)
+        WorkspaceSettingsRow(
+            title: taskGroup.name,
+            systemImage: "checklist",
+            subtitle: taskGroup.description,
+            accessory: taskGroup.numberOfTasks == 1 ? "1 task" : "\(taskGroup.numberOfTasks) tasks",
+            tone: .cyan
+        )
     }
 }
-
-//#Preview {
-//    TaskGroupCardView()
-//}

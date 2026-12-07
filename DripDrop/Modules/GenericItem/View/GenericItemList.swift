@@ -8,141 +8,93 @@
 import SwiftUI
 
 struct GenericItemList: View {
-    @EnvironmentObject var navigationManager : NavigationStateManager
-    @EnvironmentObject var masterDataManager: MasterDataManager
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var genericItemVM: GenericItemViewModel
+    @State private var searchTerm = ""
+    @State private var showFilter = false
+    @State private var selectedCategory: String?
+    @State private var isLoading = true
+    @State private var loadError: String?
 
-    @EnvironmentObject var dataService : ProductionDataService
+    private let dataService: any ProductionDataServiceProtocol
 
-    @StateObject var genericItemVM : GenericItemViewModel
-    init(dataService:any ProductionDataServiceProtocol){
+    init(dataService: any ProductionDataServiceProtocol) {
+        self.dataService = dataService
         _genericItemVM = StateObject(wrappedValue: GenericItemViewModel(dataService: dataService))
     }
-    @State var searchTerm:String = ""
-    @State var showSearch:Bool = false
-    @State var showFilter:Bool = false
-    @State private var selectedCategory: String? = nil
 
     var body: some View {
-        ZStack{
-            list
-            icons
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if isLoading {
+                    ProgressView("Loading products…")
+                } else if let loadError {
+                    ContentUnavailableView("Products Unavailable", systemImage: "exclamationmark.circle", description: Text(loadError))
+                } else if displayedGenericItems.isEmpty {
+                    ContentUnavailableView("No Products Found", systemImage: "shippingbox")
+                } else {
+                    ForEach(displayedGenericItems) { item in
+                        if UIDevice.isIPhone {
+                            NavigationLink(value: Route.genericItem(item: item, dataService: dataService)) {
+                                productRow(item)
+                            }
+                        } else {
+                            Button {
+                                masterDataManager.selectedGenericItem = item
+                                masterDataManager.selectedID = item.id
+                            } label: {
+                                productRow(item)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(14)
         }
+        .background(Color.listColor.ignoresSafeArea())
         .navigationTitle("Product Catalog")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackground()
-        .task {
-            if let company = masterDataManager.currentCompany {
-                do {
-                    try await genericItemVM.getAllGenericItems(companyId: company.id)
-                } catch {
-                    print("Error Getting Product Catalog")
+        .searchable(text: $searchTerm, prompt: "Search products")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showFilter = true
+                } label: {
+                    Label("Filter Products", systemImage: "line.3.horizontal.decrease.circle")
                 }
             }
         }
+        .sheet(isPresented: $showFilter) { genericItemFilterSheet }
+        .task(id: masterDataManager.currentCompany?.id) { await loadProducts() }
+        .refreshable { await loadProducts() }
     }
-}
 
-extension GenericItemList {
-    var list: some View {
-        VStack(spacing: 0){
-            List{
-                ForEach(displayedGenericItems) { item in
-                    if UIDevice.isIPhone {
-                        
-                        NavigationLink(value: Route.toDoDetail(dataService: dataService), label: {
-                            GenericItemCardView(genericItem: item)
-                            
-                        })
-                    } else {
-                        Button(action: {
-                            masterDataManager.selectedGenericItem = item
-                            masterDataManager.selectedID = item.id
-                        }, label: {
-                            GenericItemCardView(genericItem: item)
-                        })
-                    }
-                }
-            }
+    private func productRow(_ item: GenericItem) -> some View {
+        WorkspaceSettingsRow(
+            title: item.productDisplayName,
+            systemImage: "shippingbox",
+            subtitle: [item.category, item.sku].filter { !$0.isEmpty }.joined(separator: " • ")
+        )
+    }
+
+    private func loadProducts() async {
+        guard let companyID = masterDataManager.currentCompany?.id else {
+            isLoading = false
+            loadError = "Select a company to view products."
+            return
+        }
+
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            try await genericItemVM.getAllGenericItems(companyId: companyID)
+        } catch {
+            if !Task.isCancelled { loadError = error.userFacingMessage }
         }
     }
-    var icons: some View {
-        VStack{
-            Spacer()
-            HStack{
-                Spacer()
-                VStack{
-                    Button(action: {
-                        showFilter.toggle()
-                    }, label: {
-                        ZStack{
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 50, height: 50)
-                                .overlay(
-                                    Image(systemName: "slider.horizontal.3")
-                                        .resizable()
-                                        .frame(width: 25, height: 25)
-                                        .foregroundColor(Color.white)
-                                )
-                        }
-                        
-                        
-                    })
-                    .padding(10)
-                    .sheet(isPresented: $showFilter, content: {
-                        genericItemFilterSheet
-                    })
-                    Button(action: {
-                        
-                    }, label: {
-                        ZStack{
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 50, height: 50)
-                            Image(systemName: "plus.circle.fill")
-                                .resizable()
-                                .frame(width: 50, height: 50)
-                                .foregroundColor(Color.green)
-                        }
-                    })
-                    
-                    Button(action: {
-                        showSearch.toggle()
-                    }, label: {
-                        ZStack{
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 50, height: 50)
-                            Image(systemName: "magnifyingglass.circle.fill")
-                                .resizable()
-                                .frame(width: 50, height: 50)
-                                .foregroundColor(Color.blue)
-                        }
-                    })
-                    .padding(10)
-                    
-                }
-            }
-            if showSearch {
-                HStack{
-                    TextField(
-                        "Search",
-                        text: $searchTerm
-                    )
-                    Button(action: {
-                        searchTerm = ""
-                    }, label: {
-                        Image(systemName: "xmark")
-                    })
-                }
-                .modifier(SearchTextFieldModifier())
-                .padding(8)
-            }
-            
-        }
-        
-    }
-    
+
     private var genericItemFilterSheet: some View {
         DripDropFilterSheet(
             title: "Product Filters",
@@ -187,7 +139,7 @@ extension GenericItemList {
         var items = genericItemVM.genericItems
 
         if let selectedCategory {
-            items = items.filter { $0.category == selectedCategory }
+            items = items.filter { $0.category.trimmingCharacters(in: .whitespacesAndNewlines) == selectedCategory }
         }
 
         let term = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
