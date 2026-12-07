@@ -210,7 +210,6 @@ struct SalesAgreementsListView: View {
                 SalesActionDock(
                     showCreate: canCreateServiceAgreement,
                     showSearch: showSearch,
-                    createTint: mode.tint,
                     onReload: { Task { await reload() } },
                     onCreate: { salesOpenWeb(path: mode.createPath) },
                     onSearch: {
@@ -229,24 +228,27 @@ struct SalesAgreementsListView: View {
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         Task { await reload() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     if canCreateServiceAgreement {
                         Button {
                             salesOpenWeb(path: mode.createPath)
                         } label: {
-                            Image(systemName: "plus")
+                            ListActionIcon(.add)
                         }
+                        .buttonStyle(.plain)
                     }
+
+                    Button {
+                        showSearch.toggle()
+                    } label: {
+                        ListActionIcon(.search, isSelected: showSearch)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -397,7 +399,6 @@ struct Invoices: View {
                 SalesActionDock(
                     showCreate: true,
                     showSearch: showSearch,
-                    createTint: .purple,
                     onReload: { Task { await reload() } },
                     onCreate: { salesOpenWeb(path: "/company/sales/invoices/new") },
                     onSearch: {
@@ -416,22 +417,25 @@ struct Invoices: View {
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         Task { await reload() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         salesOpenWeb(path: "/company/sales/invoices/new")
                     } label: {
-                        Image(systemName: "plus")
+                        ListActionIcon(.add)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showSearch.toggle()
+                    } label: {
+                        ListActionIcon(.search, isSelected: showSearch)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -551,7 +555,6 @@ struct SalesBillingSubscriptionsListView: View {
                 SalesActionDock(
                     showCreate: false,
                     showSearch: showSearch,
-                    createTint: .pink,
                     onReload: { Task { await reload() } },
                     onCreate: {},
                     onSearch: {
@@ -570,16 +573,18 @@ struct SalesBillingSubscriptionsListView: View {
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         Task { await reload() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showSearch.toggle()
+                    } label: {
+                        ListActionIcon(.search, isSelected: showSearch)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -771,50 +776,29 @@ private struct SalesEmptyState: View {
 private struct SalesActionDock: View {
     let showCreate: Bool
     let showSearch: Bool
-    let createTint: Color
     let onReload: () -> Void
     let onCreate: () -> Void
     let onSearch: () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
+        ListActionDock {
             Button(action: onReload) {
-                dockIcon(systemName: "arrow.clockwise", tint: .orange, isSelected: false)
+                ListActionIcon(.refresh)
             }
-            .buttonStyle(.plain)
 
             if showCreate {
                 Button(action: onCreate) {
-                    dockIcon(systemName: "plus", tint: createTint, isSelected: false)
+                    ListActionIcon(.add)
                 }
-                .buttonStyle(.plain)
             }
 
             Button(action: onSearch) {
-                dockIcon(systemName: "magnifyingglass", tint: .poolBlue, isSelected: showSearch)
+                ListActionIcon(.search, isSelected: showSearch)
             }
-            .buttonStyle(.plain)
         }
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, 18)
     }
 
-    private func dockIcon(systemName: String, tint: Color, isSelected: Bool) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
-    }
+
 }
 
 private struct SalesAgreementCard: View {

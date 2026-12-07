@@ -242,28 +242,32 @@ struct PurchaseListView: View{
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         showFilerOptions.toggle()
                     } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
+                        ListActionIcon(.filter, isSelected: showFilerOptions)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         Task { await reloadPurchases() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         showAddNewPurchase.toggle()
                     } label: {
-                        Image(systemName: "plus")
+                        ListActionIcon(.add)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showSearch.toggle()
+                    } label: {
+                        ListActionIcon(.search, isSelected: showSearch)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -331,76 +335,33 @@ extension PurchaseListView {
     }
 
     var purchaseActionDock: some View {
-        VStack(spacing: 10) {
+        ListActionDock {
             Button {
                 showFilerOptions.toggle()
             } label: {
-                mobileDockIcon(
-                    systemName: "slider.horizontal.3",
-                    tint: .poolBlue,
-                    isSelected: showFilerOptions
-                )
+                ListActionIcon(.filter, isSelected: showFilerOptions)
             }
-            .buttonStyle(.plain)
 
             Button {
                 Task { await reloadPurchases() }
             } label: {
-                mobileDockIcon(
-                    systemName: "arrow.clockwise",
-                    tint: .orange,
-                    isSelected: false
-                )
+                ListActionIcon(.refresh)
             }
-            .buttonStyle(.plain)
 
             Button {
                 showAddNewPurchase.toggle()
             } label: {
-                mobileDockIcon(
-                    systemName: "plus",
-                    tint: .poolGreen,
-                    isSelected: false
-                )
+                ListActionIcon(.add)
             }
-            .buttonStyle(.plain)
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                     showSearch.toggle()
                 }
             } label: {
-                mobileDockIcon(
-                    systemName: "magnifyingglass",
-                    tint: .poolBlue,
-                    isSelected: showSearch
-                )
+                ListActionIcon(.search, isSelected: showSearch)
             }
-            .buttonStyle(.plain)
         }
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, 18)
-    }
-
-    private func mobileDockIcon(
-        systemName: String,
-        tint: Color,
-        isSelected: Bool
-    ) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
     }
 
     var filterSheet: some View {
@@ -682,154 +643,6 @@ extension PurchaseListView {
 //                    }
 //                }
 //            }
-        }
-        
-    }
-    var icons: some View{
-        VStack{
-            Spacer()
-            HStack{
-                Spacer()
-                VStack(alignment: .trailing,spacing: 20){
-                    if UIDevice.isIPhone {
-                        NavigationLink{
-                            AddNewReceipt(dataService: dataService)
-                            
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .resizable()
-                                .frame(width: 50, height: 50)
-                                .foregroundColor(Color.green)
-                                .background(
-                                    Circle()
-                                        .frame(width: 50, height: 50)
-                                        .foregroundColor(Color.white)
-                                )
-                        }
-                        .padding(.trailing,30)
-                        .sheet(isPresented: $showAddNewPurchase,onDismiss: {
-                            Task{
-                                if let company = masterDataManager.currentCompany {
-                                    do {
-                                        try await techVM.getAllCompanyTechs(companyId: company.id)
-                                        for tech in techVM.techList {
-                                            techIds.append(tech.id)
-                                        }
-                                        try await purchaseVM.filterAndSortSelected(companyId: company.id, filter: purchaseFilterOption, sort: purchaseSortOption, startDate: startViewingDate, endDate: endViewingDate, techIds: techIds)
-                                        purchasedItems = purchaseVM.purchasedItems
-                                        
-                                    } catch {
-                                        print(error)
-                                        
-                                    }
-                                }
-                            }
-                        }, content: {
-                            AddNewReceipt(dataService: dataService)
-                        })
-                    } else {
-                        Button(action: {
-                            showAddNewPurchase.toggle()
-                        }, label: {
-                            
-                            Image(systemName: "plus.circle.fill")
-                                .resizable()
-                                .frame(width: 50, height: 50)
-                                .foregroundColor(Color.green)
-                                .background(
-                                    Circle()
-                                        .frame(width: 50, height: 50)
-                                        .foregroundColor(Color.white)
-                                )
-                        })
-                        .padding(.trailing,30)
-                        .sheet(isPresented: $showAddNewPurchase, onDismiss: {
-                            Task{
-                                if let company = masterDataManager.currentCompany {
-                                    do {
-                                        try await purchaseVM.filterAndSortSelected(companyId: company.id, filter: purchaseFilterOption, sort: purchaseSortOption, startDate: startViewingDate, endDate: endViewingDate, techIds: techIds)
-                                        purchasedItems = purchaseVM.purchasedItems
-                                        
-                                    } catch {
-                                        print(error)
-                                    }
-                                    
-                                }
-                            }
-                        }, content: {
-                            AddNewReceipt(dataService: dataService)
-                        })
-                    }
-                    Button(action: {
-                        showFilerOptions.toggle()
-                    }, label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                            .resizable()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(Color.orange)
-                            .background(
-                                Circle()
-                                    .frame(width: 50, height: 50)
-                                    .foregroundColor(Color.white)
-                            )
-                    })
-                    .padding(.trailing,30)
-                    .sheet(isPresented: $showFilerOptions,onDismiss: {
-                        Task{
-                            if let company = masterDataManager.currentCompany {
-                                do {
-                                    try await purchaseVM.filterAndSortSelected(companyId: company.id, filter: purchaseFilterOption, sort: purchaseSortOption, startDate: startViewingDate, endDate: endViewingDate, techIds: techIds)
-                                    purchasedItems = purchaseVM.purchasedItems
-                                    
-                                } catch {
-                                    print(error)
-                                }
-                                
-                            }
-                        }
-                    }, content: {
-                        filterSheet
-                    })
-                    
-                    
-                    Button(action: {
-                        showSearch.toggle()
-                    }, label: {
-                        Image(systemName: "magnifyingglass.circle.fill")
-                            .resizable()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(Color.blue)
-                            .background(
-                                Circle()
-                                    .frame(width: 50, height: 50)
-                                    .foregroundColor(Color.white)
-                            )
-                    })
-                    .padding(.trailing,30)
-                }
-                .padding(.trailing,20)
-                .padding(.bottom,20)
-                
-                //                .background(Color.pink)
-            }
-            if showSearch && UIDevice.isIPhone{
-                HStack{
-                    
-                    TextField(
-                        "Search...",
-                        text: $searchTerm
-                    )
-                    
-                    Button(action: {
-                        searchTerm = ""
-                    }, label: {
-                        Image(systemName: "xmark")
-                    })
-                }
-                .modifier(SearchTextFieldModifier())
-                .padding(8)
-                
-            }
         }
         
     }

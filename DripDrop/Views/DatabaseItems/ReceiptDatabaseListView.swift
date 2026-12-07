@@ -120,7 +120,8 @@ extension ReceiptDatabaseListView {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, showSearch ? 224 : 176)
         }
     }
 
@@ -145,7 +146,8 @@ extension ReceiptDatabaseListView {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, showSearch ? 224 : 176)
         }
     }
 
@@ -167,68 +169,51 @@ extension ReceiptDatabaseListView {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
         .padding(.horizontal, 16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     var icons: some View {
-        VStack{
+        VStack(alignment: .trailing, spacing: 0) {
             Spacer()
-            HStack{
-                Spacer()
-                VStack(spacing: 8){
-                    Button(action: {
-                        showFilter.toggle()
-                    }, label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "slider.horizontal.3")
-                                .modifier(FilterIconModifer())
 
+            ListActionDock {
+                Button { showFilter.toggle() } label: {
+                    ListActionIcon(.filter, isSelected: showFilter)
+                        .overlay(alignment: .topTrailing) {
                             if activeFilterCount > 0 {
                                 Text("\(activeFilterCount)")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(.white)
                                     .frame(minWidth: 18, minHeight: 18)
-                                    .background(Color.accentColor, in: Circle())
-                                    .offset(x: 7, y: -7)
+                                    .background(ListAction.filter.tint, in: Circle())
+                                    .offset(x: 3, y: -3)
                             }
                         }
-                    })
-                    .padding(8)
-                    .sheet(isPresented: $showFilter, content: {
-                        filterSheet
-                    })
-
-                    Button(action: {
-                        showAddNew.toggle()
-                    }, label: {
-                        Image(systemName: "plus")
-                            .modifier(PlusIconModifer())
-                    })
-                    .padding(8)
-                    .sheet(isPresented: $showAddNew, onDismiss: {
-                        Task {
-                            await loadDataBaseItems()
-                        }
-                    }, content: {
-                        NavigationView{
-                            AddNewDatabaseItem(dataService: dataService)
-                        }
-                    })
-
-                    Button(action: {
-                        showSearch.toggle()
-                    }, label: {
-                        Image(systemName: "magnifyingglass")
-                            .modifier(SearchIconModifer())
-                    })
-                    .padding(10)
+                        .accessibilityValue("\(activeFilterCount) active filters")
                 }
-                .padding(.trailing, 6)
+                .sheet(isPresented: $showFilter) { filterSheet }
+
+                Button { showAddNew.toggle() } label: {
+                    ListActionIcon(.add, title: "Add Vendor Item")
+                }
+                .sheet(isPresented: $showAddNew, onDismiss: {
+                    Task { await loadDataBaseItems() }
+                }) {
+                    NavigationView {
+                        AddNewDatabaseItem(dataService: dataService)
+                    }
+                }
+
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch)
+                }
             }
+
             if showSearch {
                 searchBar
             }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var searchBar: some View {
@@ -253,7 +238,7 @@ extension ReceiptDatabaseListView {
         }
         .font(.subheadline)
         .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.primary.opacity(0.06), lineWidth: 1)

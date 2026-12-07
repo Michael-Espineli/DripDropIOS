@@ -143,27 +143,31 @@ struct EquipmentList: View {
                     Button {
                         showFilerOptions.toggle()
                     } label: {
-                        Image(systemName: "slider.horizontal.3")
+                        ListActionIcon(.filter, isSelected: showFilerOptions)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         Task { await reloadEquipment(reset: true) }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         equipmentOpenWeb(path: "/company/equipment/createNew/")
                     } label: {
-                        Image(systemName: "plus")
+                        ListActionIcon(.add)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         equipmentVM.changeSearch()
                         searchField = equipmentVM.showSearch
                     } label: {
-                        Image(systemName: "magnifyingglass")
+                        ListActionIcon(.search, isSelected: equipmentVM.showSearch)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -398,27 +402,24 @@ extension EquipmentList {
     }
 
     private var equipmentActionDock: some View {
-        VStack(spacing: 10) {
+        ListActionDock {
             Button {
                 showFilerOptions.toggle()
             } label: {
-                mobileDockIcon(systemName: "slider.horizontal.3", tint: .poolBlue, isSelected: showFilerOptions)
+                ListActionIcon(.filter, isSelected: showFilerOptions)
             }
-            .buttonStyle(.plain)
 
             Button {
                 Task { await reloadEquipment(reset: true) }
             } label: {
-                mobileDockIcon(systemName: "arrow.clockwise", tint: .orange, isSelected: false)
+                ListActionIcon(.refresh)
             }
-            .buttonStyle(.plain)
 
             Button {
                 equipmentOpenWeb(path: "/company/equipment/createNew/")
             } label: {
-                mobileDockIcon(systemName: "plus", tint: .poolGreen, isSelected: false)
+                ListActionIcon(.add)
             }
-            .buttonStyle(.plain)
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -426,18 +427,9 @@ extension EquipmentList {
                 }
                 searchField = equipmentVM.showSearch
             } label: {
-                mobileDockIcon(systemName: "magnifyingglass", tint: .poolBlue, isSelected: equipmentVM.showSearch)
+                ListActionIcon(.search, isSelected: equipmentVM.showSearch)
             }
-            .buttonStyle(.plain)
         }
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, 18)
     }
 
     private var equipmentFilterSheet: some View {
@@ -556,17 +548,6 @@ extension EquipmentList {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func mobileDockIcon(systemName: String, tint: Color, isSelected: Bool) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
     }
 
     private var visibleEquipment: [Equipment] {

@@ -47,25 +47,28 @@ struct FleetListView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     withAnimation(.snappy) {
-                        showSearch.toggle()
-                    }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-
-                Button {
-                    withAnimation(.snappy) {
                         showFilters.toggle()
                     }
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
+                    ListActionIcon(.filter, isSelected: showFilters)
                 }
+                .buttonStyle(.plain)
 
                 Button {
                     showAddVehical.toggle()
                 } label: {
-                    Image(systemName: "plus")
+                    ListActionIcon(.add, title: "Add Vehicle")
                 }
+                .buttonStyle(.plain)
+
+                Button {
+                    withAnimation(.snappy) {
+                        showSearch.toggle()
+                    }
+                } label: {
+                    ListActionIcon(.search, isSelected: showSearch)
+                }
+                .buttonStyle(.plain)
             }
         }
         .onAppear(perform: {

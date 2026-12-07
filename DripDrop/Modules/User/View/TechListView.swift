@@ -81,22 +81,25 @@ struct TechListView: View {
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        searchField.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         Task { await reloadDirectory(for: selected) }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         showPick.toggle()
                     } label: {
-                        Image(systemName: "plus")
+                        ListActionIcon(.add)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        searchField.toggle()
+                    } label: {
+                        ListActionIcon(.search, isSelected: searchField || !searchTerm.isEmpty)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -247,38 +250,27 @@ extension TechListView {
     }
 
     private var userActionDock: some View {
-        VStack(spacing: 10) {
+        ListActionDock {
             Button {
                 Task { await reloadDirectory(for: selected) }
             } label: {
-                mobileDockIcon(systemName: "arrow.clockwise", tint: .orange, isSelected: false)
+                ListActionIcon(.refresh)
             }
-            .buttonStyle(.plain)
 
             Button {
                 showPick.toggle()
             } label: {
-                mobileDockIcon(systemName: "plus", tint: .poolGreen, isSelected: false)
+                ListActionIcon(.add)
             }
-            .buttonStyle(.plain)
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                     searchField.toggle()
                 }
             } label: {
-                mobileDockIcon(systemName: "magnifyingglass", tint: .poolBlue, isSelected: searchField || !searchTerm.isEmpty)
+                ListActionIcon(.search, isSelected: searchField || !searchTerm.isEmpty)
             }
-            .buttonStyle(.plain)
         }
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, 18)
     }
 
     private func directoryMetric(title: String, value: String, tint: Color) -> some View {
@@ -298,17 +290,6 @@ extension TechListView {
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func mobileDockIcon(systemName: String, tint: Color, isSelected: Bool) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
     }
 
     private var filteredCompanyUsers: [CompanyUser] {

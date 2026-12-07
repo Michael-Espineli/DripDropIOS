@@ -206,6 +206,7 @@ extension UserPurchasedItems {
                 }
             }
    
+            .safeAreaPadding(.bottom, showSearch ? 224 : 176)
             .refreshable {
                 if let company = masterDataManager.currentCompany,let user = masterDataManager.user {
                     do {
@@ -221,129 +222,86 @@ extension UserPurchasedItems {
         }
         
     }
-    var icons: some View{
-        VStack{
+    var icons: some View {
+        VStack(alignment: .trailing, spacing: 0) {
             Spacer()
-            HStack{
-                VStack{
-                    Button(action: {
-                        showFilerOptions.toggle()
-                    }, label: {
-                        
-                        Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                            .resizable()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(Color.orange)
-                            .background(
-                                Circle()
-                                    .frame(width: 50, height: 50)
-                                    .foregroundColor(Color.white)
-                            )
-                    })
-                    
-                    .sheet(isPresented: $showFilerOptions, content: {
-                        ScrollView{
-                            HStack{
-                                Spacer()
-                                Text("Filters")
-                                    .font(.title)
-                                Spacer()
-                                Button(action: {
-                                    showFilerOptions = false
-                                }, label: {
-                                    Image(systemName: "xmark")
-                                        .modifier(DismissButtonModifier())
-                                })
-                            }
-                            HStack{
-                                Text("Start Date: ")
-                                DatePicker(selection: $startViewingDate, displayedComponents: .date) {
-                                }
-                            }
-                            HStack{
-                                Text("End Date: ")
-                                
-                                DatePicker(selection: $endViewingDate, displayedComponents: .date) {
-                                }
-                            }
-                            
-                            
-                            HStack{
-                                Text("Sort : ")
-                                Picker("Sort: ", selection: $purchaseSortOption) {
 
-                                    ForEach(PurchaseSortOptions.allCases,id:\.self) {
-                                        Text($0.display()).tag($0)
-                                    }
-                                }
-                                Spacer()
+            ListActionDock {
+                Button { showFilerOptions.toggle() } label: {
+                    ListActionIcon(.filter, isSelected: showFilerOptions)
+                }
+                .sheet(isPresented: $showFilerOptions, content: {
+                    ScrollView{
+                        HStack{
+                            Spacer()
+                            Text("Filters")
+                                .font(.title)
+                            Spacer()
+                            Button(action: {
+                                showFilerOptions = false
+                            }, label: {
+                                Image(systemName: "xmark")
+                                    .modifier(DismissButtonModifier())
+                            })
+                        }
+                        HStack{
+                            Text("Start Date: ")
+                            DatePicker(selection: $startViewingDate, displayedComponents: .date) {
                             }
-                            HStack{
-                                Text("Filter : ")
-                                Picker("Filter:", selection: $purchaseFilterOption) {
-                                    Text(PurchaseFilterOptions.billableAndInvoiced.display()).tag(PurchaseFilterOptions.billableAndInvoiced)
-                                    Text(PurchaseFilterOptions.billable.display()).tag(PurchaseFilterOptions.billable)
-                                    Text(PurchaseFilterOptions.billableAndNotInvoiced.display()).tag(PurchaseFilterOptions.billableAndNotInvoiced)
+                        }
+                        HStack{
+                            Text("End Date: ")
+
+                            DatePicker(selection: $endViewingDate, displayedComponents: .date) {
+                            }
+                        }
+
+
+                        HStack{
+                            Text("Sort : ")
+                            Picker("Sort: ", selection: $purchaseSortOption) {
+
+                                ForEach(PurchaseSortOptions.allCases,id:\.self) {
+                                    Text($0.display()).tag($0)
+                                }
+                            }
+                            Spacer()
+                        }
+                        HStack{
+                            Text("Filter : ")
+                            Picker("Filter:", selection: $purchaseFilterOption) {
+                                Text(PurchaseFilterOptions.billableAndInvoiced.display()).tag(PurchaseFilterOptions.billableAndInvoiced)
+                                Text(PurchaseFilterOptions.billable.display()).tag(PurchaseFilterOptions.billable)
+                                Text(PurchaseFilterOptions.billableAndNotInvoiced.display()).tag(PurchaseFilterOptions.billableAndNotInvoiced)
 //
 //                                    ForEach(PurchaseFilterOptions.allCases,id:\.self) {
 //                                        Text($0.display()).tag($0)
 //                                    }
-                                }
-                                Spacer()
                             }
+                            Spacer()
                         }
-                        .padding(10)
-                        .presentationDetents([.medium])
-                    })
-                    NavigationLink{
-                        AddNewReceipt(dataService: dataService)
-                        
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .resizable()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(Color.green)
-                            .background(
-                                Circle()
-                                    .frame(width: 50, height: 50)
-                                    .foregroundColor(Color.white)
-                            )
                     }
                     .padding(10)
-                    Button(action: {
-                        showSearch.toggle()
-                    }, label: {
-                        Image(systemName: "magnifyingglass.circle.fill")
-                            .resizable()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(Color.blue)
-                            .background(
-                                Circle()
-                                    .frame(width: 50, height: 50)
-                                    .foregroundColor(Color.white)
-                            )
-                    })
-                    .padding(10)
-                    
+                    .presentationDetents([.medium])
+                })
+
+                NavigationLink {
+                    AddNewReceipt(dataService: dataService)
+                } label: {
+                    ListActionIcon(.add, title: "Add Receipt")
                 }
-                Spacer()
+
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch)
+                }
             }
+
             if showSearch {
-                HStack{
-                    TextField(
-                        "CustomerName",
-                        text: $searchTerm
-                    )
-                    Button(action: {
-                        searchTerm = ""
-                    }, label: {
-                        Image(systemName: "xmark")
-                    })
-                }
-                .modifier(SearchTextFieldModifier())
-                .padding(8)
+                ListActionSearchField(prompt: "Search purchased items", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
             }
         }
-        
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }

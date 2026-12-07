@@ -11,6 +11,7 @@ struct GenericItemList: View {
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @StateObject private var genericItemVM: GenericItemViewModel
     @State private var searchTerm = ""
+    @State private var showSearch = false
     @State private var showFilter = false
     @State private var selectedCategory: String?
     @State private var isLoading = true
@@ -52,17 +53,29 @@ struct GenericItemList: View {
             }
             .padding(14)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search products", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
+            }
+        }
         .background(Color.listColor.ignoresSafeArea())
         .navigationTitle("Product Catalog")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchTerm, prompt: "Search products")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showFilter = true
                 } label: {
-                    Label("Filter Products", systemImage: "line.3.horizontal.decrease.circle")
+                    ListActionIcon(.filter, isSelected: showFilter || selectedCategory != nil, title: "Filter Products")
                 }
+                .buttonStyle(.plain)
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Products")
+                }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showFilter) { genericItemFilterSheet }

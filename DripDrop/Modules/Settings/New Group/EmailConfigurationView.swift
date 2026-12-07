@@ -40,6 +40,7 @@ struct EmailConfigurationView: View {
             .disabled(viewModel.isLoading)
             .padding(14)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .background(Color.listColor.ignoresSafeArea())
         .navigationTitle("Email Configuration")
         .navigationBarTitleDisplayMode(.inline)

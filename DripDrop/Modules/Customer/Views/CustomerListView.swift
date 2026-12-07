@@ -101,6 +101,7 @@ final class CustomerListViewModel:ObservableObject{
     }
 }
 struct CustomerListView: View{
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var navigationManager: NavigationStateManager
     @EnvironmentObject var masterDataManager : MasterDataManager
     
@@ -344,7 +345,7 @@ extension CustomerListView {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
@@ -589,7 +590,8 @@ extension CustomerListView {
                             })
                         }
                     }
-                    .background(Color.gray.opacity(0.5))
+                    .background(colorScheme == .dark ? Color.listColor : Color.gray.opacity(0.5))
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
                     .listStyle(.plain)
                 case .firstNameLow:
                     List(selection:$masterDataManager.selectedID){
@@ -643,7 +645,8 @@ extension CustomerListView {
                             })
                         }
                     }
-                    .background(Color.gray.opacity(0.5))
+                    .background(colorScheme == .dark ? Color.listColor : Color.gray.opacity(0.5))
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
                     .listStyle(.plain)
                     
                 case .lastNameLow:
@@ -698,7 +701,8 @@ extension CustomerListView {
                             })
                         }
                     }
-                    .background(Color.gray.opacity(0.5))
+                    .background(colorScheme == .dark ? Color.listColor : Color.gray.opacity(0.5))
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
                     .listStyle(.plain)
                 case .lastNameHigh:
                     ScrollView{
@@ -767,7 +771,7 @@ extension CustomerListView {
                                     .padding(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
                                 Spacer()
                             }
-                            .background(Color.gray.opacity(0.5))
+                            .background(colorScheme == .dark ? Color.listColor : Color.gray.opacity(0.5))
                             
                             ForEach(VM.displayCustomers.filter({$0.lastName.lowercased().starts(with: letter.lowerCase())})){ customer in
                                 if UIDevice.isIPhone {
@@ -808,6 +812,7 @@ extension CustomerListView {
                             })
                         }
                     }
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
                     .listStyle(.plain)
                 case .durationLow:
                     List(selection:$masterDataManager.selectedID){
@@ -818,7 +823,7 @@ extension CustomerListView {
                                     .padding(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
                                 Spacer()
                             }
-                            .background(Color.gray.opacity(0.5))
+                            .background(colorScheme == .dark ? Color.listColor : Color.gray.opacity(0.5))
                             
                             ForEach(VM.displayCustomers.filter({$0.lastName.lowercased().starts(with: letter.lowerCase())})){ customer in
                                 if UIDevice.isIPhone {
@@ -859,6 +864,7 @@ extension CustomerListView {
                             })
                         }
                     }
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
                     .listStyle(.plain)
                 }
                 
@@ -881,17 +887,12 @@ extension CustomerListView {
                                 }
                             })
 
-                        VStack(spacing: 10){
+                        ListActionDock {
                             Button {
                                 VM.showFilters.toggle()
                             } label: {
-                                mobileDockIcon(
-                                    systemImage: "slider.horizontal.3",
-                                    tint: .orange,
-                                    isSelected: VM.showFilters
-                                )
+                                ListActionIcon(.filter, isSelected: VM.showFilters)
                             }
-                            .buttonStyle(.plain)
                             .sheet(isPresented: $VM.showFilters, onDismiss: {
                                 if let company = masterDataManager.currentCompany {
                                     VM.removeListener()
@@ -905,13 +906,8 @@ extension CustomerListView {
                                 Button {
                                     VM.showCustomerPicker = true
                                 } label: {
-                                    mobileDockIcon(
-                                        systemImage: "plus",
-                                        tint: .poolGreen,
-                                        isSelected: false
-                                    )
+                                    ListActionIcon(.add)
                                 }
-                                .buttonStyle(.plain)
                                 .confirmationDialog("Add Customer", isPresented: $VM.showCustomerPicker) {
                                     Button("Create New") {
                                         VM.pickerType = .new
@@ -943,41 +939,13 @@ extension CustomerListView {
                                 searchField = VM.showSearch
                                 VM.filterCustomerList()
                             }, label: {
-                                mobileDockIcon(
-                                    systemImage: "magnifyingglass",
-                                    tint: .poolBlue,
-                                    isSelected: VM.showSearch
-                                )
+                                ListActionIcon(.search, isSelected: VM.showSearch)
                             })
-                            .buttonStyle(.plain)
                         }
-                        .padding(7)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                        )
-                        .padding(.trailing, 14)
-                        .padding(.bottom, UIDevice.isIPhone ? 18 : 14)
                     }
                 }
             }
         }
-    }
-
-    private func mobileDockIcon(
-        systemImage: String,
-        tint: Color,
-        isSelected: Bool
-    ) -> some View {
-        Image(systemName: systemImage)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
     }
 
     private var customerFilterSheet: some View {

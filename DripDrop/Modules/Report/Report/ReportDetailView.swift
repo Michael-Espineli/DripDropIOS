@@ -45,7 +45,7 @@ struct ReportDetailView: View {
                 }
             }.padding(16)
         }
-        .background(Color.listColor)
+        .background(Color.listColor.ignoresSafeArea())
         .navigationTitle(selectedReport.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionKey) {
@@ -133,7 +133,7 @@ struct ReportDetailView: View {
                 Spacer()
                 if model.can(savedId == nil ? "872" : "874") { Button("Save Controls", systemImage: "square.and.arrow.down") { showSave = true } }
             }.font(.subheadline)
-        }.padding(14).background(.background, in: RoundedRectangle(cornerRadius: 8))
+        }.padding(14).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
     }
     private func dateBinding(start: Bool) -> Binding<Date> {
         Binding(get: { BooksDateRange.date(start ? controls.dateRange.start : controls.dateRange.end) }, set: { date in
@@ -207,7 +207,7 @@ struct ReportDetailView: View {
                             }
                         }.font(.subheadline)
                     }
-                }.padding(12).background(.background, in: RoundedRectangle(cornerRadius: 8))
+                }.padding(12).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
             }
             ForEach(Array(report.chartSections.enumerated()), id: \.offset) { _, section in
                 if !section.items.isEmpty {
@@ -219,7 +219,7 @@ struct ReportDetailView: View {
                                 Chart(Array(item.chartPoints.enumerated()), id: \.offset) { _, point in
                                     LineMark(x: .value("Date", BooksDateRange.date(String(point.date.prefix(10)))), y: .value("Average", point.average))
                                 }.frame(height: 180).accessibilityLabel("Daily average for \(item.name)")
-                            }.padding(12).background(.background, in: RoundedRectangle(cornerRadius: 8))
+                            }.padding(12).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
                 }
@@ -242,7 +242,7 @@ struct ReportDetailView: View {
                         Divider()
                     }
                 } label: { Text("\(section.title) (\(section.rows.count))").font(.headline) }
-                .padding(12).background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .padding(12).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -251,7 +251,7 @@ struct ReportDetailView: View {
             Text(metric.label).font(.caption).foregroundStyle(.secondary)
             Text(metric.value).font(.headline).textSelection(.enabled)
             if let subtitle = metric.subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(.background, in: RoundedRectangle(cornerRadius: 8))
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
     }
     private var savedSheet: some View {
         NavigationStack {

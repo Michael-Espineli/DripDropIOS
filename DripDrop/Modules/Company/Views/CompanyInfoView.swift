@@ -54,6 +54,7 @@ struct CompanyInfoView: View {
             .fontDesign(.monospaced)
             .padding(8)
         }
+        .background(Color.listColor.ignoresSafeArea())
         .navigationTitle(masterDataManager.currentCompany?.name ?? "")
         .task{
             if let company = masterDataManager.currentCompany {
@@ -190,7 +191,7 @@ extension CompanyInfoView {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.background)
+                .fill(WorkspaceCardBackground(light: BackgroundStyle()))
                 .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
         )
     }
@@ -234,7 +235,7 @@ extension CompanyInfoView {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.background)
+                .fill(WorkspaceCardBackground(light: BackgroundStyle()))
                 .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
         )
     }
@@ -295,7 +296,7 @@ extension CompanyInfoView {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.background)
+                .fill(WorkspaceCardBackground(light: BackgroundStyle()))
                 .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
         )
     }

@@ -5,6 +5,7 @@ struct JobListView: View {
     @EnvironmentObject private var dataService: ProductionDataService
     @StateObject private var listVM: JobListViewModel
     @State private var showFilters = false
+    @State private var showSearch = false
     @State private var showCreateJobOptions = false
     @State private var showCreateBlankJob = false
     @State private var showCreateFromTemplate = false
@@ -74,16 +75,23 @@ struct JobListView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { showFilters = true } label: {
-                    Label("Filter & Sort", systemImage: "line.3.horizontal.decrease.circle")
+                    ListActionIcon(.filter, isSelected: showFilters, title: "Filter & Sort")
                 }
+                .buttonStyle(.plain)
                 NavigationLink(value: Route.jobTemplates(dataService: dataService)) {
-                    Label("Job Templates", systemImage: "square.stack.3d.up")
+                    ListActionIcon(.templates, title: "Job Templates")
                 }
+                .buttonStyle(.plain)
                 if masterDataManager.role?.canCreateAnyJob == true {
                     Button { showCreateJobOptions = true } label: {
-                        Label("Create Job", systemImage: "plus")
+                        ListActionIcon(.add, title: "Create Job")
                     }
+                    .buttonStyle(.plain)
                 }
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch || !listVM.filters.search.isEmpty, title: "Search Jobs")
+                }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showFilters) { jobFilterSheet }
@@ -149,18 +157,9 @@ struct JobListView: View {
             .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
             .font(.caption.weight(.semibold))
 
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search jobs", text: $listVM.filters.search)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                if !listVM.filters.search.isEmpty {
-                    Button { listVM.filters.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("Clear search")
-                }
+            if showSearch {
+                ListActionSearchField(prompt: "Search jobs", text: $listVM.filters.search)
             }
-            .padding(10)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
 
             Text("\(displayedJobs.count) jobs • \(listVM.filters.mode == .billing ? "Finished not invoiced" : "Operations") • \(adminScope) • \(listVM.filters.usesDefaultStatusesAndPriorities ? "Default filters" : "Custom filters")")
                 .font(.caption)
@@ -411,7 +410,7 @@ struct JobListView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -425,7 +424,7 @@ private extension View {
     func jobCreateOptionCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)

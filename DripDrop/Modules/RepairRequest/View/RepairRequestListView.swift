@@ -115,68 +115,44 @@ extension RepairRequestListView{
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
+                    .padding(.top, 4)
+                    .padding(.bottom, showSearch ? 224 : 176)
                 }
             }
         }
         .padding(.vertical, 8)
     }
-var icons: some View{
-    VStack{
-        Spacer()
-        HStack{
+    var icons: some View {
+        VStack(alignment: .trailing, spacing: 0) {
             Spacer()
-            VStack{
-                Button(action: {
-                    showFilters.toggle()
-                }, label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .modifier(FilterIconModifer())
-                })
-                .padding(10)
-                .sheet(isPresented: $showFilters, content: {
-                    repairRequestFilterSheet
-                  
-                })
-                Button(action: {
-                    showAddNewRequest.toggle()
-                }, label: {
-                    Image(systemName: "plus")
-                        .modifier(PlusIconModifer())
-                })
-                .padding(8)
-                .sheet(isPresented: $showAddNewRequest, content: {
-                    AddNewRepairRequest(dataService: dataService,isPresented: $showAddNewRequest, customer: nil)
-                        .presentationDetents([.large,.medium])
-                })
-                Button(action: {
-                    showSearch.toggle()
-                }, label: {
-                    Image(systemName: "magnifyingglass")
-                        .modifier(SearchIconModifer())
-                })
-                .padding(10)
-            }
-        }
-        if showSearch {
-            HStack{
-                TextField(
-                    "Search",
-                    text: $searchTerm
-                )
-                Button(action: {
-                    searchTerm = ""
-                }, label: {
-                    Image(systemName: "xmark")
-                })
-            }
-            .modifier(SearchTextFieldModifier())
-            .padding(8)
-        }
-        
-	}
 
-}
+            ListActionDock {
+                Button { showFilters.toggle() } label: {
+                    ListActionIcon(.filter, isSelected: showFilters)
+                }
+                .sheet(isPresented: $showFilters) { repairRequestFilterSheet }
+
+                Button { showAddNewRequest.toggle() } label: {
+                    ListActionIcon(.add, title: "Add Repair Request")
+                }
+                .sheet(isPresented: $showAddNewRequest) {
+                    AddNewRepairRequest(dataService: dataService, isPresented: $showAddNewRequest, customer: nil)
+                        .presentationDetents([.large, .medium])
+                }
+
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch)
+                }
+            }
+
+            if showSearch {
+                ListActionSearchField(prompt: "Search repair requests", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
 }
 
 private extension RepairRequestListView {

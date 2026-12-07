@@ -50,23 +50,26 @@ struct StoreListView: View {
             if !UIDevice.isIPhone {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showSearch.toggle()
-                        searchField = showSearch
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-
-                    Button {
                         Task { await loadStores() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        ListActionIcon(.refresh)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         showAddNew.toggle()
                     } label: {
-                        Image(systemName: "plus")
+                        ListActionIcon(.add)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showSearch.toggle()
+                        searchField = showSearch
+                    } label: {
+                        ListActionIcon(.search, isSelected: showSearch)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -223,20 +226,18 @@ extension StoreListView {
     }
 
     private var vendorActionDock: some View {
-        VStack(spacing: 10) {
+        ListActionDock {
             Button {
                 Task { await loadStores() }
             } label: {
-                mobileDockIcon(systemName: "arrow.clockwise", tint: .orange, isSelected: false)
+                ListActionIcon(.refresh)
             }
-            .buttonStyle(.plain)
 
             Button {
                 showAddNew.toggle()
             } label: {
-                mobileDockIcon(systemName: "plus", tint: .poolGreen, isSelected: false)
+                ListActionIcon(.add)
             }
-            .buttonStyle(.plain)
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -244,18 +245,9 @@ extension StoreListView {
                 }
                 searchField = showSearch
             } label: {
-                mobileDockIcon(systemName: "magnifyingglass", tint: .poolBlue, isSelected: showSearch)
+                ListActionIcon(.search, isSelected: showSearch)
             }
-            .buttonStyle(.plain)
         }
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, 18)
     }
 
     private func vendorMetric(title: String, value: String, tint: Color) -> some View {
@@ -274,17 +266,6 @@ extension StoreListView {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func mobileDockIcon(systemName: String, tint: Color, isSelected: Bool) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .frame(width: 40, height: 40)
-            .background(
-                isSelected ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.13)),
-                in: Circle()
-            )
     }
 
     private var filteredStores: [Vender] {

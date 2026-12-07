@@ -277,7 +277,7 @@ private extension View {
         self
             .padding(16)
             .background(
-                material ? AnyShapeStyle(.thinMaterial) : AnyShapeStyle(.background),
+                WorkspaceCardBackground(light: material ? AnyShapeStyle(.thinMaterial) : AnyShapeStyle(.background)),
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
             .overlay {

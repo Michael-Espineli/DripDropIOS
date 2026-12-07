@@ -51,8 +51,9 @@ struct JobTemplateSettingsView: View {
                 Button {
                     showCreateNewJobTemplate = true
                 } label: {
-                    Image(systemName: "plus")
+                    ListActionIcon(.add, title: "New Job Template")
                 }
+                .buttonStyle(.plain)
             }
         }
         .task {

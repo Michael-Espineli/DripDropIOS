@@ -42,6 +42,7 @@ struct TermsTemplateList: View {
     @EnvironmentObject private var VM: TermsTemplateListViewModel
     @State private var showNewTemplate = false
     @State private var searchTerm = ""
+    @State private var showSearch = false
     let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
@@ -64,18 +65,30 @@ struct TermsTemplateList: View {
             }
             .padding(14)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search terms templates", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
+            }
+        }
         .background(Color.listColor.ignoresSafeArea())
         .navigationTitle("Terms Templates")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchTerm, prompt: "Search terms templates")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     showNewTemplate = true
                 } label: {
-                    Label("New Terms Template", systemImage: "plus")
+                    ListActionIcon(.add, title: "New Terms Template")
                 }
+                .buttonStyle(.plain)
                 .disabled(masterDataManager.currentCompany == nil)
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Terms Templates")
+                }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showNewTemplate) { AddNewTermsTemplate(dataService: dataService) }

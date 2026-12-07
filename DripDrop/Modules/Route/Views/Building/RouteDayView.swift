@@ -52,7 +52,7 @@ struct RouteDayView: View {
                 .padding(.horizontal, 10)
                 .background(
                     RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.systemBackground))
+                        .fill(WorkspaceCardBackground(light: Color(.systemBackground)))
                 )
                 .padding(.vertical, 4)
                 

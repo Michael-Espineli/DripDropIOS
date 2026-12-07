@@ -76,8 +76,9 @@ struct UserRoleView: View {
                     Button {
                         showSheet.toggle()
                     } label: {
-                        Label("Create", systemImage: "plus")
+                        ListActionIcon(.add, title: "Create Role")
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -173,7 +174,7 @@ extension UserRoleView {
             }
             .padding(12)
         }
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder
@@ -252,7 +253,7 @@ extension UserRoleView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     func stateCard(title: String, message: String, systemImage: String) -> some View {
@@ -273,7 +274,7 @@ extension UserRoleView {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
         .padding(.horizontal, 16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 

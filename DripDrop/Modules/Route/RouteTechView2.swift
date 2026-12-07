@@ -63,7 +63,7 @@ struct RouteTechView2: View {
             .padding(.horizontal, 10)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.systemBackground).opacity(0.75))
+                    .fill(WorkspaceCardBackground(light: Color(.systemBackground).opacity(0.75)))
             )
             if VM.isExpanded(route) {
                 ForEach(visibleOrders, id: \.recurringServiceStopId) { order in
@@ -192,7 +192,7 @@ struct RecurringRouteStopView2: View {
         .padding(.horizontal, 10)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemBackground))
+                .fill(WorkspaceCardBackground(light: Color(.systemBackground)))
         )
     }
 }

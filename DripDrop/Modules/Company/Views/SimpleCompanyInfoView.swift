@@ -261,6 +261,7 @@ struct SimpleCompanyInfoView: View {
             }
             .padding(14)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .background(Color.listColor.ignoresSafeArea())
         .navigationTitle(VM.edit ? "Edit Company Info" : "Company Info")
         .navigationBarTitleDisplayMode(.inline)

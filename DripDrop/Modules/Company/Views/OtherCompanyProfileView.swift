@@ -61,6 +61,7 @@ struct OtherCompanyProfileView: View {
             }
             .padding(14)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .background(Color.listColor.ignoresSafeArea())
         .navigationTitle(isOwnCompany ? "Public Page" : company.name)
         .navigationBarTitleDisplayMode(.inline)

@@ -103,6 +103,7 @@ final class CompanyActiveRouteOverviewViewModel: ObservableObject {
 }
 //MARK: CompanyActiveRouteOverviewView
 struct CompanyActiveRouteOverviewView: View {
+    @Environment(\.colorScheme) private var colorScheme
 
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
@@ -277,7 +278,7 @@ extension CompanyActiveRouteOverviewView {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .mobileMainCard()
+        .mobileMainCard(material: colorScheme == .dark)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Open stops, logs, locations, and manager actions")
     }
@@ -297,7 +298,7 @@ extension CompanyActiveRouteOverviewView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
-        .activeRouteCard()
+        .mobileMainCard(material: colorScheme == .dark)
     }
 }
 

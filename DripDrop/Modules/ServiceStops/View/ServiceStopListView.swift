@@ -80,104 +80,74 @@ struct ServiceStopListView: View{
 }
 
 extension ServiceStopListView {
-    var icons: some View{
-        VStack{
-            if showSearch {
-                Color.basicFontText.opacity(0.5)
-                    .onTapGesture {
-                        showSearch.toggle()
-                    }
+    var icons: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Spacer()
+
+            ListActionDock {
+                Button { showFilters.toggle() } label: {
+                    ListActionIcon(.filter, isSelected: showFilters)
+                }
+                .sheet(isPresented: $showFilters, onDismiss: {
+                    Task { await reloadFilteredStops() }
+                }) {
+                    stopFilters
+                        .presentationDetents([.fraction(0.4)])
+                }
+
+                Button { showAddNew.toggle() } label: {
+                    ListActionIcon(.add, title: "Add Service Stop")
+                }
+                .sheet(isPresented: $showAddNew) {
+                    AddNewServiceStop(dataService: dataService)
+                }
+
+                Button { showSearch.toggle() } label: {
+                    ListActionIcon(.search, isSelected: showSearch)
+                }
             }
-            VStack(spacing:0){
-                Spacer()
-                HStack{
-                    Spacer()
-                    VStack{
-                        Button(action: {
-                            showFilters.toggle()
-                        }, label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .modifier(FilterIconModifer())
-                        })
-                        .padding(10)
-                        .sheet(isPresented: $showFilters, onDismiss: {
-                            Task{
-                                do {
-                                    if let company = masterDataManager.currentCompany {
-                                        try await serviceStopVM.getServiceStopsBetweenDatesAndByType(companyId: company.id, startDate: startDate, endDate: endDate, workOrderType: workOrderType)
-                                        serviceStops = serviceStopVM.serviceStops
-                                    }
-                                } catch {
-                                    print("[ServiceStopListView][ondismissFilter]\(error)")
-                                    alertMessage = "Unable to get Service Stops"
-                                    showAlert = true
-                                }
-                            }
-                        }, content: {
-                            VStack{
-                                HStack{
-                                    Text("Start Date: ")
-                                    DatePicker(selection: $startDate, displayedComponents: .date) {
-                                    }
-                                }
-                                HStack{
-                                    Text("End Date: ")
-                                    
-                                    DatePicker(selection: $endDate, displayedComponents: .date) {
-                                    }
-                                }
-                                HStack{
-                                    Text("Work Order Type: ")
-                                    Picker("", selection: $workOrderType) {
-                                        Text("All").tag("All")
-                                        ForEach(settingsVM.jobTemplates) { template in
-                                            Text("\(template.name)").tag(template.name)
-                                        }
-                                    }
-                                }
-                                Spacer()
-                            }
-                            .padding(8)
-                            .presentationDetents([.fraction(0.4)])
-                        })
-                        Button(action: {
-                            showAddNew.toggle()
-                        }, label: {
-                            Image(systemName: "plus")
-                                .modifier(PlusIconModifer())
-                        })
-                        .sheet(isPresented: $showAddNew, content: {
-                            AddNewServiceStop(dataService: dataService)
-                        })
-                        .padding()
-                        Button(action: {
-                            showSearch.toggle()
-                        }, label: {
-                            Image(systemName: "magnifyingglass")
-                                .modifier(SearchIconModifer())
-                        })
-                        .padding(10)
-                    }
-                }
-                if showSearch {
-                    HStack{
-                        TextField(
-                            "Search",
-                            text: $searchTerm
-                        )
-                        Button(action: {
-                            searchTerm = ""
-                        }, label: {
-                            Image(systemName: "xmark")
-                        })
-                    }
-                    .modifier(SearchTextFieldModifier())
-                    .padding(8)
-                }
+
+            if showSearch {
+                ListActionSearchField(prompt: "Search service stops", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
-    
+
+    private var stopFilters: some View {
+        VStack {
+            DatePicker("Start Date", selection: $startDate, displayedComponents: .date)
+            DatePicker("End Date", selection: $endDate, displayedComponents: .date)
+            Picker("Work Order Type", selection: $workOrderType) {
+                Text("All").tag("All")
+                ForEach(settingsVM.jobTemplates) { template in
+                    Text(template.name).tag(template.name)
+                }
+            }
+            Spacer()
+        }
+        .padding(8)
+    }
+
+    private func reloadFilteredStops() async {
+        guard let company = masterDataManager.currentCompany else { return }
+        do {
+            try await serviceStopVM.getServiceStopsBetweenDatesAndByType(
+                companyId: company.id, startDate: startDate, endDate: endDate, workOrderType: workOrderType
+            )
+            serviceStops = serviceStopVM.serviceStops
+            if !searchTerm.isEmpty {
+                serviceStopVM.filterServiceStopList(filterTerm: searchTerm, serviceStoplist: serviceStops)
+                serviceStops = serviceStopVM.serviceStopsFilterd
+            }
+        } catch {
+            alertMessage = "Unable to get Service Stops"
+            showAlert = true
+        }
+    }
+
     var list: some View {
         ScrollView {
             if serviceStops.isEmpty {
@@ -205,6 +175,7 @@ extension ServiceStopListView {
                     }
                 }
                 .buttonStyle(.plain)
+                .padding(.bottom, showSearch ? 224 : 176)
             }
         }
         .padding(14)

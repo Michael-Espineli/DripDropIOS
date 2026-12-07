@@ -211,7 +211,7 @@ extension CompanyRoleDetailView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var roleInfoCard: some View {
@@ -238,7 +238,7 @@ extension CompanyRoleDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var permissionsCard: some View {
@@ -271,7 +271,7 @@ extension CompanyRoleDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var activePermissionIds: [String] {

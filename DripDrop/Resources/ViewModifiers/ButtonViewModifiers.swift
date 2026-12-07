@@ -152,14 +152,42 @@ struct WorkspacePanel<Content: View>: View {
     }
 }
 
+// Use the Receipts card material in dark mode while retaining each card's light surface.
+struct WorkspaceCardBackground<LightStyle: ShapeStyle>: ShapeStyle {
+    let light: LightStyle
+
+    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+        if environment.colorScheme == .dark {
+            return AnyShapeStyle(.regularMaterial)
+        }
+        return AnyShapeStyle(light)
+    }
+}
+
+private struct WorkspaceRaisedPanelsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var workspaceUsesRaisedPanels: Bool {
+        get { self[WorkspaceRaisedPanelsKey.self] }
+        set { self[WorkspaceRaisedPanelsKey.self] = newValue }
+    }
+}
+
 struct WorkspacePanelSurface: ViewModifier {
+    @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let surface = usesRaisedPanels
+            ? AnyShapeStyle(WorkspaceCardBackground(light: BackgroundStyle()))
+            : AnyShapeStyle(.background)
 
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: shape)
+            .background(surface, in: shape)
             .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
     }
 }
@@ -313,7 +341,7 @@ struct WorkspaceStatusCard<Details: View>: View {
             }
         }
         .padding(12)
-        .background(.background, in: shape)
+        .background(WorkspaceCardBackground(light: .background), in: shape)
         .overlay {
             shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }
