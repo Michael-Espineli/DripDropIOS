@@ -363,6 +363,7 @@ extension ProductionDataService {
         
         try await chatRef.updateData([
             "userWhoHaveNotRead": FieldValue.arrayRemove([userId]),
+            "unreadMessages": FieldValue.arrayRemove([userId]),
             "readByUserIds": FieldValue.arrayUnion([userId])
         ])
     }

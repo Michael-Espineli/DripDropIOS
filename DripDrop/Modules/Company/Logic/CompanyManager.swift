@@ -54,6 +54,31 @@ struct Company:Identifiable, Codable,Equatable,Hashable{
     let websiteURL : String
     let defaultAdminId: String?
     let defaultAdminName: String?
+
+    var serviceLabels: [String] {
+        var seen = Set<String>()
+        return services.map(Self.serviceLabel).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    static func serviceLabel(_ service: String) -> String {
+        let text = service.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.contains("_") else { return text }
+
+        switch text.lowercased() {
+        case "de_filter_service": return "DE Filter Service"
+        case "led_light_upgrade": return "LED Light Upgrade"
+        case "gfci_troubleshooting": return "GFCI Troubleshooting"
+        case "hoa_pool_maintenance": return "HOA Pool Maintenance"
+        case "spa_drain_and_fill": return "Spa Drain and Fill"
+        case "pool_drain_and_refill": return "Pool Drain and Refill"
+        case "pre_purchase_pool_inspection": return "Pre-Purchase Pool Inspection"
+        default:
+            return text.split(whereSeparator: { $0 == "_" || $0.isWhitespace })
+                .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+                .joined(separator: " ")
+        }
+    }
+
     init(
         id: String,
         ownerId : String,

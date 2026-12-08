@@ -263,7 +263,7 @@ extension CompanyProfileView {
             }
             ScrollView(.horizontal){
                 HStack{
-                    ForEach(company.services,id:\.self){ tag in
+                    ForEach(company.serviceLabels,id:\.self){ tag in
                         HStack{
                             Text(tag)
                                 .modifier(BlueTagModifier())

@@ -42,7 +42,8 @@ struct ServiceStopTaskCardView: View {
 
             Spacer(minLength: 0)
         }
-        .modifier(ListButtonModifier())
+        .modifier(WorkspacePanelSurface())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .opacity(task.status == .finished  ? 0.75 : 1)
         .padding(.horizontal,4)
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {

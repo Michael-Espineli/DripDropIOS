@@ -20,7 +20,7 @@ struct SimpleCompanySubView: View {
             }
 
             WorkspacePanel(title: "Service Area & Offerings", systemImage: "map") {
-                WorkspaceDetailField(title: "Services Offered", value: company.services.joined(separator: " • "))
+                WorkspaceDetailField(title: "Services Offered", value: company.serviceLabels.joined(separator: " • "))
                 WorkspaceDetailField(title: "ZIP Codes", value: company.serviceZipCodes.joined(separator: ", "))
             }
 

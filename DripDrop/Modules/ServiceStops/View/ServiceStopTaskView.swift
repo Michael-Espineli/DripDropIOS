@@ -1143,7 +1143,7 @@ struct ServiceStopTaskView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
 
         func taskLoadingRow(index: Int) -> some View {
@@ -1256,7 +1256,7 @@ struct ServiceStopTaskView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
-            .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
 
         var missingServiceStopState: some View {

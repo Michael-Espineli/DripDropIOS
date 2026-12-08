@@ -7,7 +7,27 @@
 
 import SwiftUI
 
+private enum UserDirectoryFilter: String, CaseIterable {
+    case active = "Active"
+    case pending = "Pending"
+
+    var systemImage: String {
+        switch self {
+        case .active: "person.crop.circle.badge.checkmark"
+        case .pending: "envelope.badge"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .active: .poolGreen
+        case .pending: .orange
+        }
+    }
+}
+
 struct TechListView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
     @EnvironmentObject var VM: TechListViewModel
@@ -16,7 +36,7 @@ struct TechListView: View {
     }
 
     @State private var showAddUserSheet = false
-    @State private var selected = "Active"
+    @State private var selected: UserDirectoryFilter = .active
     @State private var searchTerm = ""
     @FocusState private var searchField: Bool
 
@@ -27,13 +47,9 @@ struct TechListView: View {
             VStack(spacing: 0) {
                 directoryHeader
 
-                Picker("User status", selection: $selected) {
-                    Text("Active").tag("Active")
-                    Text("Pending").tag("Pending")
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+                statusFilterRail
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
 
                 if !searchTerm.isEmpty || searchField {
                     searchBar
@@ -170,23 +186,74 @@ extension TechListView {
     }
 
     private var directoryHeader: some View {
-        HStack(spacing: 8) {
-            directoryMetric(title: "Showing", value: "\(displayedDirectoryCount)", tint: .poolBlue)
-            directoryMetric(title: "Active", value: "\(VM.companyUsers.count)", tint: .poolGreen)
-            directoryMetric(title: "Pending", value: "\(VM.pendingInviteList.count)", tint: .orange)
+        let metricsLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "person.2.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.poolBlue)
+                    .frame(width: 48, height: 48)
+                    .background(Color.poolBlue.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Users")
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    Text(directorySubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            metricsLayout {
+                MobileDashboardSnapshotMetric(title: "Showing", value: visibleCount(for: selected).formatted(), tint: .poolBlue)
+                MobileDashboardSnapshotMetric(title: "Active", value: VM.companyUsers.count.formatted(), tint: UserDirectoryFilter.active.tint)
+                MobileDashboardSnapshotMetric(title: "Pending", value: VM.pendingInviteList.count.formatted(), tint: UserDirectoryFilter.pending.tint)
+            }
         }
-        .padding(10)
+        .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+
+    private var statusFilterRail: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(UserDirectoryFilter.allCases, id: \.self) { filter in
+                    Button {
+                        selected = filter
+                    } label: {
+                        WorkspaceFilterChip(
+                            title: filter.rawValue,
+                            systemImage: filter.systemImage,
+                            count: visibleCount(for: filter),
+                            tint: filter.tint,
+                            isSelected: selected == filter
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("User status")
     }
 
     private var directoryList: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 10) {
                 switch selected {
-                case "Pending":
+                case .pending:
                     if filteredPendingInvites.isEmpty {
                         emptyState
                     } else {
@@ -197,7 +264,7 @@ extension TechListView {
                             .buttonStyle(.plain)
                         }
                     }
-                default:
+                case .active:
                     if filteredCompanyUsers.isEmpty {
                         emptyState
                     } else {
@@ -267,14 +334,14 @@ extension TechListView {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 11) {
-                Image(systemName: selected == "Pending" ? "envelope.badge" : "person.crop.circle.badge.questionmark")
+                Image(systemName: selected == .pending ? "envelope.badge" : "person.crop.circle.badge.questionmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 38, height: 38)
                     .background(.thinMaterial, in: Circle())
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(searchTerm.isEmpty ? "No \(selected.lowercased()) users found." : "No matches found.")
+                    Text(searchTerm.isEmpty ? "No \(selected.rawValue.lowercased()) users found." : "No matches found.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
 
@@ -331,25 +398,6 @@ extension TechListView {
         }
     }
 
-    private func directoryMetric(title: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 6) {
-            Text(value)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
     private var filteredCompanyUsers: [CompanyUser] {
         let query = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let users = VM.companyUsers.sorted { $0.userName.localizedCaseInsensitiveCompare($1.userName) == .orderedAscending }
@@ -394,13 +442,16 @@ extension TechListView {
         }
     }
 
-    private var displayedDirectoryCount: Int {
-        selected == "Pending" ? filteredPendingInvites.count : filteredCompanyUsers.count
+    private func visibleCount(for filter: UserDirectoryFilter) -> Int {
+        switch filter {
+        case .active: filteredCompanyUsers.count
+        case .pending: filteredPendingInvites.count
+        }
     }
 
     private var directorySubtitle: String {
         if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return selected == "Pending" ? "Pending invitations awaiting a response." : "Active company users, roles, worker types, and vehicle access."
+            return selected == .pending ? "Invitations awaiting a response." : "Active company users and their roles."
         }
 
         return "Search results for \"\(searchTerm)\"."
@@ -418,14 +469,15 @@ extension TechListView {
     }
 
     @MainActor
-    private func reloadDirectory(for status: String) async {
+    private func reloadDirectory(for status: UserDirectoryFilter) async {
         guard let company = masterDataManager.currentCompany else { return }
 
         do {
-            if status == "Pending" {
+            switch status {
+            case .pending:
                 try await VM.getPendingInvites(companyId: company.id)
-            } else {
-                try await VM.onChangeOfSelectedStatus(companyId: company.id, status: status)
+            case .active:
+                try await VM.getActiveCompanyUsers(companyId: company.id)
             }
         } catch {
             print("Error refreshing directory")

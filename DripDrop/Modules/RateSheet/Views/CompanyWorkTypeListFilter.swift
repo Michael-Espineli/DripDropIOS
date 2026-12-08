@@ -395,19 +395,36 @@ struct CompanyWorkTypesView: View {
 
     var body: some View {
         List {
-            summarySection
+            WorkspaceListHeader(
+                title: "Pay Types",
+                subtitle: "Manage the pay types used for technician rates and payroll.",
+                systemImage: "list.bullet.rectangle",
+                metrics: [
+                    .init(title: "Active", value: viewModel.activeCount.formatted(), tint: .poolGreen),
+                    .init(title: "Inactive", value: viewModel.inactiveCount.formatted(), tint: .orange)
+                ]
+            )
+            .modifier(PayTypeCardListRow())
+
+            setupSection
             filterSection
             workTypesSection
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Pay Types")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $viewModel.searchText, prompt: "Search pay types")
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     editorRoute = CompanyWorkTypeEditorRoute(workType: nil)
                 } label: {
-                    Image(systemName: "plus")
+                    Label("New Pay Type", systemImage: "plus")
                 }
+                .disabled(masterDataManager.currentCompany == nil || viewModel.isLoading || viewModel.isSaving)
             }
         }
         .task {
@@ -418,14 +435,6 @@ struct CompanyWorkTypesView: View {
         .refreshable {
             if let currentCompany = masterDataManager.currentCompany {
                 await viewModel.load(companyId:currentCompany.id,forceRefresh: true)
-            }
-        }
-        .overlay {
-            if viewModel.isLoading {
-                ProgressView("Loading pay types...")
-                    .padding()
-                    .background(.thinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
         .sheet(item: $editorRoute) { route in
@@ -445,91 +454,74 @@ struct CompanyWorkTypesView: View {
         }
     }
 
-    private var summarySection: some View {
-        Section {
-            HStack {
-                Label("Active", systemImage: "checkmark.circle")
-                Spacer()
-                Text("\(viewModel.activeCount)")
-                    .fontWeight(.semibold)
-            }
-
-            HStack {
-                Label("Inactive", systemImage: "pause.circle")
-                Spacer()
-                Text("\(viewModel.inactiveCount)")
-                    .fontWeight(.semibold)
-            }
-
+    private var setupSection: some View {
+        WorkspacePanel(title: "Quick Setup", systemImage: "wand.and.stars") {
             Button {
-                editorRoute = CompanyWorkTypeEditorRoute(workType: nil)
-            } label: {
-                Label("New Pay Type", systemImage: "plus.circle")
-            }
-
-            Button {
-                Task {
-                    
-                    if let currentCompany = masterDataManager.currentCompany {
-                        await viewModel.seedPoolCompanyDefaults(companyId: currentCompany.id)
-                    }
-                }
+                guard let companyId = masterDataManager.currentCompany?.id else { return }
+                Task { await viewModel.seedPoolCompanyDefaults(companyId: companyId) }
             } label: {
                 Label("Add Pool Company Defaults", systemImage: "sparkles")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(viewModel.isSaving)
-        } header: {
-            Text("Setup")
-        } footer: {
-            Text("Pay types are the payroll rows used for technician rates and pay line items. Deactivate old pay types instead of deleting them.")
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .disabled(masterDataManager.currentCompany == nil || viewModel.isLoading || viewModel.isSaving)
         }
+        .modifier(PayTypeCardListRow())
     }
 
     private var filterSection: some View {
-        Section {
-            Picker("Filter", selection: $viewModel.selectedFilter) {
+        WorkspacePanel(title: "Status", systemImage: "line.3.horizontal.decrease.circle") {
+            Picker("Pay type status", selection: $viewModel.selectedFilter) {
                 ForEach(CompanyWorkTypeListFilter.allCases) { filter in
                     Text(filter.rawValue).tag(filter)
                 }
             }
             .pickerStyle(.segmented)
         }
+        .modifier(PayTypeCardListRow())
     }
 
+    @ViewBuilder
     private var workTypesSection: some View {
-        Section {
-            if viewModel.filteredWorkTypes.isEmpty {
-                CompanyWorkTypesEmptyState(
-                    selectedFilter: viewModel.selectedFilter
-                )
-            } else {
-                ForEach(viewModel.filteredWorkTypes) { workType in
-                    Button {
-                        editorRoute = CompanyWorkTypeEditorRoute(workType: workType)
-                    } label: {
-                        CompanyWorkTypeRowView(workType: workType)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        if workType.isActive {
-                            Button("Deactivate", role: .destructive) {
-                                Task {
-                                    await viewModel.deactivate(workType)
-                                }
-                            }
-                        } else {
-                            Button("Reactivate") {
-                                Task {
-                                    await viewModel.reactivate(workType)
-                                }
-                            }
+        if viewModel.isLoading && viewModel.filteredWorkTypes.isEmpty {
+            ProgressView("Loading pay types…")
+                .modifier(WorkspacePanelSurface())
+                .modifier(PayTypeCardListRow())
+        } else if viewModel.filteredWorkTypes.isEmpty {
+            CompanyWorkTypesEmptyState(selectedFilter: viewModel.selectedFilter)
+                .modifier(WorkspacePanelSurface())
+                .modifier(PayTypeCardListRow())
+        } else {
+            ForEach(viewModel.filteredWorkTypes) { workType in
+                Button {
+                    editorRoute = CompanyWorkTypeEditorRoute(workType: workType)
+                } label: {
+                    CompanyWorkTypeRowView(workType: workType)
+                }
+                .buttonStyle(.plain)
+                .swipeActions(edge: .trailing) {
+                    if workType.isActive {
+                        Button("Deactivate", role: .destructive) {
+                            Task { await viewModel.deactivate(workType) }
+                        }
+                    } else {
+                        Button("Reactivate") {
+                            Task { await viewModel.reactivate(workType) }
                         }
                     }
                 }
+                .modifier(PayTypeCardListRow())
             }
-        } header: {
-            Text("Pay Types")
         }
+    }
+}
+
+private struct PayTypeCardListRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }
 
@@ -539,10 +531,13 @@ struct CompanyWorkTypeRowView: View {
     var workType: CompanyWorkType
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: workType.displayIconName)
-                .font(.title3)
-                .frame(width: 32, height: 32)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.poolBlue)
+                .frame(width: 36, height: 36)
+                .background(Color.poolBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -551,11 +546,11 @@ struct CompanyWorkTypeRowView: View {
 
                     if !workType.isActive {
                         Text("Inactive")
-                            .font(.caption2)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(.thinMaterial)
-                            .clipShape(Capsule())
+                            .background(Color.orange.opacity(0.12), in: Capsule())
                     }
                 }
 
@@ -568,13 +563,14 @@ struct CompanyWorkTypeRowView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 4)
+        .modifier(WorkspacePanelSurface())
+        .contentShape(Rectangle())
     }
 }
 

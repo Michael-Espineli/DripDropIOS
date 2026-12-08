@@ -584,6 +584,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     func createFirstCompanyUser(user:DBUser) async throws
     func createNewRecentActivity(userId:String,recentActivity:RecentActivityModel) async throws
     func updateCompanyUser(user:DBUser,updatingUser:DBUser) throws
+    func updateCompanyUserAccess(companyId: String, companyUserId: String, updates: [String: String]) async throws -> [String: String]
     func updateCompanyUserRole(companyId:String,companyUserId:String,roleId:String,roleName:String) async throws
     func updateCompanyUserWorkerType(companyId:String,companyUserId:String,workerType:WorkerTypeEnum) async throws
     func updateCompanyUserPersonalVehicle(companyId:String,companyUserId:String,allowPersonalVehicle:Bool,personalVehicle:PersonalVehicle) async throws
@@ -616,6 +617,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     
     func uploadChat(chat:Chat) async throws
     func sendMessage(message: Message) async throws
+    func sendFirstMessage(message: Message, chat: Chat) async throws
     
     func uploadRepairRequest(companyId:String,repairRequest:RepairRequest) async throws
     func uploadGenericItem(companyId:String,workOrderTemplate : GenericItem) async throws
@@ -1564,6 +1566,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     func removeListenerForJobs()
     func removeListenerForAllCustomers()
     func removeListenerForMessages()
+    func removeUnreadChatListeners()
     func removeListenerForChats()
     func removeListenerForRequests()
     func removeListenerForAllServiceStops()

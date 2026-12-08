@@ -10,175 +10,156 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CompanyPayrollAdminHomeView: View {
-    @EnvironmentObject var masterDataManager: MasterDataManager
+    @EnvironmentObject private var masterDataManager: MasterDataManager
 
-//    let companyId: String
     let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
-        List {
-                setupSection
-                payrollSection
-            futureSetupSection
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 18) {
+                WorkspaceListHeader(
+                    title: "Payroll",
+                    subtitle: "Pay settings, review, statements, and exports.",
+                    systemImage: "dollarsign.circle.fill"
+                )
+
+                if let companyId = masterDataManager.currentCompany?.id {
+                    setupSection(companyId: companyId)
+                    if let userId = masterDataManager.user?.id {
+                        payrollSection(companyId: companyId, userId: userId)
+                    }
+                    reportsSection(companyId: companyId)
+                } else {
+                    ContentUnavailableView(
+                        "Select a Company",
+                        systemImage: "building.2",
+                        description: Text("Select a company to view payroll.")
+                    )
+                    .modifier(WorkspacePanelSurface())
+                }
+            }
+            .padding(14)
+            .buttonStyle(.plain)
         }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Payroll")
-         
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var setupSection: some View {
-        Section("Setup") {
-            if let company = masterDataManager.currentCompany {
-                if masterDataManager.isFeatureEnabled(.employeePayroll) {
-                    NavigationLink {
-                        EmployeePayrollPeriodsView(companyId: company.id, setup: true)
-                    } label: {
-                        PayrollAdminNavRow(iconName: "calendar.badge.clock", title: "Employee Pay and Automation",
-                                           subtitle: "Hourly and piece-rate pay, workflow, and frequency")
-                    }
-                }
+    private func setupSection(companyId: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "Setup", systemImage: "gearshape")
+
+            if masterDataManager.isFeatureEnabled(.employeePayroll) {
                 NavigationLink {
-                    CompanyPaySettingsView(
-                        dataService: dataService
-                    )
+                    EmployeePayrollPeriodsView(companyId: companyId, setup: true)
                 } label: {
-                    PayrollAdminNavRow(
-                        iconName: "gearshape",
-                        title: "Pay Settings",
-                        subtitle: "Company payroll rules, hourly settings, and approval behavior"
+                    WorkspaceSettingsRow(
+                        title: "Employee Pay and Automation",
+                        systemImage: "calendar.badge.clock",
+                        subtitle: "Hourly and piece-rate pay, workflow, and frequency"
                     )
-                }
-                NavigationLink {
-                    CompanyWorkTypesView(
-                        dataService: dataService
-                    )
-                } label: {
-                    PayrollAdminNavRow(
-                        iconName: "list.bullet.rectangle",
-                        title: "Pay Types",
-                        subtitle: "Group pay types by route, job, estimate, and relationship buckets"
-                    )
-                }
-                if let user = masterDataManager.user {
-                    NavigationLink {
-                        TechnicianRateMatrixView(
-                            currentUserId: user.id,
-                            dataService: dataService
-                        )
-                    } label: {
-                        PayrollAdminNavRow(
-                            iconName: "tablecells",
-                            title: "Technician Rate Matrix",
-                            subtitle: "Set each technician's rate for each pay type"
-                        )
-                    }
                 }
             }
-        }
-    }
-
-    private var payrollSection: some View {
-        Section("Payroll") {
-            if let currentCompany = masterDataManager.currentCompany, let user = masterDataManager.user {
-                if masterDataManager.isFeatureEnabled(.employeePayroll) {
-                    NavigationLink {
-                        EmployeePayrollPeriodsView(companyId: currentCompany.id, setup: false)
-                    } label: {
-                        PayrollAdminNavRow(iconName: "calendar", title: "Payroll Periods",
-                                           subtitle: "Prepare, review, export, and record external payment")
-                    }
-                }
+            NavigationLink {
+                CompanyPaySettingsView(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(
+                    title: "Pay Settings",
+                    systemImage: "gearshape",
+                    subtitle: "Company payroll rules, hourly settings, and approval behavior"
+                )
+            }
+            NavigationLink {
+                CompanyWorkTypesView(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(
+                    title: "Pay Types",
+                    systemImage: "list.bullet.rectangle",
+                    subtitle: "Group pay types by route, job, estimate, and relationship buckets"
+                )
+            }
+            if let user = masterDataManager.user {
                 NavigationLink {
-                    CompanyPayrollReviewQueueView(
-                        companyId: currentCompany.id,
-                        currentUserId: user.id,
-                        dataService: dataService
-                    )
+                    TechnicianRateMatrixView(currentUserId: user.id, dataService: dataService)
                 } label: {
-                    PayrollAdminNavRow(
-                        iconName: "checklist",
-                        title: "Payroll Review Queue",
-                        subtitle: "Review outstanding, approved, and paid line items"
-                    )
-                }
-                NavigationLink {
-                    CompanyPayStatementsView(
-                        companyId: currentCompany.id,
-                        currentUserId: user.id,
-                        dataService: dataService
-                    )
-                } label: {
-                    PayrollAdminNavRow(
-                        iconName: "doc.text",
-                        title: "Pay Statements",
-                        subtitle: "Create contractor invoices and employee pay summaries"
+                    WorkspaceSettingsRow(
+                        title: "Technician Rate Matrix",
+                        systemImage: "tablecells",
+                        subtitle: "Set each technician’s rate for each pay type"
                     )
                 }
             }
         }
     }
 
-    private var futureSetupSection: some View {
-        Section("Reports & Exports") {
-            if let currentCompany = masterDataManager.currentCompany {
-                NavigationLink {
-                    PayrollRateHistoryView(
-                        companyId: currentCompany.id,
-                        dataService: dataService
-                    )
-                } label: {
-                    PayrollAdminNavRow(
-                        iconName: "clock.arrow.circlepath",
-                        title: "Rate History",
-                        subtitle: "Track technician pay increases over time"
-                    )
-                }
+    private func payrollSection(companyId: String, userId: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "Payroll", systemImage: "dollarsign.circle")
 
-                if let user = masterDataManager.user {
-                    NavigationLink {
-                        PayrollExportsView(
-                            companyId: currentCompany.id,
-                            currentUserId: user.id,
-                            dataService: dataService
-                        )
-                    } label: {
-                        PayrollAdminNavRow(
-                            iconName: "square.and.arrow.up",
-                            title: "Payroll Exports",
-                            subtitle: "CSV, QuickBooks, and payroll-provider exports"
-                        )
-                    }
+            if masterDataManager.isFeatureEnabled(.employeePayroll) {
+                NavigationLink {
+                    EmployeePayrollPeriodsView(companyId: companyId, setup: false)
+                } label: {
+                    WorkspaceSettingsRow(
+                        title: "Payroll Periods",
+                        systemImage: "calendar",
+                        subtitle: "Prepare, review, export, and record external payment",
+                        tone: .emerald
+                    )
                 }
-            } else {
-                PayrollAdminNavRow(
-                    iconName: "exclamationmark.triangle",
-                    title: "Missing Company",
-                    subtitle: "Select a company before viewing payroll reports."
+            }
+            NavigationLink {
+                CompanyPayrollReviewQueueView(companyId: companyId, currentUserId: userId, dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(
+                    title: "Payroll Review Queue",
+                    systemImage: "checklist",
+                    subtitle: "Review outstanding, approved, and paid line items",
+                    tone: .emerald
+                )
+            }
+            NavigationLink {
+                CompanyPayStatementsView(companyId: companyId, currentUserId: userId, dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(
+                    title: "Pay Statements",
+                    systemImage: "doc.text",
+                    subtitle: "Create contractor invoices and employee pay summaries",
+                    tone: .emerald
                 )
             }
         }
     }
-}
 
-struct PayrollAdminNavRow: View {
-    var iconName: String
-    var title: String
-    var subtitle: String
+    private func reportsSection(companyId: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "Reports & Exports", systemImage: "chart.bar.xaxis")
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: iconName)
-                .frame(width: 28)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            NavigationLink {
+                PayrollRateHistoryView(companyId: companyId, dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(
+                    title: "Rate History",
+                    systemImage: "clock.arrow.circlepath",
+                    subtitle: "Track technician pay increases over time",
+                    tone: .violet
+                )
+            }
+            if let user = masterDataManager.user {
+                NavigationLink {
+                    PayrollExportsView(companyId: companyId, currentUserId: user.id, dataService: dataService)
+                } label: {
+                    WorkspaceSettingsRow(
+                        title: "Payroll Exports",
+                        systemImage: "square.and.arrow.up",
+                        subtitle: "CSV, QuickBooks, and payroll-provider exports",
+                        tone: .violet
+                    )
+                }
             }
         }
-        .padding(.vertical, 4)
     }
 }
 

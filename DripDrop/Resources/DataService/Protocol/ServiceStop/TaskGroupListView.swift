@@ -57,6 +57,11 @@ struct TaskGroupListView: View {
         }) {
             AddNewTaskGroup(dataService: dataService)
         }
+        .onChange(of: masterDataManager.selectedTaskGroup?.id) { previous, selected in
+            if previous != nil, selected == nil {
+                Task { await loadGroups() }
+            }
+        }
         .task(id: masterDataManager.currentCompany?.id) { await loadGroups() }
         .refreshable { await loadGroups() }
     }

@@ -31,6 +31,7 @@ struct ChatInitiationView: View {
     // UI State
     @State private var newMessage: String = ""
     @State private var participantInfo: BasicUserInfo?
+    @State private var isSending = false
     @State private var isLoading: Bool = true
     @State private var errorText: String?
     @State private var participantTargetType: String = "companyUser"
@@ -55,28 +56,31 @@ struct ChatInitiationView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .background(.background)
+                            .background(WorkspaceCardBackground(light: BackgroundStyle()))
 
                             Divider()
 
                             VStack {
                                 HStack(spacing: 8) {
                                     TextField("Type your first message...", text: $newMessage)
-                                        .textFieldStyle(.roundedBorder)
+                                        .modifier(WorkspaceInputSurface())
                                     Button {
                                         Task { await handleSendFirstMessage() }
                                     } label: {
-                                        Image(systemName: "paperplane.fill")
-                                            .foregroundColor(.white)
-                                            .padding(10)
-                                            .background(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray : Color.poolGreen)
-                                            .clipShape(Circle())
+                                        Image(systemName: "arrow.up")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Color.white)
+                                            .frame(width: 44, height: 44)
+                                            .background(Color.poolGreen, in: RoundedRectangle(cornerRadius: 8))
                                     }
-                                    .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    .buttonStyle(.plain)
+                                    .disabled(isSending || participantInfo == nil || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    .opacity(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+                                    .accessibilityLabel("Send Message")
                                 }
                             }
                             .padding()
-                            .background(.background)
+                            .background(WorkspaceCardBackground(light: BackgroundStyle()))
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
@@ -158,24 +162,17 @@ struct ChatInitiationView: View {
     }
 
     private func findExistingChat(currentUserId: String, participant: BasicUserInfo, companyId: String?) async throws -> Chat? {
-        if let companyId {
-            let chats = try await dataService.getVisibleChats(userId: currentUserId, companyId: companyId)
-            return chats.first { chat in
-                let hasParticipant = chat.participantIds.contains(participant.userId)
-                let hasCustomer = participantCustomerId.map { chat.customerId == $0 } ?? false
-                let hasCompany = participant.companyId.map { targetCompanyId in
-                    chat.receiverCompanyId == targetCompanyId
-                        || chat.companyId == targetCompanyId
-                        || chat.participantCompanyIds?.contains(targetCompanyId) == true
-                } ?? false
-                return hasParticipant || hasCustomer || hasCompany
-            }
+        let selectedCompanyId = masterDataManager.currentCompany?.id
+        let chats = try await dataService.getVisibleChats(userId: currentUserId, companyId: companyId)
+        return chats.first {
+            $0.matchesRecipient(userId: currentUserId, companyId: selectedCompanyId,
+                                recipientId: participant.userId, targetType: participantTargetType,
+                                targetCompanyId: participant.companyId, targetCustomerId: participantCustomerId)
         }
-
-        return try await dataService.getChatBySenderAndReceiver(senderId: currentUserId, receiverId: participant.userId)
     }
 
     private func handleSendFirstMessage() async {
+        guard masterDataManager.messagingEnabled, !isSending else { return }
         guard let participantInfo else {
             errorText = "Missing participant Info"
             print(errorText as Any)
@@ -196,6 +193,9 @@ struct ChatInitiationView: View {
             return
         }
 
+        isSending = true
+        errorText = nil
+        defer { isSending = false }
         do {
             print("Trying to Create First Chat")
             // 3) Create chat document and first message in your backend.
@@ -379,10 +379,7 @@ struct ChatInitiationView: View {
         print("[createChatAndFirstMessage] message: \(message)")
 
         // 1) Create chat doc with id = chat_<uuid>
-        try await dataService.uploadChat(chat: chat)
-        
-        // 2) Create first message doc with id = msg_<uuid>
-        try await dataService.sendMessage(message: message)
+        try await dataService.sendFirstMessage(message: message, chat: chat)
         // 3) Write both (batch or sequential), then return chatId
         print("[createChatAndFirstMessage] Success")
 

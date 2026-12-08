@@ -12,22 +12,26 @@ struct EditCompanyUserView: View {
     @Environment(\.dismiss) private var dismiss
 
     @StateObject var VM : EditTechViewModel
-    
-    init(dataService:any ProductionDataServiceProtocol,tech:CompanyUser) {
+    private let companyUser: CompanyUser
+    private let onSave: (CompanyUser) -> Void
+
+    init(dataService: any ProductionDataServiceProtocol, tech: CompanyUser, onSave: @escaping (CompanyUser) -> Void) {
         _VM = StateObject(wrappedValue: EditTechViewModel(dataService: dataService))
-        _companyUser = State(wrappedValue: tech)
+        companyUser = tech
+        self.onSave = onSave
+        _selectedRoleId = State(initialValue: tech.roleId)
+        _status = State(initialValue: tech.status)
+        _workerType = State(initialValue: tech.workerType)
     }
-    
-    @State var companyUser:CompanyUser
-    
-    @State var selectedRole:Role = Role(id: "", name: "", permissionIdList: [], listOfUserIdsToManage: [], color: "", description: "")
-    
-    @State var status: CompanyUserStatus = .active
-    @State var workerType: WorkerTypeEnum = .contractor
-    @State var active:Bool = false
+
+    @State private var selectedRoleId: String
+    @State private var status: CompanyUserStatus
+    @State private var workerType: WorkerTypeEnum
 
     @State var showAlert:Bool = false
     @State var alertMessage:String = ""
+    @State private var isSaving = false
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -39,37 +43,29 @@ struct EditCompanyUserView: View {
                         assignmentCard
                         userInfoCard
                     }
-                    .padding(14)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+                    .disabled(isSaving)
                 }
             }
             .navigationTitle("Edit Team Member")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        Task { await saveChanges() }
-                    }
-                    .disabled(!hasChanges)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                WorkspaceEditActions(
+                    isSaving: isSaving,
+                    canSave: hasChanges && masterDataManager.currentCompany != nil,
+                    cancel: { dismiss() }
+                ) {
+                    Task { await saveChanges() }
                 }
             }
         }
+        .interactiveDismissDisabled(isSaving)
         .task {
             if let company = masterDataManager.currentCompany{
                 do {
-                    status = companyUser.status
-                    workerType = companyUser.workerType
-                    selectedRole.id = companyUser.roleId
-                    selectedRole.name = companyUser.roleName
                     try await VM.onFirstLoad(companyId: company.id,userId:companyUser.userId)
-                    if !VM.roleList.isEmpty {
-                        selectedRole = VM.roleList.first(where: {$0.id == companyUser.roleId}) ?? Role(id: "", name: "", permissionIdList: [], listOfUserIdsToManage: [], color: "", description: "")
-                    }
                 } catch {
                     print("")
                     print("Edit Tech View Error")
@@ -85,7 +81,7 @@ struct EditCompanyUserView: View {
     }
 
     private var hasChanges: Bool {
-        companyUser.roleId != selectedRole.id ||
+        companyUser.roleId != selectedRoleId ||
         companyUser.status != status ||
         companyUser.workerType != workerType
     }
@@ -111,7 +107,7 @@ struct EditCompanyUserView: View {
 
             Spacer()
         }
-        .editCompanyUserCard(material: true)
+        .editCompanyUserCard(light: .regularMaterial)
     }
 
     private var assignmentCard: some View {
@@ -125,10 +121,13 @@ struct EditCompanyUserView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    Picker("Role", selection: $selectedRole) {
-                        Text("Pick Role").tag(Role(id: "", name: "", permissionIdList: [], listOfUserIdsToManage: [], color: "", description: ""))
+                    Picker("Role", selection: $selectedRoleId) {
+                        if !VM.roleList.contains(where: { $0.id == companyUser.roleId }) {
+                            Text(companyUser.roleName.isEmpty ? "Pick Role" : companyUser.roleName)
+                                .tag(companyUser.roleId)
+                        }
                         ForEach(VM.roleList) { role in
-                            Text(role.name).tag(role)
+                            Text(role.name).tag(role.id)
                         }
                     }
                     .pickerStyle(.menu)
@@ -165,7 +164,7 @@ struct EditCompanyUserView: View {
                 .editCompanyUserControl()
             }
         }
-        .editCompanyUserCard()
+        .editCompanyUserCard(light: BackgroundStyle())
     }
 
     private var userInfoCard: some View {
@@ -186,7 +185,7 @@ struct EditCompanyUserView: View {
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .editCompanyUserCard()
+        .editCompanyUserCard(light: BackgroundStyle())
     }
 
     @ViewBuilder
@@ -237,30 +236,25 @@ struct EditCompanyUserView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
+    @MainActor
     private func saveChanges() async {
-        guard let company = masterDataManager.currentCompany else { return }
+        guard !isSaving, hasChanges, let company = masterDataManager.currentCompany else { return }
+        isSaving = true
+        defer { isSaving = false }
 
         do {
-            try await VM.updateCompanyUser(
+            let savedUser = try await VM.updateCompanyUser(
                 companyId: company.id,
                 user: companyUser,
-                userId: companyUser.userId,
-                userName: companyUser.userName,
-                roleId: selectedRole.id,
-                roleName: selectedRole.name,
-                dateCreated: companyUser.dateCreated,
+                role: VM.roleList.first { $0.id == selectedRoleId },
                 status: status,
                 workerType: workerType
             )
 
-            companyUser.roleId = selectedRole.id
-            companyUser.roleName = selectedRole.name
-            companyUser.status = status
-            companyUser.workerType = workerType
-            alertMessage = "Team member updated."
-            showAlert = true
+            onSave(savedUser)
+            dismiss()
         } catch {
-            alertMessage = "Could not update team member."
+            alertMessage = error.userFacingMessage
             showAlert = true
             print(error)
         }
@@ -268,12 +262,12 @@ struct EditCompanyUserView: View {
 }
 
 private extension View {
-    func editCompanyUserCard(material: Bool = false) -> some View {
-        self
-            .padding(16)
+    func editCompanyUserCard<LightStyle: ShapeStyle>(light: LightStyle) -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                WorkspaceCardBackground(light: light),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
     }
 
@@ -286,6 +280,6 @@ private extension View {
 
 struct EditCompanyUserView_Previews: PreviewProvider {
     static var previews: some View {
-        EditCompanyUserView(dataService: MockDataService(), tech:CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active,workerType: .contractor))
+        EditCompanyUserView(dataService: MockDataService(), tech: CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active, workerType: .contractor)) { _ in }
     }
 }

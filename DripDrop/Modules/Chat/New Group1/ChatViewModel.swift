@@ -85,9 +85,8 @@ final class ChatViewModel:ObservableObject{
             publicToCompanyId: publicToCompanyId,
             lastMessageKind: .text
         )
-        try await dataService.uploadChat(chat: chat)
-        //Send Message
-        try await dataService.sendMessage(message: Message(id: UUID().uuidString, senderName: senderName, senderId: userId, message: message, read: false, dateSent: Date(), chatId: chatId, senderCompanyId: companyId))
+        let firstMessage = Message(id: UUID().uuidString, senderName: senderName, senderId: userId, message: message, read: false, dateSent: Date(), chatId: chatId, senderCompanyId: companyId)
+        try await dataService.sendFirstMessage(message: firstMessage, chat: chat)
     }
     func sendNewMessage(userId:String,senderName:String,message:String,chatId:String) async throws {
         let message = Message(id: UUID().uuidString, senderName: senderName, senderId: userId, message: message, read: false, dateSent: Date(), chatId: chatId)
@@ -223,6 +222,12 @@ final class ChatViewModel:ObservableObject{
              self?.listOfMessages = messages
         }
     }
+    func removeUnreadChatListeners() {
+        dataService.removeUnreadChatListeners()
+        unreadChatCount = nil
+        listOfUnreadChats = []
+    }
+
     func removeListenerForChats(){
         print("Removing Chat Listener")
 

@@ -119,6 +119,7 @@ final class CompanyUserDetailViewModel:ObservableObject{
     @Published private(set) var pendingInviteList: [Invite] = []
     
     @Published private(set) var companyUsers: [CompanyUser] = []
+    @Published private(set) var companyUser: CompanyUser?
     
     @Published private(set) var recentServiceStops: [ServiceStop] = []
     @Published private(set) var recentRoutes: [ActiveRoute] = []
@@ -134,13 +135,32 @@ final class CompanyUserDetailViewModel:ObservableObject{
     @Published private(set) var onboardingErrorMessage: String? = nil
     @Published private(set) var filesErrorMessage: String? = nil
     @Published var performaceHistoryList:[PerformaceHistory] = []
-    func onLoad(companyId:String,companyUser:CompanyUser) async throws{
+    func onLoad(companyId: String, companyUserId: String) async throws {
+        let companyUser = try await dataService.getCompanyUserById(companyId: companyId, companyUserId: companyUserId)
+        try Task.checkCancellation()
+        self.companyUser = companyUser
         self.specificTech = try await dataService.getOneUser(userId: companyUser.userId)
-        self.role = try await dataService.getSpecificRole(companyId: companyId, roleId: companyUser.roleId)
         self.performaceHistoryList = try await dataService.getPerformaceReivewByUserId(companyId: companyId, companyUserId: companyUser.id)
         await loadActivity(companyId: companyId, companyUser: companyUser)
         await loadOnboarding(companyId: companyId, companyUserId: companyUser.id)
         await loadFiles(companyId: companyId, companyUserId: companyUser.id)
+    }
+
+    func applySavedCompanyUser(_ companyUser: CompanyUser) {
+        self.companyUser = companyUser
+    }
+
+    func loadRole(companyId: String, roleId: String) async {
+        role = nil
+        guard !roleId.isEmpty else { return }
+        do {
+            let loadedRole = try await dataService.getSpecificRole(companyId: companyId, roleId: roleId)
+            try Task.checkCancellation()
+            role = loadedRole
+        } catch is CancellationError {
+        } catch {
+            print("Error loading company user role: \(error)")
+        }
     }
     func getPerformaceReivewByUserId(companyId:String,companyUserId:String) async throws {
         self.performaceHistoryList = try await dataService.getPerformaceReivewByUserId(companyId: companyId, companyUserId: companyUserId)
@@ -268,16 +288,15 @@ final class CompanyUserDetailViewModel:ObservableObject{
 struct CompanyUserDetailView: View {
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
-    @EnvironmentObject var techListVM: TechListViewModel
 
     @StateObject var VM: CompanyUserDetailViewModel
 
     init(dataService: any ProductionDataServiceProtocol, companyUserId: String) {
         _VM = StateObject(wrappedValue: CompanyUserDetailViewModel(dataService: dataService))
-        _companyUserId = State(wrappedValue: companyUserId)
+        self.companyUserId = companyUserId
     }
 
-    @State var companyUserId: String
+    let companyUserId: String
 
     @State private var showSheet: Bool = false
     @State var showNewPerformaceHistory: Bool = false
@@ -289,7 +308,8 @@ struct CompanyUserDetailView: View {
     @State var tech: DBUser? = nil
 
     private var companyUser: CompanyUser? {
-        techListVM.companyUsers.first { $0.id == companyUserId }
+        guard VM.companyUser?.id == companyUserId else { return nil }
+        return VM.companyUser
     }
 
     var body: some View {
@@ -307,7 +327,6 @@ struct CompanyUserDetailView: View {
                 .padding(.bottom, 24)
             }
         }
-        .navigationTitle(VM.specificTech == nil ? "Team Member" : "\(VM.specificTech?.firstName ?? "") \(VM.specificTech?.lastName ?? "")")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
@@ -321,11 +340,12 @@ struct CompanyUserDetailView: View {
                         .background(Color.accentColor.opacity(0.14), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(companyUser == nil)
             }
         }
         .sheet(isPresented: $showSheet) {
             if let companyUser {
-                EditCompanyUserView(dataService: dataService, tech: companyUser)
+                EditCompanyUserView(dataService: dataService, tech: companyUser, onSave: VM.applySavedCompanyUser)
             }
         }
         .sheet(isPresented: $seePermissions) {
@@ -333,17 +353,19 @@ struct CompanyUserDetailView: View {
                 CompanyRoleLoadingView(roleId: companyUser.roleId)
             }
         }
-        .task {
+        .task(id: [masterDataManager.currentCompany?.id ?? "", companyUserId]) {
+            guard let companyId = masterDataManager.currentCompany?.id else { return }
             do {
-                if let companyUser, let company = masterDataManager.currentCompany {
-                    try await VM.onLoad(companyId: company.id, companyUser: companyUser)
-                } else {
-                    print("Company User Error")
-                }
+                try await VM.onLoad(companyId: companyId, companyUserId: companyUserId)
+            } catch is CancellationError {
             } catch {
                 print("Error Getting DetailView")
                 print(error)
             }
+        }
+        .task(id: [masterDataManager.currentCompany?.id ?? "", companyUser?.roleId ?? ""]) {
+            guard let companyId = masterDataManager.currentCompany?.id else { return }
+            await VM.loadRole(companyId: companyId, roleId: companyUser?.roleId ?? "")
         }
     }
 }
@@ -351,86 +373,18 @@ struct CompanyUserDetailView: View {
 extension CompanyUserDetailView {
 
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                profileImage
+        let subtitle = companyUser.map {
+            [$0.roleName, $0.status.rawValue].filter { !$0.isEmpty }.joined(separator: " · ")
+        } ?? ""
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(displayName)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    if let companyUser {
-                        Text(companyUser.roleName)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if let tech = VM.specificTech {
-                        Text(tech.email)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                if let companyUser {
-                    statusBadge(companyUser.status)
-
-                    Label(companyUser.workerType.rawValue, systemImage: "person.crop.circle.badge.checkmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-
-                    Label(fullDate(date: companyUser.dateCreated), systemImage: "calendar")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    var profileImage: some View {
-        ZStack {
-            Circle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(width: UIDevice.isIPhone ? 72 : 92, height: UIDevice.isIPhone ? 72 : 92)
-
-            if let imageLink = VM.specificTech?.photoUrl,
-               let url = URL(string: imageLink) {
-                AsyncImage(url: url) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: UIDevice.isIPhone ? 66 : 86, height: UIDevice.isIPhone ? 66 : 86)
-                        .clipShape(Circle())
-                } placeholder: {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: UIDevice.isIPhone ? 58 : 76))
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: UIDevice.isIPhone ? 58 : 76))
-                    .foregroundStyle(.secondary)
-            }
-        }
+        return WorkspaceIdentityHeader(
+            title: displayName,
+            eyebrow: "Team Member",
+            subtitle: subtitle,
+            systemImage: "person.crop.circle",
+            compact: true,
+            imageURL: VM.specificTech?.photoUrl.flatMap(URL.init(string:))
+        )
     }
 
     var screenPickerCard: some View {
@@ -1337,6 +1291,19 @@ extension CompanyUserDetailView {
 
     var filesContent: some View {
         VStack(spacing: 14) {
+            if let companyId = masterDataManager.currentCompany?.id, let companyUser,
+               masterDataManager.hasCompanyPermission("268") || masterDataManager.hasCompanyPermission("274") {
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeader("Attachments", systemImage: "paperclip")
+                    ProfileAttachmentsView(
+                        profile: dataService.companyUserDoc(companyId: companyId, companyUserId: companyUser.id),
+                        canEdit: masterDataManager.hasCompanyPermission("274")
+                    )
+                    .id("\(companyId)/\(companyUser.id)")
+                }
+                .padding(16)
+                .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
             filesStatsCard
             savedFilesCard
         }
@@ -1674,26 +1641,6 @@ extension CompanyUserDetailView {
                 .padding(12)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-    }
-
-    func statusBadge(_ status: CompanyUserStatus) -> some View {
-        let color: Color = {
-            switch status {
-            case .active:
-                return Color.poolGreen
-            case .pending:
-                return Color.orange
-            case .past:
-                return Color.red
-            }
-        }()
-
-        return Text(status.rawValue)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(color.opacity(0.12), in: Capsule())
     }
 
     func emptyState(title: String, message: String, systemImage: String) -> some View {

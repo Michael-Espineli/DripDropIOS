@@ -454,7 +454,7 @@ extension Route:View {
         case .feed(dataService: let dataService):
             Text("User")
         case .chats(dataService: let dataService):
-            ChatListView(dataService: dataService)
+            MessagingDestination { ChatListView(dataService: dataService) }
         case .equipmentList(dataService: let dataService):
             EquipmentList(dataService: dataService)
         case .poolEquipmentScanner(dataService: let dataService):
@@ -482,7 +482,7 @@ extension Route:View {
         case .rateSheet(user: let user, dataService: let dataService):
             TechRateSheet(tech: user)
         case .chat(chat: let chat, dataService: let dataService):
-            ChatDetailView(dataService:dataService,chat:chat)
+            MessagingDestination { ChatDetailView(dataService: dataService, chat: chat) }
         case .repairRequest(repairRequest: let repairRequest, dataService: let dataService):
             RepairRequestDetailView(dataService: dataService,repairRequest: repairRequest)
         case .customer(customer: let customer, dataService: let dataService):
@@ -669,7 +669,7 @@ extension Route:View {
         case .createCompanyView(dataService: let dataService):
             CreateCompanyView(dataService: dataService)
         case .initiateChat(dataService: let dataService, userId: let userId):
-            ChatInitiationView(dataService: dataService, otherParticipantId: userId)
+            MessagingDestination { ChatInitiationView(dataService: dataService, otherParticipantId: userId) }
         case .manageTermsTemplates(dataService: let dataService):
             TermsTemplateList(dataService: dataService)
         case .termsTemplateDetailView(dataService: let dataService, termsTemplate: let termsTemplate):

@@ -89,6 +89,7 @@ struct VehicalDetailView: View {
             if let vehical {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
+                        vehicleHeader(vehical)
                         vehicleSummaryCard(vehical)
                         recentTripsSection(vehical)
                         Color.clear.frame(height: 24)
@@ -106,7 +107,7 @@ struct VehicalDetailView: View {
                     }
                 }
         }
-        .navigationTitle(vehical?.nickName.isEmpty == false ? vehical?.nickName ?? "Vehicle" : "Vehicle")
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: vehical?.id) {
             if let currentCompany = masterDataManager.currentCompany, let vehical {
@@ -125,29 +126,20 @@ struct VehicalDetailView: View {
 }
 
 extension VehicalDetailView {
+    private func vehicleHeader(_ vehical: Vehical) -> some View {
+        WorkspaceIdentityHeader(
+            title: vehical.nickName.isEmpty ? "Unnamed Vehicle" : vehical.nickName,
+            eyebrow: "Fleet Vehicle",
+            subtitle: vehicleDescription(for: vehical),
+            systemImage: vehicleIconName(for: vehical),
+            compact: true
+        )
+    }
+
     func vehicleSummaryCard(_ vehical: Vehical) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: vehicleIconName(for: vehical))
-                    .font(.title.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 58, height: 58)
-                    .background(Color.poolBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(vehical.nickName.isEmpty ? "Unnamed Vehicle" : vehical.nickName)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.primary)
-
-                    Text(vehicleDescription(for: vehical).isEmpty ? vehical.vehicalType.rawValue : vehicleDescription(for: vehical))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    statusBadge(vehical.status)
-                }
-
-                Spacer()
-            }
+        WorkspacePanel(title: "Vehicle Details", systemImage: "info.circle") {
+            statusBadge(vehical.status)
+                .accessibilityLabel("Status: \(vehical.status.rawValue)")
 
             HStack(spacing: 8) {
                 detailMetric("Miles", mileageText(vehical.miles), "gauge.with.dots.needle.bottom.50percent")
@@ -159,8 +151,6 @@ extension VehicalDetailView {
                 detailMetric("Type", vehical.vehicalType.rawValue, "car")
             }
         }
-        .padding(16)
-        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     func recentTripsSection(_ vehical: Vehical) -> some View {

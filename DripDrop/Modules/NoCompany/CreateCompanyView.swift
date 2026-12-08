@@ -35,154 +35,52 @@ struct CreateCompanyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                Text("Create Your Company")
-                    .font(.title)
-                    .bold()
-
-                Text("All companies start on our Free plan. Fill in the details below to get set up.")
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Create Company", systemImage: "building.2")
+                Text("All companies start on the Free plan.")
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !vm.errorMessage.isEmpty {
-                    if vm.errorMessage == "Successfully Created Company" {
-                        Text(vm.errorMessage)
-                            .foregroundColor(.green)
-                            .padding(8)
-                            .frame(maxWidth: .infinity)
-                            .background(Color.green.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        
-                    } else {
-                        Text(vm.errorMessage)
-                            .foregroundColor(.red)
-                            .padding(8)
-                            .frame(maxWidth: .infinity)
-                            .background(Color.red.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
+                    let succeeded = vm.errorMessage == "Successfully Created Company"
+                    Label(vm.errorMessage, systemImage: succeeded ? "checkmark.circle" : "exclamationmark.circle")
+                        .font(.subheadline)
+                        .foregroundStyle(succeeded ? Color.poolGreen : Color.poolRed)
+                        .modifier(WorkspacePanelSurface())
                 }
 
-                Group {
-                    TextField("Company Name", text: $vm.name)
-                        .textContentType(.organizationName)
-                        .textInputAutocapitalization(.words)
-                        .padding()
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-
-                    // Replace AddressAutocompleteView with your component
-                    AddressAutocompleteView(
-//                        text: $vm.addressQuery,
-                        text: $addressQuery,
-                        selectedAddress: $vm.address
-                    )
-//                        .frame(height: 48)
-//                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-                    PhoneNumberField("Phone Number", text: $vm.phoneNumber, showsValidation: true)
-                        .padding()
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-
-                    HStack(spacing: 8) {
-                        TextField("Email Address", text: $vm.email)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-
-                        Button("Use My Email") {
-                            vm.useUserEmail()
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.gray.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField("Website URL (Optional)", text: $vm.websiteURL)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-
-                        Button {
-                            Task { await vm.paste(into: \.websiteURL) }
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .padding(12)
-                        }
-                        .background(Color.gray.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField("Yelp URL (Optional)", text: $vm.yelpURL)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-
-                        Button {
-                            Task { await vm.paste(into: \.yelpURL) }
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .padding(12)
-                        }
-                        .background(Color.gray.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Service Zip Codes (Separate with commas)")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                        TextField("e.g., 90210, 10001", text: $vm.serviceZipCodes)
-                            .keyboardType(.numbersAndPunctuation)
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Services Offered")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                        Button {
-                            showServicesPicker = true
-                        } label: {
-                            HStack {
-                                Text(vm.selectedServices.isEmpty ? "Select services..." :
-                                     vm.selectedServices.map { $0.label }.joined(separator: ", "))
-                                    .foregroundColor(vm.selectedServices.isEmpty ? .secondary : .primary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
-                        }
-                    }
-                }
-
+                companyDetails
+                serviceDetails
+            }
+            .padding(14)
+            .frame(maxWidth: 600)
+            .frame(maxWidth: .infinity)
+            .disabled(vm.isLoading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(vm.isLoading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: vm.isLoading ? nil : { dismiss() }) {
                 Button {
                     Task { await vm.submit(dbUser: masterDataManager.user) }
                 } label: {
-                    Text(vm.isLoading ? "Creating Company..." : "Create Company")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .foregroundColor(.white)
-                        .background(vm.isLoading ? Color.blue.opacity(0.6) : Color.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    if vm.isLoading {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Creating Company…")
+                        }
+                    } else {
+                        Label("Create Company", systemImage: "plus")
+                    }
                 }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
                 .disabled(vm.isLoading)
             }
-            .padding()
         }
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showServicesPicker) {
             MultiSelectServicesView(
                 allOptions: availableServices,
@@ -207,9 +105,81 @@ struct CreateCompanyView: View {
 //            onSuccessNavigate?(id)
 //        }
     }
-}
+    private var companyDetails: some View {
+        WorkspacePanel(title: "Company Details", systemImage: "building.2") {
+            WorkspaceEditField(title: "Company Name") {
+                TextField("Company name", text: $vm.name)
+                    .textContentType(.organizationName)
+                    .textInputAutocapitalization(.words)
+            }
+            WorkspaceEditField(title: "Address") {
+                AddressAutocompleteView(text: $addressQuery, selectedAddress: $vm.address)
+            }
+            WorkspaceEditField(title: "Phone Number") {
+                PhoneNumberField("Phone number", text: $vm.phoneNumber, showsValidation: true)
+            }
+            WorkspaceEditField(title: "Email") {
+                TextField("Email address", text: $vm.email)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            Button("Use My Email") { vm.useUserEmail() }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
 
-// Replace this with your own address autocomplete implementation
+            websiteField("Website URL (Optional)", binding: $vm.websiteURL, keyPath: \.websiteURL)
+            websiteField("Yelp URL (Optional)", binding: $vm.yelpURL, keyPath: \.yelpURL)
+        }
+    }
+
+    private var serviceDetails: some View {
+        WorkspacePanel(title: "Services", systemImage: "checklist") {
+            WorkspaceEditField(title: "Service ZIP Codes") {
+                TextField("e.g., 90210, 10001", text: $vm.serviceZipCodes)
+                    .keyboardType(.numbersAndPunctuation)
+                    .accessibilityHint("Separate ZIP codes with commas.")
+            }
+
+            Button {
+                showServicesPicker = true
+            } label: {
+                HStack {
+                    Text(vm.selectedServices.isEmpty ? "Select Services" : vm.selectedServices.map(\.label).joined(separator: ", "))
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.secondary)
+                }
+                .modifier(WorkspaceInputSurface())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func websiteField(_ title: String, binding: Binding<String>,
+                              keyPath: ReferenceWritableKeyPath<CreateCompanyViewModel, String>) -> some View {
+        WorkspaceEditField(title: title) {
+            HStack(spacing: 8) {
+                TextField("https://", text: binding)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+
+                Button {
+                    Task { await vm.paste(into: keyPath) }
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .frame(minWidth: 36, minHeight: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Paste \(title)")
+            }
+        }
+    }
+
+}
 
 struct MultiSelectServicesView: View {
     let allOptions: [ServiceOption]
@@ -237,9 +207,14 @@ struct MultiSelectServicesView: View {
                             }
                         }
                     }
+                    .listRowBackground(Rectangle().fill(WorkspaceCardBackground(light: BackgroundStyle())))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.listColor.ignoresSafeArea())
             .navigationTitle("Select Services")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

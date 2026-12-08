@@ -586,7 +586,7 @@ private extension ServiceStopDetailView2 {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(Color(.separator).opacity(0.25), lineWidth: 1)
@@ -689,7 +689,7 @@ private extension ServiceStopDetailView2 {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func defaultTab(for stop: ServiceStop) -> String {
@@ -856,7 +856,8 @@ private extension ServiceStopDetailView2 {
     }
 
     var finishTab: some View {
-        recap
+        // Keep the recap's view type out of each category's tab hierarchy.
+        AnyView(recap)
             .tabItem {
                 Image(systemName: "checkerboard.rectangle")
                 Text("Finish")
@@ -1476,7 +1477,7 @@ private struct ServiceStopFollowUpView: View {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var loadingCard: some View {
@@ -1486,7 +1487,7 @@ private struct ServiceStopFollowUpView: View {
             Spacer()
         }
         .padding(.vertical, 28)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var emptyCard: some View {
@@ -1532,7 +1533,7 @@ private struct ServiceStopFollowUpView: View {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func followUpRow(_ item: ServiceStopFollowUpItem) -> some View {
@@ -6183,7 +6184,7 @@ extension ServiceStopDetailView2 {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func recapChip(_ title: String, systemImage: String) -> some View {
@@ -6746,13 +6747,16 @@ extension ServiceStopDetailView2 {
         title: String,
         systemImage: String,
         @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    ) -> AnyView {
+        let section = VStack(alignment: .leading, spacing: 14) {
             sectionHeader(title, systemImage: systemImage)
             content()
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+        // The combined section types can exhaust the main thread's stack when SwiftUI builds the recap.
+        return AnyView(section)
     }
 
     private func sectionHeader(_ title: String, systemImage: String) -> some View {

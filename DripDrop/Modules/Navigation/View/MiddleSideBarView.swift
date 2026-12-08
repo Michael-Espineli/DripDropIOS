@@ -78,7 +78,7 @@ struct MiddleSidebarView: View {
                 case .companyProfile:
                    Text("Company Profile View")
                 case .chat:
-                    ChatListView(dataService: dataService)
+                    MessagingDestination { ChatListView(dataService: dataService) }
                 case .repairRequest:
                     RepairRequestListView(dataService: dataService)
                 case .marketPlace:

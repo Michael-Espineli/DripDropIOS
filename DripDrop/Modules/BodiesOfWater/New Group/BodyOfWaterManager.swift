@@ -43,7 +43,7 @@ struct BodyOfWater:Identifiable, Codable,Equatable,Hashable{
     var depth:[String]?
     var width:[String]?
     var photoUrls:[DripDropStoredImage]?
-    var lastFilled:Date
+    var lastFilled: Date?
     var fieldSurveyProfile: FieldSurveyWaterProfile?
     var isActive:Bool
     init(
@@ -59,7 +59,7 @@ struct BodyOfWater:Identifiable, Codable,Equatable,Hashable{
         depth : [String]? = nil,
         width : [String]? = nil,
         photoUrls : [DripDropStoredImage]? = nil,
-        lastFilled : Date,
+        lastFilled: Date?,
         isActive : Bool
 
     ){

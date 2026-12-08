@@ -81,48 +81,16 @@ struct JobTemplateSettingsView: View {
     }
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Job Templates")
-                        .font(.title3.weight(.semibold))
-
-                    Text("Reusable job plans with planned stops, tasks, materials, pricing, and labor snapshots.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-
-                Image(systemName: "square.stack.3d.up")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(.thinMaterial, in: Circle())
-            }
-
-            HStack(spacing: 10) {
-                JobTemplateSettingsChip(
-                    title: "Active",
-                    value: "\(VM.activeTemplateCount)",
-                    systemImage: "checkmark.circle"
-                )
-
-                JobTemplateSettingsChip(
-                    title: "Locked",
-                    value: "\(VM.lockedTemplateCount)",
-                    systemImage: "lock"
-                )
-
-                JobTemplateSettingsChip(
-                    title: "Total",
-                    value: "\(VM.jobTemplates.count)",
-                    systemImage: "doc.text"
-                )
-            }
-        }
-        .jobTemplateSettingsCard()
+        WorkspaceListHeader(
+            title: "Job Templates",
+            subtitle: "Reusable job plans with stops, tasks, materials, and pricing.",
+            systemImage: "square.stack.3d.up",
+            metrics: [
+                .init(title: "Total", value: VM.jobTemplates.count.formatted(), tint: .poolBlue),
+                .init(title: "Active", value: VM.activeTemplateCount.formatted(), tint: .poolGreen),
+                .init(title: "Locked", value: VM.lockedTemplateCount.formatted(), tint: .orange)
+            ]
+        )
     }
 
     private var loadingCard: some View {
@@ -212,32 +180,6 @@ struct JobTemplateSettingsView: View {
         }
 
         await VM.load(companyId: company.id)
-    }
-}
-private struct JobTemplateSettingsChip: View {
-    let title: String
-    let value: String
-    let systemImage: String
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 private extension View {

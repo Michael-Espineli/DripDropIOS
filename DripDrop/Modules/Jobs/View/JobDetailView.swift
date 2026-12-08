@@ -276,7 +276,6 @@ struct JobDetailView: View {
         }
 
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Job Id: \(job.internalId)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -582,24 +581,13 @@ struct JobDetailView: View {
 
 extension JobDetailView {
     private var jobDetailSummaryHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WorkspaceSectionHeading(
-                title: job.type.isEmpty ? "Job \(job.internalId)" : job.type,
-                systemImage: "briefcase"
-            )
-            if !job.customerName.isEmpty {
-                Text(job.customerName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    compactJobDetailChip(title: job.operationStatus.rawValue, systemImage: operationStatusIcon(job.operationStatus), tint: jobDetailOperationTint(job.operationStatus))
-                    compactJobDetailChip(title: job.billingStatus.rawValue, systemImage: billingStatusIcon(job.billingStatus), tint: jobDetailBillingTint(job.billingStatus))
-                }
-            }
-        }
-        .modifier(WorkspacePanelSurface())
+        WorkspaceIdentityHeader(
+            title: job.type.isEmpty ? "Job" : job.type,
+            eyebrow: job.internalId.isEmpty ? "Job Details" : job.internalId,
+            subtitle: job.customerName,
+            systemImage: "briefcase",
+            compact: true
+        )
     }
 
     private var jobDetailTabs: some View {
@@ -652,16 +640,6 @@ extension JobDetailView {
         default:
             return false
         }
-    }
-
-    private func compactJobDetailChip(title: String, systemImage: String, tint: Color) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(tint.opacity(0.10), in: Capsule())
     }
 
     private var commentsToolbarButton: some View {
@@ -723,14 +701,6 @@ extension JobDetailView {
         }
     }
 
-    private func jobDetailOperationTint(_ status: JobOperationStatus) -> Color {
-        WorkspaceTone.jobStatusTone(status.rawValue).accent
-    }
-
-    private func jobDetailBillingTint(_ status: JobBillingStatus) -> Color {
-        WorkspaceTone.jobStatusTone(status.rawValue).accent
-    }
-    
     // MARK: info
     var info: some View {
         JobDashboardView(

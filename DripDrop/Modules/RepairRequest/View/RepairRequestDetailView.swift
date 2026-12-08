@@ -380,6 +380,7 @@ struct RepairRequestDetailView: View {
             EditRepairRequest(dataService: dataService, repairRequest: VM.repairRequest)
         })
         .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if masterDataManager.hasCompanyPermission("34") {
@@ -416,35 +417,13 @@ struct RepairRequestDetailView: View {
     }
 }
 extension RepairRequestDetailView {
-    var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            WorkspaceIdentityHeader(title: "Repair Request", eyebrow: "Company operations", subtitle: "Customer: \(repairRequest.customerName) · Requester: \(repairRequest.requesterName)", systemImage: "wrench.and.screwdriver")
-
-            HStack(alignment: .top, spacing: 12) {
-
-
-                Spacer()
-
-                statusChip
-            }
-
-            HStack(spacing: 8) {
-                contextChip(fullDate(date: repairRequest.date), systemImage: "calendar")
-
-                if !VM.jobIdList.isEmpty {
-                    contextChip("\(VM.jobIdList.count) Jobs", systemImage: "briefcase")
-                }
-
-                if !VM.photoUrls.isEmpty {
-                    contextChip("\(VM.photoUrls.count) Photos", systemImage: "photo")
-                }
-
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    private var header: some View {
+        WorkspaceIdentityHeader(
+            title: repairRequest.customerName.isEmpty ? "Customer Not Listed" : repairRequest.customerName,
+            eyebrow: "Repair Request",
+            systemImage: "wrench.and.screwdriver",
+            compact: true
+        )
     }
 
     var formCard: some View {
@@ -787,28 +766,8 @@ extension RepairRequestDetailView {
         .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    var statusChip: some View {
-        let tint = statusTint(VM.status)
-
-        return Text(VM.status.displayName)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(tint.opacity(0.14), in: Capsule())
-    }
-
     func sectionHeader(_ title: String, systemImage: String) -> some View {
         WorkspaceSectionHeading(title: title, systemImage: systemImage)
-    }
-
-    func contextChip(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.thinMaterial, in: Capsule())
     }
 
     func detailRow(title: String, value: String, systemImage: String) -> some View {

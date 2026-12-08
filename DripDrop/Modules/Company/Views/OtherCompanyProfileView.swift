@@ -16,16 +16,24 @@ struct OtherCompanyProfileView: View {
     @State private var isSaving = false
     @State private var actionError: String?
 
-    private let company: Company
+    private let profileCompany: Company
     private let dataService: any ProductionDataServiceProtocol
 
     init(dataService: any ProductionDataServiceProtocol, company: Company) {
-        self.company = company
+        profileCompany = company
         self.dataService = dataService
-        _VM = StateObject(wrappedValue: OtherCompanyProfileViewModel(dataService: dataService, company: company))
+        _VM = StateObject(wrappedValue: OtherCompanyProfileViewModel(dataService: dataService))
     }
 
-    private var isOwnCompany: Bool { masterDataManager.currentCompany?.id == company.id }
+    private var isOwnCompany: Bool { masterDataManager.currentCompany?.id == profileCompany.id }
+    private var canEditProfile: Bool { isOwnCompany && masterDataManager.canEditCompanyInfo }
+
+    private var company: Company {
+        if let current = masterDataManager.currentCompany, current.id == profileCompany.id {
+            return current
+        }
+        return profileCompany
+    }
 
     private var savedBusiness: AssociatedBusiness? {
         let saved = masterDataManager.currentCompany == nil ? VM.savedBuisnessList : VM.buisnessList
@@ -33,7 +41,7 @@ struct OtherCompanyProfileView: View {
     }
 
     private var services: [String] {
-        Array(Set(company.services.filter { !$0.isEmpty })).sorted()
+        company.serviceLabels.sorted()
     }
 
     private var zipCodes: [String] {
@@ -50,7 +58,7 @@ struct OtherCompanyProfileView: View {
                     imageURL: webURL(company.photoUrl ?? "")
                 )
 
-                if webURL(company.websiteURL) != nil || (!isOwnCompany && masterDataManager.user != nil) {
+                if canEditProfile || webURL(company.websiteURL) != nil || (!isOwnCompany && masterDataManager.user != nil) {
                     contacts
                 }
                 servicesSection
@@ -79,7 +87,9 @@ struct OtherCompanyProfileView: View {
         }
         .task {
             await VM.loadReviewsIfNeeded()
-            await VM.geocodeServiceZipCodes()
+        }
+        .task(id: zipCodes) {
+            await VM.geocodeServiceZipCodes(zipCodes)
         }
     }
 
@@ -99,11 +109,20 @@ struct OtherCompanyProfileView: View {
 
     @ViewBuilder
     private var contactActions: some View {
-        if !isOwnCompany, masterDataManager.user != nil {
-            NavigationLink(value: Route.initiateChat(dataService: dataService, userId: company.id)) {
-                Label("Message", systemImage: "bubble")
+        if canEditProfile {
+            NavigationLink {
+                SimpleCompanyInfoView(dataService: dataService, startEditing: true)
+            } label: {
+                Label("Edit Company Info", systemImage: "pencil")
             }
             .buttonStyle(WorkspaceOutlinedButtonStyle())
+        } else if !isOwnCompany, masterDataManager.user != nil {
+            if masterDataManager.messagingEnabled {
+                NavigationLink(value: Route.initiateChat(dataService: dataService, userId: company.id)) {
+                    Label("Message", systemImage: "bubble")
+                }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+            }
 
             Button {
                 Task { await toggleSavedBusiness() }

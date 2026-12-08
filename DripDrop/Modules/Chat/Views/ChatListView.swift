@@ -19,6 +19,7 @@ struct ChatListView: View {
         _chatVM = StateObject(wrappedValue: ChatViewModel(dataService: dataService))
     }
     @State var searchTerm:String = ""
+    @State private var showsSearch = false
     @State var chatList:[Chat] = []
     
     private var filteredChats: [Chat] {
@@ -41,13 +42,16 @@ struct ChatListView: View {
             Color.listColor.ignoresSafeArea()
             VStack(spacing: 0) {
                 messagesHeader
-                searchField
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
+                if showsSearch {
+                    ListActionSearchField(prompt: "Search messages", text: $searchTerm)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                }
                 list
             }
             composeDock
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Messages")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -96,6 +100,7 @@ extension ChatListView {
 
                     Color.clear.frame(height: 120)
                 }
+                .scrollDismissesKeyboard(.interactively)
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 10) {
@@ -112,32 +117,14 @@ extension ChatListView {
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
         }
     }
 
     private var messagesHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 48, height: 48)
-                    .background(Color.poolBlue.opacity(0.14), in: Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Messages")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(messagesListSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-            }
+            WorkspaceSectionHeading(title: messagesListSubtitle, systemImage: "bubble.left.and.bubble.right")
 
             HStack(spacing: 8) {
                 messagesSummaryMetric(
@@ -159,43 +146,10 @@ extension ChatListView {
                 )
             }
         }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface())
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 10)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            TextField("Search messages", text: $searchTerm)
-                .submitLabel(.search)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-
-            if !searchTerm.isEmpty {
-                Button(action: { searchTerm = "" }) {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .font(.subheadline)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
     }
 
     private var messagesEmptyState: some View {
@@ -241,31 +195,28 @@ extension ChatListView {
                 .buttonStyle(.plain)
             }
         }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     private var composeDock: some View {
-        Button(action: {
-            showNewChatSheet.toggle()
-        }, label: {
-            mobileDockIcon(systemName: "square.and.pencil", tint: .poolGreen)
-        })
-        .buttonStyle(.plain)
-        .padding(7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .padding(.trailing, 14)
-        .padding(.bottom, UIDevice.isIPhone ? 18 : 14)
-        .accessibilityLabel("New Message")
-        .sheet(isPresented: $showNewChatSheet, content: {
+        ListActionDock {
+            Button {
+                showsSearch.toggle()
+                if !showsSearch { searchTerm = "" }
+            } label: {
+                ListActionIcon(.search, isSelected: showsSearch, title: "Search Messages")
+            }
+            Button {
+                showNewChatSheet = true
+            } label: {
+                ListActionIcon(.add, title: "New Message")
+            }
+        }
+        .sheet(isPresented: $showNewChatSheet) {
             NavigationStack {
                 AddNewChatView(dataService: dataService, receivedCustomer: nil)
             }
-        })
+        }
     }
 
     private func messagesSummaryMetric(title: String, value: String, tint: Color) -> some View {
@@ -286,20 +237,8 @@ extension ChatListView {
         .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func mobileDockIcon(systemName: String, tint: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(tint)
-            .frame(width: 40, height: 40)
-            .background(tint.opacity(0.13), in: Circle())
-    }
-
     private var messagesListSubtitle: String {
-        if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "\(chatVM.listOfChats.count) message thread\(chatVM.listOfChats.count == 1 ? "" : "s") for this workspace."
-        }
-
-        return "Search results for \"\(searchTerm)\"."
+        masterDataManager.currentCompany?.name ?? "Conversations"
     }
 
     private var unreadMessagesCount: Int {
@@ -331,6 +270,22 @@ extension ChatListView {
             } else {
                 masterDataManager.selectedChat = chat
             }
+        }
+    }
+}
+
+
+struct MessagingDestination<Content: View>: View {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if masterDataManager.messagingEnabled {
+            content()
+        } else if !masterDataManager.featureFlagsLoaded {
+            ProgressView()
+        } else {
+            Label("Messages are unavailable", systemImage: "message")
         }
     }
 }

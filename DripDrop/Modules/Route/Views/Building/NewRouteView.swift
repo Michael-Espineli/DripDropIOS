@@ -14,6 +14,7 @@ struct NewRouteView: View {
         self.route = route
     }
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var masterDataManager : MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
     @EnvironmentObject var routeBoardVM: RouteBoardViewModel
@@ -23,53 +24,36 @@ struct NewRouteView: View {
     let route: RecurringRoute?
     @State private var editorInitialized = false
     @State private var editorCompanyId: String?
-    
+
+    private var isEditing: Bool {
+        editorInitialized ? routeBoardVM.currentSelectedRoute != nil : route != nil
+    }
+
     var body: some View {
-        ZStack {
-            Color.listColor.ignoresSafeArea()
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(routeBoardVM.currentSelectedRoute == nil ? "New Route" : "Edit Route")
-                                .font(.title3.weight(.semibold))
-                            Text(routeBoardVM.newSelectedDay.rawValue)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(action: {
-                            
-                            dismiss()
-                            
-                        }, label: {
-                            Image(systemName: "xmark")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 34, height: 34)
-                                .background(.thinMaterial, in: Circle())
-                        })
-                        .disabled(routeBoardVM.isLoading)
-                    }
-
-                    form.disabled(routeBoardVM.isLoading)
-                    // Add some space so the bottom button bar doesn’t cover content
-                    Color.clear.frame(height: 70)
-                }
-                .padding(12)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(
+                    title: isEditing ? "Edit Route" : "New Route",
+                    systemImage: "map",
+                    subtitle: (editorInitialized ? routeBoardVM.newSelectedDay : day).rawValue
+                )
+                technical
+                assignment
+                info
             }
-
-            VStack {
-                Spacer()
-                button
-            }
-
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .disabled(routeBoardVM.isLoading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .overlay {
             if routeBoardVM.isLoading {
                 loadingOverlay
             }
         }
-        .foregroundColor(Color.basicFontText)
+        .environment(\.workspaceUsesRaisedPanels, true)
         .interactiveDismissDisabled(routeBoardVM.isLoading)
         
         .alert(routeBoardVM.alertMessage, isPresented: $routeBoardVM.showAlert) {
@@ -100,61 +84,61 @@ extension NewRouteView {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(16)
-            .ddCard()
+            .modifier(WorkspacePanelSurface())
             .padding(24)
         }
     }
 
-    var button: some View {
-        HStack {
-            Button(action: {
-                Task {
-                    if await routeBoardVM.submitOrUpdateRoute(companyId: editorCompanyId) {
-                        dismiss()
-                    }
+    @ViewBuilder
+    private var actions: some View {
+        if isEditing {
+            WorkspaceEditActions(
+                isSaving: routeBoardVM.isLoading,
+                canSave: editorInitialized && routeBoardVM.canSaveRoute,
+                cancel: { dismiss() },
+                save: saveRoute
+            )
+        } else {
+            WorkspaceCreateActionBar(cancel: routeBoardVM.isLoading ? nil : { dismiss() }) {
+                Button(action: saveRoute) {
+                    Label("Create Route", systemImage: "checkmark")
                 }
-            }, label: {
-                Text(routeBoardVM.currentSelectedRoute == nil ? "Submit" : "Update")
-                    .frame(maxWidth: .infinity)
-                    .modifier(SubmitButtonModifier())
-            })
-            .disabled(!routeBoardVM.canSaveRoute)
-        }
-        .ddBottomBar()
-    }
-
-    var form: some View {
-        VStack(spacing: 12) {
-            technical.ddCard()
-            info.ddCard()
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(!editorInitialized || !routeBoardVM.canSaveRoute || routeBoardVM.isLoading)
+            }
         }
     }
 
-    var info: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recurring Stops").ddSectionHeader()
-                Spacer()
-                if !routeBoardVM.newRouteRecurringStops.isEmpty {
-                    Text("\(routeBoardVM.newRouteRecurringStops.count)")
-                        .font(.caption.weight(.semibold))
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 10)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                }
+    private func saveRoute() {
+        Task {
+            if await routeBoardVM.submitOrUpdateRoute(companyId: editorCompanyId) {
+                dismiss()
+            }
+        }
+    }
+
+    private var info: some View {
+        WorkspacePanel(title: "Recurring Stops", systemImage: "mappin.and.ellipse") {
+            if !routeBoardVM.newRouteRecurringStops.isEmpty {
+                Text("\(routeBoardVM.newRouteRecurringStops.count) linked stops")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 10) {
-                Button(action: {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                Button {
                     routeBoardVM.showCustomerPicker.toggle()
-                }, label: {
+                } label: {
                     Label(routeBoardVM.newRouteRecurringStops.isEmpty ? "Add First Customer" : "Add Another", systemImage: "plus.circle")
-                            .frame(maxWidth: .infinity)
-                            .padding(8)
-                            .background(Color.poolGray.opacity(0.1))
-                            .clipShape(Capsule())
-                })
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.horizontal, 8)
+                        .foregroundStyle(Color.poolBlue)
+                        .background(Color.poolBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
                 .sheet(isPresented: $routeBoardVM.showCustomerPicker) {
                     if let editorCompanyId {
                         RouteRecurringStopPickerView(
@@ -174,16 +158,15 @@ extension NewRouteView {
                 }
 
                 if !routeBoardVM.newRouteRecurringStops.isEmpty {
-                    Button(action: {
+                    Button {
                         routeBoardVM.showCustomerSheet.toggle()
-                    }, label: {
-                        
+                    } label: {
                         Label("View List", systemImage: "list.dash")
-                                .frame(maxWidth: .infinity)
-                                .padding(8)
-                                .background(Color.poolGray.opacity(0.1))
-                                .clipShape(Capsule())
-                    })
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 8)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
                     .sheet(isPresented: $routeBoardVM.showCustomerSheet) {
                         VStack {
                             HStack {
@@ -228,9 +211,8 @@ extension NewRouteView {
                         .presentationDetents([.medium, .large])
                     }
                 }
-
-                Spacer()
             }
+            .font(.subheadline.weight(.semibold))
 
             if routeBoardVM.unavailableEditorStopCount > 0 {
                 Text("\(routeBoardVM.unavailableEditorStopCount) linked stops could not be loaded.")
@@ -244,10 +226,8 @@ extension NewRouteView {
         }
     }
 
-    var technical: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Route Settings").ddSectionHeader()
-
+    private var technical: some View {
+        WorkspacePanel(title: "Route Settings", systemImage: "calendar") {
             DatePicker(selection: $routeBoardVM.startDate, displayedComponents: .date) {
                 Text("Start Date")
                     .foregroundStyle(.secondary)
@@ -262,93 +242,49 @@ extension NewRouteView {
                 }
             }
 
-            Text("Description")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            TextField("Description", text: $routeBoardVM.description)
-                .modifier(TextFieldModifier())
-
-            Divider().opacity(0.15)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Assignment").ddSectionHeader()
-
-                if let route = routeBoardVM.currentSelectedRoute {
-                    LabeledContent("Tech", value: routeBoardVM.technicianName(for: route))
-                    LabeledContent("Day", value: route.day.rawValue)
-                    Text("Use Assign Whole Route to change the technician or day.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker("Tech", selection: $routeBoardVM.editorTechnicianId) {
-                        Text("Select Technician").tag("")
-                        ForEach(routeBoardVM.companyUsers) { tech in
-                            Text(tech.userName).tag(routeBoardVM.technicianId(for: tech))
-                        }
-                    }
-                    .pickerStyle(.menu)
-
-                    Picker("Day", selection: $routeBoardVM.newSelectedDay) {
-                        ForEach(DaysOfWeek.allCases, id: \.self) {
-                            Text($0.rawValue).tag($0)
-                        }
-                    }
-                    .pickerStyle(.menu)
-
-                    if routeBoardVM.editorRouteConflict {
-                        Text("Multiple routes match this assignment. Open the route you want to edit from the list.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Picker("Frequency", selection: $routeBoardVM.standardFrequencyType) {
-                    ForEach(LaborContractFrequency.allCases, id: \.self) {
-                        Text($0.rawValue).tag($0)
-                    }
-                }
-                .pickerStyle(.menu)
+            WorkspaceEditField(title: "Description") {
+                TextField("Description", text: $routeBoardVM.description)
             }
         }
     }
 
-    
-}
-
-private extension View {
-    func ddCard() -> some View {
-        self
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.background)
-                    .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 6)
-    }
-
-    func ddSectionHeader() -> some View {
-        self
-            .font(.headline.weight(.semibold))
-            .foregroundStyle(.primary)
-    }
-
-    func ddBottomBar() -> some View {
-        self
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    Color.black.opacity(0.02)
+    private var assignment: some View {
+        WorkspacePanel(title: "Assignment", systemImage: "person.crop.circle") {
+            if let route = routeBoardVM.currentSelectedRoute {
+                LabeledContent("Tech", value: routeBoardVM.technicianName(for: route))
+                LabeledContent("Day", value: route.day.rawValue)
+                Text("Use Assign Whole Route to change the technician or day.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Tech", selection: $routeBoardVM.editorTechnicianId) {
+                    Text("Select Technician").tag("")
+                    ForEach(routeBoardVM.companyUsers) { tech in
+                        Text(tech.userName).tag(routeBoardVM.technicianId(for: tech))
+                    }
                 }
-                .ignoresSafeArea(edges: .bottom)
-            )
-            .overlay(Divider().opacity(0.12), alignment: .top)
+                .pickerStyle(.menu)
+
+                Picker("Day", selection: $routeBoardVM.newSelectedDay) {
+                    ForEach(DaysOfWeek.allCases, id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                if routeBoardVM.editorRouteConflict {
+                    Text("Multiple routes match this assignment. Open the route you want to edit from the list.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Picker("Frequency", selection: $routeBoardVM.standardFrequencyType) {
+                ForEach(LaborContractFrequency.allCases, id: \.self) {
+                    Text($0.rawValue).tag($0)
+                }
+            }
+            .pickerStyle(.menu)
+        }
     }
 }

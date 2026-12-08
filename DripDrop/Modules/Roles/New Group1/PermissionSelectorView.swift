@@ -11,6 +11,7 @@ struct PermissionSelectorView: View {
     var permission: PermissionModel
     @Binding var listOfPermissions: [String]
     var allPermissions: [PermissionModel]
+    var childPermissions: [PermissionModel]
     var showsCategory: Bool
     var isChild: Bool
 
@@ -18,62 +19,31 @@ struct PermissionSelectorView: View {
         permission: PermissionModel,
         listOfPermissions: Binding<[String]>,
         allPermissions: [PermissionModel] = [],
+        childPermissions: [PermissionModel] = [],
         showsCategory: Bool = true,
         isChild: Bool = false
     ) {
         self.permission = permission
         _listOfPermissions = listOfPermissions
         self.allPermissions = allPermissions.isEmpty ? [permission] : allPermissions
+        self.childPermissions = childPermissions
         self.showsCategory = showsCategory
         self.isChild = isChild
     }
 
-    private var selectionState: PermissionSelectionState {
-        PermissionSelectionHelper.selectionState(
+    var body: some View {
+        let state = PermissionSelectionHelper.selectionState(
             for: permission,
             selectedIds: listOfPermissions,
-            permissions: allPermissions
+            children: childPermissions
         )
-    }
+        let isSelected = state == .selected
+        let isPartial = state == .partial
+        let tintColor = isSelected ? Color.poolGreen : isPartial ? Color.accentColor : .secondary
+        let symbolName = isSelected ? "checkmark.circle.fill" : isPartial ? "minus.circle.fill" : "circle"
+        let rowBackground = state == .empty ? Color.primary.opacity(0.035) : tintColor.opacity(0.08)
 
-    private var isSelected: Bool {
-        selectionState == .selected
-    }
-
-    private var isPartial: Bool {
-        selectionState == .partial
-    }
-
-    private var isParentWithChildren: Bool {
-        !isChild && !PermissionSelectionHelper.children(for: permission, in: allPermissions).isEmpty
-    }
-
-    private var symbolName: String {
-        if isSelected {
-            return "checkmark.circle.fill"
-        }
-
-        if isPartial {
-            return "minus.circle.fill"
-        }
-
-        return "circle"
-    }
-
-    private var tintColor: Color {
-        if isSelected {
-            return Color.poolGreen
-        }
-
-        if isPartial {
-            return Color.accentColor
-        }
-
-        return .secondary
-    }
-
-    var body: some View {
-        Button {
+        return Button {
             listOfPermissions = PermissionSelectionHelper.togglePermission(
                 permission,
                 selectedIds: listOfPermissions,
@@ -108,7 +78,7 @@ struct PermissionSelectorView: View {
                                 .background(Color.accentColor.opacity(0.12), in: Capsule())
                         }
 
-                        if isParentWithChildren {
+                        if !isChild && !childPermissions.isEmpty {
                             Text("View")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -156,17 +126,6 @@ struct PermissionSelectorView: View {
         .buttonStyle(.plain)
     }
 
-    private var rowBackground: Color {
-        if isSelected {
-            return Color.poolGreen.opacity(0.08)
-        }
-
-        if isPartial {
-            return Color.accentColor.opacity(0.08)
-        }
-
-        return Color.primary.opacity(0.035)
-    }
 }
 
 struct PermissionSelectorView_Previews: PreviewProvider {

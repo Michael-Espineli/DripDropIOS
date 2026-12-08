@@ -13,23 +13,6 @@ import SwiftUI
 import CoreLocation
 import MapKit
 
-struct CustomerAttachment: Identifiable {
-    let id: String
-    var name: String
-    var url: String
-    var description: String
-
-    static func webURL(_ value: String) -> URL? {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^https?://[^/\s?#@\\]+(?:[/?#][^\s\\]*)?$"#
-        guard value.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil,
-              let components = URLComponents(string: value),
-              let host = components.host, !host.isEmpty,
-              let url = components.url, url.absoluteString.utf16.count <= 2048 else { return nil }
-        return url
-    }
-}
-
 extension ProductionDataService {
     func customerCollection(companyId:String) -> CollectionReference{
        db.collection("companies/\(companyId)/customers")
@@ -97,41 +80,6 @@ extension ProductionDataService {
         geocodedAddress.latitude = coordinates.latitude
         geocodedAddress.longitude = coordinates.longitude
         return geocodedAddress
-    }
-
-    func customerAttachments(companyId: String, customerId: String) -> AsyncThrowingStream<[CustomerAttachment], Error> {
-        AsyncThrowingStream { continuation in
-            let listener = customerDocument(customerId: customerId, companyId: companyId)
-                .collection("attachments")
-                .order(by: "name")
-                .addSnapshotListener { snapshot, error in
-                    if let error {
-                        continuation.finish(throwing: error)
-                        return
-                    }
-                    let links = snapshot?.documents.compactMap { document -> CustomerAttachment? in
-                        let data = document.data()
-                        guard let name = data["name"] as? String, let url = data["url"] as? String else { return nil }
-                        return CustomerAttachment(id: document.documentID, name: name, url: url, description: data["description"] as? String ?? "")
-                    } ?? []
-                    continuation.yield(links)
-                }
-            continuation.onTermination = { _ in listener.remove() }
-        }
-    }
-
-    func saveCustomerAttachment(companyId: String, customerId: String, attachment: CustomerAttachment, isNew: Bool) async throws {
-        let reference = customerDocument(customerId: customerId, companyId: companyId).collection("attachments").document(attachment.id)
-        let fields: [String: Any] = ["name": attachment.name, "url": attachment.url, "description": attachment.description]
-        if isNew {
-            try await reference.setData(fields)
-        } else {
-            try await reference.updateData(fields)
-        }
-    }
-
-    func removeCustomerAttachment(companyId: String, customerId: String, attachmentId: String) async throws {
-        try await customerDocument(customerId: customerId, companyId: companyId).collection("attachments").document(attachmentId).delete()
     }
 
     //CREATE

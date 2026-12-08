@@ -222,28 +222,12 @@ extension EquipmentList {
                     Button {
                         selectedTopFilter = filter
                     } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: filter.systemImage)
-                                .font(.caption.weight(.bold))
-
-                            Text(filter.title)
-                                .font(.caption.weight(.bold))
-
-                            Text("\(count(for: filter))")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(
-                                    selectedTopFilter == filter ? AnyShapeStyle(Color.white.opacity(0.22)) : AnyShapeStyle(.thinMaterial),
-                                    in: Capsule()
-                                )
-                        }
-                        .foregroundStyle(selectedTopFilter == filter ? .white : filter.tint)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .background(
-                            selectedTopFilter == filter ? AnyShapeStyle(filter.tint) : AnyShapeStyle(filter.tint.opacity(0.10)),
-                            in: Capsule()
+                        WorkspaceFilterChip(
+                            title: filter.title,
+                            systemImage: filter.systemImage,
+                            count: count(for: filter),
+                            tint: filter.tint,
+                            isSelected: selectedTopFilter == filter
                         )
                     }
                     .buttonStyle(.plain)

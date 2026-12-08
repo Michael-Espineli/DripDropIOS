@@ -2173,9 +2173,9 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         //                    Listeners
         //----------------------------------------------------
     private var chatListener: ListenerRegistration? = nil
-    private var companyChatListener: ListenerRegistration? = nil
+    private var visibleCompanyChatListeners: [ListenerRegistration] = []
     private var unreadChatListener: ListenerRegistration? = nil
-    private var unreadCompanyChatListener: ListenerRegistration? = nil
+    private var unreadCompanyChatListeners: [ListenerRegistration] = []
     private var customerListener: ListenerRegistration? = nil
     
     private var messageListener: ListenerRegistration? = nil
@@ -3354,63 +3354,19 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         self.customerListener = listener
     }
     
-    func addListenerForUnreadChats(userId:String,completion:@escaping (_ serviceStops:[Chat]) -> Void){
-        print("Add Listener For Unread Chats: \(userId)")
-        let listener = chatCollection()
-            .whereField("participantIds", arrayContains: userId)
-            .whereField("userWhoHaveNotRead", arrayContains: userId)
-            .addSnapshotListener { querySnapshot, error in
-                guard let documents = querySnapshot?.documents else {
-                    print("- There are no documents in the Unread Chat Collection")
-                    return
-                }
-                
-                let chats: [Chat] = documents.compactMap({try? $0.data(as: Chat.self)})
-                print("- Received Unread Chats \(chats.count)")
-                completion(chats)
-            }
-        self.unreadChatListener = listener
+    func addListenerForUnreadChats(userId: String, completion: @escaping ([Chat]) -> Void) {
+        addListenerForUnreadChats(userId: userId, companyId: nil, completion: completion)
     }
-    func addListenerForUnreadChats(userId:String,companyId:String?,completion:@escaping (_ serviceStops:[Chat]) -> Void){
-        var directChats:[Chat] = []
-        var companyChats:[Chat] = []
 
-        func emitMergedChats() {
-            let chats = Dictionary(grouping: directChats + companyChats, by: \.id)
-                .compactMap { $0.value.first }
-                .filter { $0.isUnread(for: userId, companyId: companyId) }
-            completion(chats)
+    func addListenerForUnreadChats(userId: String, companyId: String?, completion: @escaping ([Chat]) -> Void) {
+        removeUnreadChatListeners()
+        let listeners = listenForChatInbox(userId: userId, companyId: companyId) { chats in
+            completion(chats.filter { $0.isUnread(for: userId, companyId: companyId) })
         }
-
-        unreadChatListener?.remove()
-        unreadCompanyChatListener?.remove()
-
-        if let companyId {
-            unreadCompanyChatListener = chatCollection()
-                .whereField("companyId", isEqualTo: companyId)
-                .addSnapshotListener { querySnapshot, error in
-                    guard let documents = querySnapshot?.documents else {
-                        print("- There are no documents in the Unread Company Chat Collection")
-                        return
-                    }
-                    companyChats = documents.compactMap({try? $0.data(as: Chat.self)})
-                    emitMergedChats()
-                }
-            return
-        }
-
-        unreadChatListener = chatCollection()
-            .whereField("participantIds", arrayContains: userId)
-            .whereField("userWhoHaveNotRead", arrayContains: userId)
-            .addSnapshotListener { querySnapshot, error in
-                guard let documents = querySnapshot?.documents else {
-                    print("- There are no documents in the Unread Direct Chat Collection")
-                    return
-                }
-                directChats = documents.compactMap({try? $0.data(as: Chat.self)})
-                emitMergedChats()
-            }
+        unreadChatListener = listeners.first
+        unreadCompanyChatListeners = Array(listeners.dropFirst())
     }
+
     func addListenerForAllMessages(chatId: String,amount:Int, completion: @escaping ([Message]) -> Void) {
         print("For Chat - \(chatId)")
         let listener = messageCollection()
@@ -3519,46 +3475,34 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
             }
         self.chatListener = listener
     }
-    func addListenerForVisibleChats(userId:String,companyId:String?,completion:@escaping (_ serviceStops:[Chat]) -> Void){
-        var directChats:[Chat] = []
-        var companyChats:[Chat] = []
-
-        func emitMergedChats() {
-            let chats = Dictionary(grouping: directChats + companyChats, by: \.id)
-                .compactMap { $0.value.first }
-                .sorted { $0.mostRecentChat > $1.mostRecentChat }
-            completion(chats)
-        }
-
-        chatListener?.remove()
-        companyChatListener?.remove()
-
-        if let companyId {
-            companyChatListener = chatCollection()
-                .whereField("companyId", isEqualTo: companyId)
-                .addSnapshotListener { querySnapshot, error in
-                    guard let documents = querySnapshot?.documents else {
-                        print("[ProductionDataService] [addListenerForVisibleChats] - There are no company chat documents")
-                        return
-                    }
-                    companyChats = documents.compactMap({try? $0.data(as: Chat.self)})
-                    emitMergedChats()
-                }
-            return
-        }
-
-        chatListener = chatCollection()
-            .whereField("participantIds", arrayContains: userId)
-            .order(by: "mostRecentChat", descending: true)
-            .addSnapshotListener { querySnapshot, error in
-                guard let documents = querySnapshot?.documents else {
-                    print("[ProductionDataService] [addListenerForVisibleChats] - There are no direct chat documents")
-                    return
-                }
-                directChats = documents.compactMap({try? $0.data(as: Chat.self)})
-                emitMergedChats()
-            }
+    func addListenerForVisibleChats(userId: String, companyId: String?, completion: @escaping ([Chat]) -> Void) {
+        removeListenerForChats()
+        let listeners = listenForChatInbox(userId: userId, companyId: companyId, completion: completion)
+        chatListener = listeners.first
+        visibleCompanyChatListeners = Array(listeners.dropFirst())
     }
+
+    private func listenForChatInbox(userId: String, companyId: String?, completion: @escaping ([Chat]) -> Void) -> [ListenerRegistration] {
+        var queries = [chatCollection().whereField("participantIds", arrayContains: userId)]
+        if let companyId {
+            queries.append(chatCollection().whereField("companyId", isEqualTo: companyId))
+            queries.append(chatCollection().whereField("receiverCompanyId", isEqualTo: companyId))
+            queries.append(chatCollection().whereField("senderCompanyId", isEqualTo: companyId))
+        }
+
+        var buckets: [Int: [Chat]] = [:]
+        return queries.enumerated().map { index, query in
+            query.addSnapshotListener { snapshot, error in
+                if let error { print("[Messages] Inbox query failed: \(error)") }
+                buckets[index] = snapshot?.documents.compactMap { try? $0.data(as: Chat.self) } ?? []
+                let chats = Dictionary(grouping: buckets.values.flatMap { $0 }, by: \.id)
+                    .compactMap { $0.value.first }
+                    .sorted { $0.mostRecentChat > $1.mostRecentChat }
+                completion(chats)
+            }
+        }
+    }
+
     func addListenerForAllServiceStops(companyId:String,completion:@escaping (_ serviceStops:[ServiceStop]) -> Void){
         
         let listener = serviceStopCollection(companyId: companyId)
@@ -3801,13 +3745,20 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         
     }
 
-    func removeListenerForChats(){
-        self.chatListener?.remove()
-        self.companyChatListener?.remove()
-        self.unreadChatListener?.remove()
-        self.unreadCompanyChatListener?.remove()
+    func removeListenerForChats() {
+        chatListener?.remove()
+        chatListener = nil
+        visibleCompanyChatListeners.forEach { $0.remove() }
+        visibleCompanyChatListeners.removeAll()
     }
-    
+
+    func removeUnreadChatListeners() {
+        unreadChatListener?.remove()
+        unreadChatListener = nil
+        unreadCompanyChatListeners.forEach { $0.remove() }
+        unreadCompanyChatListeners.removeAll()
+    }
+
     func removeListenerForAllServiceStops(){
         self.serviceStopListener?.remove()
     }

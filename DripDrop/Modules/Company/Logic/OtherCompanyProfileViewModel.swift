@@ -25,11 +25,8 @@ struct Review: Identifiable {
 @MainActor
 final class OtherCompanyProfileViewModel:ObservableObject{
     let dataService:any ProductionDataServiceProtocol
-    let company: Company
-    init(dataService:any ProductionDataServiceProtocol,company: Company){
+    init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
-        self.company = company
-
     }
     @Published private(set) var savedBuisnessList : [AssociatedBusiness] = []
     @Published private(set) var isLoadingReviews : Bool = false
@@ -45,28 +42,32 @@ final class OtherCompanyProfileViewModel:ObservableObject{
         guard !isLoadingReviews else { return }
         self.isLoadingReviews = true
         defer { self.isLoadingReviews = false }
-        // TODO: Hook up VM or service to fetch reviews for company.id
+        // TODO: Fetch reviews for the displayed company.
 
     }
     
-    func geocodeServiceZipCodes() async {
-        let zips = company.serviceZipCodes
+    func geocodeServiceZipCodes(_ zips: [String]) async {
+        mapLocations = []
+        geocodeError = nil
         guard !zips.isEmpty else { return }
         let geocoder = CLGeocoder()
         var coords: [MapLocation2] = []
 
         for zip in zips {
+            guard !Task.isCancelled else { return }
             do {
                 let placemarks = try await geocoder.geocodeAddressString(zip)
                 if let first = placemarks.first, let location = first.location {
                     coords.append(MapLocation2(name: "Company Location", coordinate: location.coordinate))
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 print("Geocoding failed for \(zip): \(error)")
                 geocodeError = "Error during geocoding. Please check your network connection."
             }
         }
 
+        guard !Task.isCancelled else { return }
         mapLocations = coords
         if let first = coords.first {
             mapRegion.center = first.coordinate

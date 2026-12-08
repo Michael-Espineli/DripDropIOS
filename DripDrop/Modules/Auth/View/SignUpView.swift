@@ -7,6 +7,70 @@
 
 import SwiftUI
 
+struct SignUpPage<Content: View>: View {
+    let title: String
+    let systemImage: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: title, systemImage: systemImage)
+                content
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct SignUpPasswordValidation {
+    let password: String
+    let confirmation: String
+
+    var hasMinimumLength: Bool { password.count >= 8 }
+
+    var hasSpecialCharacter: Bool {
+        password.rangeOfCharacter(from: CharacterSet(charactersIn: "!#@$^*()+=")) != nil
+    }
+
+    var matchesConfirmation: Bool { !password.isEmpty && password == confirmation }
+
+    var isValid: Bool { hasMinimumLength && hasSpecialCharacter && matchesConfirmation }
+}
+
+struct SignUpPasswordChecklist: View {
+    let validation: SignUpPasswordValidation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            requirementRow("At least 8 characters", isMet: validation.hasMinimumLength)
+            requirementRow("Contains a special character", isMet: validation.hasSpecialCharacter)
+            requirementRow("Passwords match", isMet: validation.matchesConfirmation)
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(WorkspaceInputSurface())
+    }
+
+    private func requirementRow(_ title: String, isMet: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: isMet ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(isMet ? Color.green : Color.secondary)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(isMet ? Color.primary : Color.secondary)
+                .accessibilityValue(isMet ? "Met" : "Not met")
+        }
+    }
+}
+
 struct SignUpView: View {
     init(dataService:any ProductionDataServiceProtocol, services:[String], serviceZipCodes:[String]) {
         self.authDataService = dataService
@@ -41,35 +105,31 @@ struct SignUpView: View {
     @FocusState private var focusedField: SignUpFormLabels?
 
     var body: some View {
-        ZStack {
-            Color(.systemGray6).ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: 28) {
-                    header
-                    signUpCard
-                }
-                .frame(maxWidth: 460)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 28)
-                .frame(maxWidth: .infinity)
+        SignUpPage(title: "Create Company Account", systemImage: "building.2") {
+            accountCard
+            WorkspacePanel(title: "Terms & Privacy", systemImage: "doc.text") {
+                agreements
             }
-
-            if isLoading {
-                Color.black.opacity(0.12).ignoresSafeArea()
-
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Creating Account...")
-                        .font(.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
+            accountLinks
+        }
+        .disabled(isLoading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar {
+                Button(action: submit) {
+                    if isLoading {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Creating Account…")
+                        }
+                    } else {
+                        Label("Create Account", systemImage: "person.badge.plus")
+                    }
                 }
-                .padding(24)
-                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 10)
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(!canSubmit)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isLoading)
         .alert("Alert", isPresented:$showingAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -97,115 +157,60 @@ struct SignUpView: View {
 }
 
 private extension SignUpView {
-    var header: some View {
-        HStack {
-            Text("Drip Drop")
-                .font(.title2)
-                .fontWeight(.bold)
-                .foregroundStyle(Color.blue)
-            Spacer()
+    var accountCard: some View {
+        WorkspacePanel(title: "Account Information", systemImage: "person.text.rectangle") {
+            nameFields
+
+            signUpTextField(
+                placeholder: "Company Name",
+                text: $company,
+                focusedValue: .companyName,
+                submitLabel: .next
+            )
+
+            signUpTextField(
+                placeholder: "Email address",
+                text: $email,
+                focusedValue: .email,
+                keyboardType: .emailAddress,
+                textContentType: .emailAddress,
+                submitLabel: .next
+            )
+
+            signUpSecureField(
+                placeholder: "Password (8+ characters)",
+                text: $password,
+                focusedValue: .password,
+                submitLabel: .next
+            )
+
+            signUpSecureField(
+                placeholder: "Confirm Password",
+                text: $confirmPassword,
+                focusedValue: .confirmPassword,
+                submitLabel: .done
+            )
+            SignUpPasswordChecklist(validation: passwordValidation)
         }
     }
 
-    var signUpCard: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Create Your Company Account")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Color(.label))
-                    .multilineTextAlignment(.center)
-
-                Text("Account Information")
-                    .font(.subheadline)
-                    .foregroundStyle(Color(.secondaryLabel))
-                    .multilineTextAlignment(.center)
-            }
-
-            VStack(spacing: 16) {
-                nameFields
-
-                signUpTextField(
-                    placeholder: "Company Name",
-                    text: $company,
-                    focusedValue: .companyName,
-                    submitLabel: .next
-                )
-
-                signUpTextField(
-                    placeholder: "Email address",
-                    text: $email,
-                    focusedValue: .email,
-                    keyboardType: .emailAddress,
-                    textContentType: .emailAddress,
-                    submitLabel: .next
-                )
-
-                signUpSecureField(
-                    placeholder: "Password (8+ characters)",
-                    text: $password,
-                    focusedValue: .password,
-                    submitLabel: .next
-                )
-
-                signUpSecureField(
-                    placeholder: "Confirm Password",
-                    text: $confirmPassword,
-                    focusedValue: .confirmPassword,
-                    submitLabel: .done
-                )
-            }
-
-            passwordRequirements
-            agreements
-
-            Button {
-                submit()
+    var accountLinks: some View {
+        VStack(spacing: 10) {
+            NavigationLink {
+                SignInView(dataService: authDataService)
             } label: {
-                Text(isLoading ? "Creating Account..." : "Complete Sign Up")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
-                    .background(Color.blue, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                WorkspaceSettingsRow(title: "Sign In", systemImage: "person.crop.circle",
+                                     subtitle: "Use your existing Drip Drop account.")
             }
-            .disabled(!canSubmit)
-            .opacity(canSubmit ? 1 : 0.6)
+            .buttonStyle(.plain)
 
-            VStack(spacing: 12) {
-                VStack(spacing: 4) {
-                    Text("Already have an account?")
-                        .foregroundStyle(Color(.secondaryLabel))
-
-                    NavigationLink {
-                        SignInView(dataService: authDataService)
-                    } label: {
-                        Text("Sign In")
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.blue)
-                    }
-                }
-
-                VStack(spacing: 4) {
-                    Text("Have an invite code?")
-                        .foregroundStyle(Color(.secondaryLabel))
-
-                    NavigationLink {
-                        RedeemInviteCode(dataService:authDataService)
-                    } label: {
-                        Text("Redeem it here")
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.blue)
-                    }
-                }
+            NavigationLink {
+                RedeemInviteCode(dataService: authDataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Redeem Invite Code", systemImage: "ticket")
             }
-            .font(.footnote)
-            .multilineTextAlignment(.center)
+            .buttonStyle(.plain)
         }
-        .padding(28)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color.black.opacity(0.12), radius: 18, x: 0, y: 10)
     }
 
     @ViewBuilder
@@ -253,29 +258,17 @@ private extension SignUpView {
         VStack(alignment: .leading, spacing: 12) {
             agreementRow(
                 isSelected: $agreeToPrivacyPolicy,
-                title: "I agree to the Drip Drop Privacy Policy",
+                title: "Privacy Policy",
                 url: "https://dripdrop-poolapp.com/PrivacyPolicy"
             )
 
             agreementRow(
                 isSelected: $agreeToTerms,
-                title: "I agree to the Drip Drop Terms",
+                title: "Terms and Conditions",
                 url: "https://dripdrop-poolapp.com/TermsAndConditions"
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    var passwordRequirements: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            requirementRow("At least 8 characters", isMet: passwordIsLongEnough)
-            requirementRow("Contains a special character", isMet: passwordContainsSpecialCharacter)
-            requirementRow("Passwords match", isMet: passwordsMatch)
-        }
-        .font(.caption)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func signUpTextField(
@@ -286,14 +279,15 @@ private extension SignUpView {
         textContentType:UITextContentType? = nil,
         submitLabel:SubmitLabel
     ) -> some View {
-        TextField(placeholder, text: text)
-            .keyboardType(keyboardType)
-            .textContentType(textContentType)
-            .textInputAutocapitalization(keyboardType == .emailAddress ? .never : .words)
-            .autocorrectionDisabled(keyboardType == .emailAddress)
-            .submitLabel(submitLabel)
-            .focused($focusedField, equals: focusedValue)
-            .modifier(CompanySignUpInputModifier())
+        WorkspaceEditField(title: placeholder) {
+            TextField(placeholder, text: text)
+                .keyboardType(keyboardType)
+                .textContentType(textContentType)
+                .textInputAutocapitalization(keyboardType == .emailAddress ? .never : .words)
+                .autocorrectionDisabled(keyboardType == .emailAddress)
+                .submitLabel(submitLabel)
+                .focused($focusedField, equals: focusedValue)
+        }
     }
 
     func signUpSecureField(
@@ -302,64 +296,38 @@ private extension SignUpView {
         focusedValue:SignUpFormLabels,
         submitLabel:SubmitLabel
     ) -> some View {
-        SecureField(placeholder, text: text)
-            .textContentType(.password)
-            .submitLabel(submitLabel)
-            .focused($focusedField, equals: focusedValue)
-            .modifier(CompanySignUpInputModifier())
+        WorkspaceEditField(title: placeholder) {
+            SecureField(placeholder, text: text)
+                .textContentType(.newPassword)
+                .submitLabel(submitLabel)
+                .focused($focusedField, equals: focusedValue)
+        }
     }
 
     func agreementRow(isSelected:Binding<Bool>, title:String, url:String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Button {
-                isSelected.wrappedValue.toggle()
-            } label: {
-                Image(systemName: isSelected.wrappedValue ? "checkmark.square.fill" : "square")
-                    .font(.body)
-                    .foregroundStyle(isSelected.wrappedValue ? Color.blue : Color(.secondaryLabel))
-            }
-            .buttonStyle(.plain)
-
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("I agree to the \(title)", isOn: isSelected)
+                .font(.subheadline)
             if let url = URL(string: url) {
-                Link(title, destination: url)
+                Link("Read the \(title)", destination: url)
                     .font(.caption)
-                    .foregroundStyle(Color.blue)
             }
         }
     }
 
-    func requirementRow(_ title:String, isMet:Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: isMet ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(isMet ? Color.green : Color(.tertiaryLabel))
-            Text(title)
-                .foregroundStyle(isMet ? Color(.label) : Color(.secondaryLabel))
-            Spacer()
-        }
-    }
-
-    var passwordIsLongEnough: Bool {
-        password.count >= 8
-    }
-
-    var passwordContainsSpecialCharacter: Bool {
-        password.rangeOfCharacter(from: CharacterSet(charactersIn: "!#@$^*()+=")) != nil
-    }
-
-    var passwordsMatch: Bool {
-        !password.isEmpty && password == confirmPassword
+    var passwordValidation: SignUpPasswordValidation {
+        SignUpPasswordValidation(password: password, confirmation: confirmPassword)
     }
 
     var canSubmit: Bool {
-        passwordIsLongEnough &&
-        passwordContainsSpecialCharacter &&
-        passwordsMatch &&
+        passwordValidation.isValid &&
         agreeToTerms &&
         agreeToPrivacyPolicy &&
         !isLoading
     }
 
     func submit() {
+        guard !isLoading else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedFirstName = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLastName = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -375,17 +343,17 @@ private extension SignUpView {
             return
         }
 
-        if !passwordIsLongEnough {
+        if !passwordValidation.hasMinimumLength {
             showAlert("Password must be at least 8 characters long.")
             return
         }
 
-        if !passwordContainsSpecialCharacter {
+        if !passwordValidation.hasSpecialCharacter {
             showAlert("Password must contain a special character.")
             return
         }
 
-        if password != confirmPassword {
+        if !passwordValidation.matchesConfirmation {
             showAlert("Passwords do not match.")
             return
         }
@@ -415,18 +383,17 @@ private extension SignUpView {
             return
         }
 
+        focusedField = nil
+        isLoading = true
         Task {
+            defer { isLoading = false }
             do {
-                isLoading = true
-                defer { isLoading = false }
-
                 try await VM.signUpWithEmailAndCreateCompany(
                     email: trimmedEmail,
                     password: password,
                     firstName: trimmedFirstName,
                     lastName: trimmedLastName,
                     company: trimmedCompany,
-                    position: "Owner",
                     serviceZipCodes: serviceZipCodes,
                     services: services
                 )
@@ -435,7 +402,7 @@ private extension SignUpView {
             } catch {
                 print("Sign Up View Error")
                 print(error)
-                showAlert("Unable to create account. Please try again.")
+                showAlert(error.userFacingMessage)
             }
         }
     }
@@ -443,20 +410,5 @@ private extension SignUpView {
     func showAlert(_ message:String) {
         alertMessage = message
         showingAlert = true
-    }
-}
-
-private struct CompanySignUpInputModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.body)
-            .foregroundStyle(Color(.label))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color(.separator), lineWidth: 1)
-            )
     }
 }

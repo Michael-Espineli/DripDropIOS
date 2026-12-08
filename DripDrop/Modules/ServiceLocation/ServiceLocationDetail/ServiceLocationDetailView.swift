@@ -191,18 +191,11 @@ extension ServiceLocationDetailView {
     var edit: some View {
         HStack{
             if let location = masterDataManager.selectedServiceLocation {
-                Button(action: {
+                WorkspaceEditButton {
                     guard masterDataManager.hasCompanyPermission("44") else { return }
                     showEditSheet = true
-                }, label: {
-                    Label("Edit", systemImage: "pencil")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 8)
-                        .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                })
-                .buttonStyle(.plain)
+                }
+                .buttonStyle(WorkspaceInlineEditButtonStyle())
                 .disabled(!masterDataManager.hasCompanyPermission("44"))
                 .sheet(isPresented: $showEditSheet, content: {
                     EditServiceLocationView(

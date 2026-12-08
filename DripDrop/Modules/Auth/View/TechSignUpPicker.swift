@@ -8,43 +8,26 @@
 import SwiftUI
 
 struct TechSignUpPicker: View {
-    @State var signUpType:String = "Company"
-    @EnvironmentObject var dataService : ProductionDataService
+    @EnvironmentObject private var dataService: ProductionDataService
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack {
-                if UIDevice.isIPhone {
-                    NavigationLink(destination: {
-                        TechSignUpView(dataService: dataService)
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            Text("Create New Account")
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .modifier(BlueButtonModifier())
-                    })
-                    NavigationLink(destination: {
-                        RedeemInviteCode(dataService:dataService)//DEVELOPER ADD PAY WALL
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            Text("Join Company with invite Code")
-                            Spacer()
-                            
-                        }
-                        .frame(maxWidth: .infinity)
-                        .modifier(SubmitButtonModifier())
-                    })
-                        
-                    
+        SignUpPage(title: "Individual Sign Up", systemImage: "person.badge.plus") {
+            if UIDevice.isIPhone {
+                NavigationLink {
+                    TechSignUpView(dataService: dataService)
+                } label: {
+                    WorkspaceSettingsRow(title: "Create Account", systemImage: "person.crop.circle")
                 }
+                .buttonStyle(.plain)
+
+                NavigationLink {
+                    RedeemInviteCode(dataService: dataService)
+                } label: {
+                    WorkspaceSettingsRow(title: "Redeem Invite Code", systemImage: "ticket",
+                                         subtitle: "Join a company with an invitation.")
+                }
+                .buttonStyle(.plain)
             }
-            .padding()
         }
-        .fontDesign(.monospaced)
     }
 }

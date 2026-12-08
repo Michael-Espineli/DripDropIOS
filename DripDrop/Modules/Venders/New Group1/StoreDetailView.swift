@@ -29,7 +29,8 @@ struct StoreDetailView: View {
                     title: store.name.flatMap { $0.isEmpty ? nil : $0 } ?? "Unnamed vendor",
                     eyebrow: "Vendor",
                     subtitle: locality,
-                    systemImage: "storefront"
+                    systemImage: "storefront",
+                    compact: true
                 )
                 purchaseSummary
                 location
@@ -38,7 +39,6 @@ struct StoreDetailView: View {
         }
         .background(Color.listColor.ignoresSafeArea())
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Vendor Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {

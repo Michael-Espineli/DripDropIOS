@@ -109,7 +109,7 @@ extension ServiceStopEquipmentView {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color(.separator).opacity(0.28), lineWidth: 1)
@@ -505,7 +505,7 @@ struct EquipmentCard: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(pressureFieldFocused ? Color.poolBlue : Color(.separator).opacity(0.55), lineWidth: pressureFieldFocused ? 1.5 : 1)
@@ -852,7 +852,7 @@ private extension View {
             .padding(12)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(WorkspaceCardBackground(light: .ultraThinMaterial))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)

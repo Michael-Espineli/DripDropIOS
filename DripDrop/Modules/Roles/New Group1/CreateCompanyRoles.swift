@@ -152,7 +152,9 @@ extension CreateCompanyRoles {
     }
 
     var permissionsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let hierarchy = PermissionSelectionHelper.Hierarchy(permissions: permissionVM.standrdPermissions)
+
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 sectionHeader("Permissions", systemImage: "lock.shield")
 
@@ -166,19 +168,15 @@ extension CreateCompanyRoles {
                     .background(.thinMaterial, in: Capsule())
             }
 
-            ForEach(permissionCategoryGroups) { categoryGroup in
-                permissionCategorySection(categoryGroup)
+            ForEach(hierarchy.categoryGroups) { categoryGroup in
+                permissionCategorySection(categoryGroup, hierarchy: hierarchy)
             }
         }
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    var permissionCategoryGroups: [PermissionCategoryGroup] {
-        PermissionSelectionHelper.categoryGroups(from: permissionVM.standrdPermissions)
-    }
-
-    func permissionCategorySection(_ categoryGroup: PermissionCategoryGroup) -> some View {
+    func permissionCategorySection(_ categoryGroup: PermissionCategoryGroup, hierarchy: PermissionSelectionHelper.Hierarchy) -> some View {
         let state = PermissionSelectionHelper.selectionState(
             for: categoryGroup,
             selectedIds: listOfPermissions
@@ -230,6 +228,7 @@ extension CreateCompanyRoles {
                             permission: group.parent,
                             listOfPermissions: $listOfPermissions,
                             allPermissions: permissionVM.standrdPermissions,
+                            childPermissions: hierarchy.children(for: group.parent),
                             showsCategory: false
                         )
 
@@ -240,6 +239,7 @@ extension CreateCompanyRoles {
                                         permission: child,
                                         listOfPermissions: $listOfPermissions,
                                         allPermissions: permissionVM.standrdPermissions,
+                                        childPermissions: hierarchy.children(for: child),
                                         showsCategory: false,
                                         isChild: true
                                     )

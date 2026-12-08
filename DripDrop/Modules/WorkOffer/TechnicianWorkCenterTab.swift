@@ -248,11 +248,12 @@ struct TechnicianWorkCenterView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
                 headerPanel
+                    .padding(.horizontal, 14)
                 workTabs
                 selectedContent
+                    .padding(.horizontal, 14)
                 Color.clear.frame(height: 90)
             }
-            .padding(.horizontal, 14)
             .padding(.top, 12)
         }
         .background(Color.listColor.ignoresSafeArea())
@@ -367,11 +368,9 @@ struct TechnicianWorkCenterView: View {
     }
 
     private var workTabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(TechnicianWorkCenterTab.allCases) { tab in
-                    workSummaryTabButton(for: tab)
-                }
+        WorkspaceDetailTabBar {
+            ForEach(TechnicianWorkCenterTab.allCases) { tab in
+                workSummaryTabButton(for: tab)
             }
         }
     }
@@ -384,26 +383,15 @@ struct TechnicianWorkCenterView: View {
                 viewModel.selectedTab = tab
             }
         } label: {
-            HStack(spacing: 6) {
-                Label(tab.rawValue, systemImage: tabIcon(for: tab)).lineLimit(1)
+            HStack(spacing: 7) {
+                Image(systemName: tabIcon(for: tab))
+                Text(tab.rawValue)
                 Text("\(tabCount(for: tab))").monospacedDigit()
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(
-                isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
-            }
+            .modifier(WorkspaceDetailTabStyle(isSelected: isSelected))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(tab.rawValue), \(tabCount(for: tab))")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -2103,31 +2091,6 @@ struct TechnicianWorkOfferRow: View {
     }
 }
 
-struct TechnicianWorkSummaryChip: View {
-    var title: String
-    var value: String
-    var systemImage: String
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.headline)
-
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
 struct TechnicianWorkDetailRow: View {
     var title: String
     var value: String
@@ -2278,11 +2241,9 @@ private enum CompanyOfferedWorkSchedulingFilter: String, CaseIterable, Identifia
 }
 
 fileprivate struct CompanyOfferedWorkSummary {
-    var total: Int
     var open: Int
     var ready: Int
     var accepted: Int
-    var scheduled: Int
     var estimatedPayCents: Int
 }
 
@@ -2301,11 +2262,9 @@ final class CompanyOfferedWorkViewModel: ObservableObject {
 
     fileprivate var summary: CompanyOfferedWorkSummary {
         CompanyOfferedWorkSummary(
-            total: offers.count,
             open: offers.filter { $0.status.isOpen }.count,
             ready: offers.acceptedReadyToScheduleCount,
             accepted: offers.filter { $0.status == .accepted }.count,
-            scheduled: offers.scheduledOfferCount,
             estimatedPayCents: offers.reduce(0) { $0 + $1.companyEstimatedPayCents }
         )
     }
@@ -2326,6 +2285,7 @@ final class CompanyOfferedWorkViewModel: ObservableObject {
 }
 
 struct CompanyOfferedWorkView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @StateObject private var viewModel: CompanyOfferedWorkViewModel
 
@@ -2476,20 +2436,41 @@ struct CompanyOfferedWorkView: View {
     }
 
     private var summarySection: some View {
-        WorkspacePanel(title: "Work Offers", systemImage: "tray.full") {
-            LazyVGrid(columns: [
-                GridItem(.flexible()),
-                GridItem(.flexible())
-            ], spacing: 10) {
-                TechnicianWorkSummaryChip(title: "Open", value: "\(viewModel.summary.open)", systemImage: "paperplane")
-                TechnicianWorkSummaryChip(title: "Ready", value: "\(viewModel.summary.ready)", systemImage: "calendar.badge.plus")
-                TechnicianWorkSummaryChip(title: "Accepted", value: "\(viewModel.summary.accepted)", systemImage: "checkmark.circle")
-                TechnicianWorkSummaryChip(title: "Est. Pay", value: TechnicianWorkMoneyFormatter.money(viewModel.summary.estimatedPayCents), systemImage: "dollarsign.circle")
+        let summary = viewModel.summary
+        let metricsLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "tray.full")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.poolBlue)
+                    .frame(width: 44, height: 44)
+                    .background(Color.poolBlue.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Work Offers")
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    Text("Est. Pay \(TechnicianWorkMoneyFormatter.money(summary.estimatedPayCents))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 4)
-            Text("\(viewModel.summary.total) total offers")
-                .font(.caption).foregroundStyle(.secondary)
+
+            metricsLayout {
+                MobileDashboardSnapshotMetric(title: "Open", value: summary.open.formatted(), tint: .poolBlue)
+                MobileDashboardSnapshotMetric(title: "Ready", value: summary.ready.formatted(), tint: .orange)
+                MobileDashboardSnapshotMetric(title: "Accepted", value: summary.accepted.formatted(), tint: .poolGreen)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var hasOfferFilters: Bool {

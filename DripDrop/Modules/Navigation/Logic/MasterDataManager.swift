@@ -240,6 +240,10 @@ class MasterDataManager: ObservableObject {
             featureFlagsLoaded = true
         }
     }
+    var messagingEnabled: Bool {
+        featureFlagsLoaded && isFeatureEnabled(.iosMessages)
+    }
+
     func isFeatureEnabled(_ feature: FeatureFlagKey) -> Bool {
         featureFlags[feature.rawValue]?.enabled ?? false
     }
@@ -266,6 +270,10 @@ enum MainScreenDisplayType:String, CaseIterable {
 
 
 extension MasterDataManager {
+    var canEditCompanyInfo: Bool {
+        currentCompany != nil && (hasCompanyPermission("814") || hasCompanyPermission("900"))
+    }
+
     func hasCompanyPermission(_ id: String) -> Bool {
         if id != "300", currentCompany?.ownerId == user?.id { return true }
         return role?.hasPermission(id) == true

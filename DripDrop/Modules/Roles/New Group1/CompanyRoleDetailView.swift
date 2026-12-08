@@ -15,35 +15,41 @@ final class CompanyRoleDetailViewModel: ObservableObject{
     }
     @Published private(set) var updatedRole: Role? = nil
     @Published private(set) var isLoading: Bool = false
+    private var loadId: UUID?
 
-    @Published private(set) var permissionList: [PermissionModel] = []
-    @Published private(set) var selectedPermissionList:[String] = []
+    let permissions = PermissionViewModel().standrdPermissions
 
-    @Published private(set) var standrdPermissions: [PermissionModel] = PermissionViewModel().standrdPermissions
-    func getPermissionsByIdList(ids:[String]){
-        var list:[PermissionModel] = []
-        for permission in standrdPermissions {
-            let permissionId = permission.id
-            if ids.contains(permissionId){
-                list.append(permission)
+    func getUpdatedRole(companyId: String, roleId: String) async {
+        let requestId = UUID()
+        loadId = requestId
+        isLoading = true
+        defer {
+            if loadId == requestId {
+                loadId = nil
+                isLoading = false
             }
         }
-        
-        self.permissionList = list
+        do {
+            let currentRole = try await dataService.getSpecificRole(companyId: companyId, roleId: roleId)
+            guard !Task.isCancelled, loadId == requestId else { return }
+            updatedRole = currentRole
+        } catch {
+            if !Task.isCancelled { print("[CompanyRoleDetailViewModel][getUpdatedRole] Error: \(error)") }
+        }
     }
-    func getUpdatedRole(companyId:String,roleId:String) {
-        Task {
-            do {
-                self.isLoading = true
-                self.updatedRole = try await dataService.getSpecificRole(companyId: companyId, roleId: roleId)
-                self.isLoading = false
-            } catch {
-                print("[CompanyRoleDetailViewModel][getUpdatedRole] Error: \(error)")
-            }
-        }
+
+    func applySavedRole(_ role: Role) {
+        loadId = nil
+        isLoading = false
+        updatedRole = role
     }
 }
 struct CompanyRoleDetailView: View {
+    private struct EditSelection: Identifiable {
+        let companyId: String
+        let role: Role
+        var id: String { role.id }
+    }
     
     init(dataService: any ProductionDataServiceProtocol, role: Role) {
         _VM = StateObject(wrappedValue: CompanyRoleDetailViewModel(dataService: dataService))
@@ -52,15 +58,11 @@ struct CompanyRoleDetailView: View {
 
     @EnvironmentObject var dataService: ProductionDataService
     @EnvironmentObject var masterDataManager: MasterDataManager
-    @EnvironmentObject var customerViewModel: CustomerViewModel
 
     @StateObject private var VM: CompanyRoleDetailViewModel
 
     @State var role: Role
-    @State var selectedPermissionList: [String] = []
-    @State var name: String = ""
-    @State var description: String = ""
-    @State var showSheet: Bool = false
+    @State private var editingRole: EditSelection?
 
     var activeRole: Role {
         VM.updatedRole ?? role
@@ -87,31 +89,20 @@ struct CompanyRoleDetailView: View {
             }
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle(activeRole.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
-                if canEditRole {
-                    WorkspaceEditButton { showSheet = true }
+                if canEditRole, let companyId = masterDataManager.currentCompany?.id {
+                    WorkspaceEditButton { editingRole = EditSelection(companyId: companyId, role: activeRole) }
                 }
             }
         }
-        .sheet(isPresented: $showSheet, onDismiss: {
-            if let currentCompany = masterDataManager.currentCompany {
-                VM.getUpdatedRole(companyId: currentCompany.id, roleId: role.id)
-            }
-        }) {
-            CompanyRoleEditView(dataService: dataService, role: activeRole)
+        .sheet(item: $editingRole) { selection in
+            CompanyRoleEditView(dataService: dataService, companyId: selection.companyId, role: selection.role, onSaved: VM.applySavedRole)
         }
-        .onAppear {
-            print("")
-            print("[CompanyRoleDetailView][onAppear] Role: \(role)")
-
-            if let currentCompany = masterDataManager.currentCompany {
-                VM.getUpdatedRole(companyId: currentCompany.id, roleId: role.id)
-            }
-
-            print("[CompanyRoleDetailView][onAppear] Updated Role: \(VM.updatedRole)")
+        .task(id: [masterDataManager.currentCompany?.id, role.id]) {
+            guard let companyId = masterDataManager.currentCompany?.id else { return }
+            await VM.getUpdatedRole(companyId: companyId, roleId: role.id)
         }
     }
 }
@@ -124,55 +115,12 @@ extension CompanyRoleDetailView {
     }
 
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                        .frame(width: 54, height: 54)
-
-                    Image(systemName: "person.badge.key")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(activeRole.name.isEmpty ? "Role" : activeRole.name)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(activeRole.description.isEmpty ? "No description provided." : activeRole.description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                Label("\(activePermissionIds.count) Permissions", systemImage: "checklist")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                if canEditRole {
-                    Label("Editable", systemImage: "square.and.pencil")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        WorkspaceIdentityHeader(
+            title: activeRole.name.isEmpty ? "Unnamed Role" : activeRole.name,
+            eyebrow: "Role",
+            systemImage: "person.badge.key",
+            compact: true
+        )
     }
 
     var loadingCard: some View {
@@ -192,12 +140,6 @@ extension CompanyRoleDetailView {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("Role Details", systemImage: "info.circle")
 
-            detailRow(
-                title: "Name",
-                value: activeRole.name,
-                systemImage: "tag"
-            )
-
             VStack(alignment: .leading, spacing: 8) {
                 Label("Description", systemImage: "text.alignleft")
                     .font(.caption.weight(.semibold))
@@ -216,13 +158,18 @@ extension CompanyRoleDetailView {
     }
 
     var permissionsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let selectedIds = Set(activeRole.permissionIdList)
+        let groups = PermissionSelectionHelper.categoryGroups(from: VM.permissions).filter { category in
+            category.permissions.contains { selectedIds.contains($0.id) }
+        }
+
+        return LazyVStack(alignment: .leading, spacing: 14) {
             HStack {
                 sectionHeader("Permissions", systemImage: "lock.shield")
 
                 Spacer()
 
-                Text("\(activePermissionIds.count)/\(VM.standrdPermissions.count)")
+                Text("\(selectedIds.count)/\(VM.permissions.count)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 9)
@@ -230,7 +177,7 @@ extension CompanyRoleDetailView {
                     .background(.thinMaterial, in: Capsule())
             }
 
-            if selectedPermissionCategoryGroups.isEmpty {
+            if groups.isEmpty {
                 emptyState(
                     title: "No permissions assigned.",
                     message: "This role does not currently grant any catalog permissions.",
@@ -238,8 +185,8 @@ extension CompanyRoleDetailView {
                 )
             } else {
                 VStack(spacing: 12) {
-                    ForEach(selectedPermissionCategoryGroups) { categoryGroup in
-                        permissionCategoryDisplay(categoryGroup)
+                    ForEach(groups) { categoryGroup in
+                        permissionCategoryDisplay(categoryGroup, selectedIds: selectedIds)
                     }
                 }
             }
@@ -248,28 +195,8 @@ extension CompanyRoleDetailView {
         .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    var activePermissionIds: [String] {
-        PermissionSelectionHelper.normalizeSelection(
-            activeRole.permissionIdList,
-            permissions: VM.standrdPermissions
-        )
-    }
-
-    var permissionCategoryGroups: [PermissionCategoryGroup] {
-        PermissionSelectionHelper.categoryGroups(from: VM.standrdPermissions)
-    }
-
-    var selectedPermissionCategoryGroups: [PermissionCategoryGroup] {
-        permissionCategoryGroups.filter {
-            PermissionSelectionHelper.selectedCount(for: $0, selectedIds: activePermissionIds) > 0
-        }
-    }
-
-    func permissionCategoryDisplay(_ categoryGroup: PermissionCategoryGroup) -> some View {
-        let selectedCount = PermissionSelectionHelper.selectedCount(
-            for: categoryGroup,
-            selectedIds: activePermissionIds
-        )
+    func permissionCategoryDisplay(_ categoryGroup: PermissionCategoryGroup, selectedIds: Set<String>) -> some View {
+        let selectedCount = categoryGroup.permissions.count { selectedIds.contains($0.id) }
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -288,8 +215,10 @@ extension CompanyRoleDetailView {
             }
 
             VStack(spacing: 8) {
-                ForEach(categoryGroup.groups.filter { groupHasSelection($0) }) { group in
-                    permissionGroupDisplay(group)
+                ForEach(categoryGroup.groups.filter { group in
+                    group.permissions.contains { selectedIds.contains($0.id) }
+                }) { group in
+                    permissionGroupDisplay(group, selectedIds: selectedIds)
                 }
             }
         }
@@ -297,14 +226,9 @@ extension CompanyRoleDetailView {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    func groupHasSelection(_ group: PermissionSelectionGroup) -> Bool {
-        activePermissionIds.contains(group.parent.id) ||
-        group.children.contains { activePermissionIds.contains($0.id) }
-    }
-
-    func permissionGroupDisplay(_ group: PermissionSelectionGroup) -> some View {
-        let parentSelected = activePermissionIds.contains(group.parent.id)
-        let selectedChildren = group.children.filter { activePermissionIds.contains($0.id) }
+    func permissionGroupDisplay(_ group: PermissionSelectionGroup, selectedIds: Set<String>) -> some View {
+        let parentSelected = selectedIds.contains(group.parent.id)
+        let selectedChildren = group.children.filter { selectedIds.contains($0.id) }
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
@@ -368,31 +292,6 @@ extension CompanyRoleDetailView {
         Label(title, systemImage: systemImage)
             .font(.headline.weight(.semibold))
             .foregroundStyle(.primary)
-    }
-
-    func detailRow(title: String, value: String, systemImage: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 30)
-                .background(.thinMaterial, in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                Text(value.isEmpty ? "-" : value)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     func emptyState(title: String, message: String, systemImage: String) -> some View {

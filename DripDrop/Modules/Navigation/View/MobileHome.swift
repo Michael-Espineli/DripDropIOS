@@ -81,7 +81,7 @@ struct MobileHome: View {
                                 Label("Dashboard", systemImage: "list.dash")
                             }
                             .tag("Dashboard")
-                        if masterDataManager.isFeatureEnabled(.iosMessages) {
+                        if masterDataManager.messagingEnabled {
                             ChatListView(dataService: dataService)
                                 .tabItem {
                                     Label("Messages", systemImage: "message")
@@ -2330,6 +2330,7 @@ private struct MobileReimaginedSectionHub: View {
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 

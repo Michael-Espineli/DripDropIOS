@@ -40,21 +40,23 @@ struct SideBarView: View {
         .navigationTitle(masterDataManager.currentCompany?.name ?? "Menu")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackground()
-        .task{
-            if let user = masterDataManager.user {
+        .task(id: masterDataManager.messagingEnabled) {
+            if masterDataManager.messagingEnabled, let user = masterDataManager.user {
                 chatVM.addListenForUnReadChats(userId: user.id)
+            } else {
+                chatVM.removeUnreadChatListeners()
             }
         }
         .onChange(of: masterDataManager.selectedCategory, perform: { cat in
             print("Sid Bar Selected Category \(cat)")
         })
-        .onChange(of: chatVM.listOfChats, perform: { num in
+        .onChange(of: chatVM.listOfUnreadChats, perform: { num in
             print("Number of unread Chats \(num.count)")
                 unreadMessageCount = num.count
             
         })
         .onDisappear(perform:{
-            chatVM.removeListenerForChats()
+            chatVM.removeUnreadChatListeners()
         })
         .toolbar{
             Button(action: {
@@ -567,6 +569,7 @@ extension SideBarView {
     }
     var personal: some View {
         Group{
+            if masterDataManager.messagingEnabled {
             Section(content: {
                 NavigationLink(value: MacCategories.chat, label: {
                     HStack{
@@ -592,6 +595,7 @@ extension SideBarView {
                 Text("Personal")
                     .font(.headline)
             })
+            }
         Section(content: {
             NavigationLink(value: MacCategories.marketPlace, label: {
                 HStack{

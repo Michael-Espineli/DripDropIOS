@@ -65,7 +65,6 @@ struct JobTemplateDetailView: View {
             }
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle(VM.template.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -206,42 +205,15 @@ struct JobTemplateDetailView: View {
     
 // MARK: headerCard
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            WorkspaceSectionHeading(title: VM.template.name, systemImage: VM.template.jobTypeImage ?? "doc.text")
-
-            HStack(spacing: 8) {
-                Text("Priority \(VM.template.defaultIssuePriorityDisplayName)")
-                if VM.template.locked {
-                    Label("Locked", systemImage: "lock.fill")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                JobTemplateDetailChip(
-                    title: "Stops",
-                    value: "\(VM.plannedStops.count)",
-                    systemImage: "calendar"
-                )
-
-                JobTemplateDetailChip(
-                    title: "Tasks",
-                    value: "\(VM.tasks.count)",
-                    systemImage: "checklist"
-                )
-
-                JobTemplateDetailChip(
-                    title: "Materials",
-                    value: "\(VM.shoppingItems.count)",
-                    systemImage: "cart"
-                )
-            }
-        }
-        .jobTemplateDetailCard()
+        WorkspaceIdentityHeader(
+            title: VM.template.name.isEmpty ? "Unnamed Template" : VM.template.name,
+            eyebrow: "Job Template",
+            subtitle: VM.template.locked ? "Locked" : "",
+            systemImage: VM.template.jobTypeImage ?? "doc.text",
+            compact: true
+        )
     }
-    
-// MARK: financialSnapshotCard
+
     private var financialSnapshotCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             JobTemplateSectionHeader(
@@ -301,6 +273,26 @@ struct JobTemplateDetailView: View {
                 title: "Default Priority",
                 value: VM.template.defaultIssuePriorityDisplayName
             )
+
+            HStack(spacing: 10) {
+                JobTemplateDetailChip(
+                    title: "Stops",
+                    value: "\(VM.plannedStops.count)",
+                    systemImage: "calendar"
+                )
+
+                JobTemplateDetailChip(
+                    title: "Tasks",
+                    value: "\(VM.tasks.count)",
+                    systemImage: "checklist"
+                )
+
+                JobTemplateDetailChip(
+                    title: "Materials",
+                    value: "\(VM.shoppingItems.count)",
+                    systemImage: "cart"
+                )
+            }
 
             JobTemplateDetailSummaryRow(
                 title: "Planned Minutes",

@@ -25,23 +25,33 @@ final class IndustryTypePickerViewModel:ObservableObject{
     @Published private(set) var coordinates: CLLocationCoordinate2D? = nil
     @Published private(set) var placemark: CLPlacemark? = nil
 
-    func getCityFromZip() async throws {
-        let geoCoder = CLGeocoder()
-        if zipCode != "" && zipCode.count == 5 {
-            let placemarkList = try await geoCoder.geocodeAddressString(zipCode)
-            if !placemarkList.isEmpty {
-                self.placemark = placemarkList.first!
-            }
-        }
+    private var enteredZipCode: String {
+        zipCode.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    var canAddZip: Bool {
+        enteredZipCode.utf8.count == 5 &&
+        enteredZipCode.utf8.allSatisfy { (48...57).contains($0) } &&
+        !selectedZipCodes.contains(enteredZipCode)
+    }
+
+    func getCityFromZip() async throws {
+        placemark = nil
+        guard canAddZip else { return }
+        let requestedZip = enteredZipCode
+        let locations = try await CLGeocoder().geocodeAddressString(requestedZip)
+        guard !Task.isCancelled, enteredZipCode == requestedZip else { return }
+        placemark = locations.first
+    }
+
     func addZipToList() async throws {
-        //Validate
-        if zipCode.count == 5 {
-            selectedZipCodes.append(zipCode)
-            commonZipCodes.append(zipCode)
-            commonZipCodes.removeDuplicates()
-            self.zipCode = ""
-            self.placemark = nil
+        guard canAddZip else { return }
+        let zip = enteredZipCode
+        selectedZipCodes.append(zip)
+        if !commonZipCodes.contains(zip) {
+            commonZipCodes.append(zip)
         }
+        zipCode = ""
+        placemark = nil
     }
 }

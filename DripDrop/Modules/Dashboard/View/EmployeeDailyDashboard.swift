@@ -9,31 +9,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import MapKit
 
-private enum EmployeeDailyDashboardRouteViewMode: String, CaseIterable, Identifiable, Hashable {
-    case list
-    case calendar
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .list:
-            return "List"
-        case .calendar:
-            return "Calendar"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .list:
-            return "list.bullet.rectangle"
-        case .calendar:
-            return "calendar.day.timeline.left"
-        }
-    }
-}
-
 struct EmployeeDailyDashboard: View {
 
     @Environment(\.locale) private var locale
@@ -65,6 +40,7 @@ struct EmployeeDailyDashboard: View {
     @State var startTime: Date = Date()
     @State var stopList: [ServiceStop] = []
     @State private var showExpandedRouteMap: Bool = false
+    @State private var showRouteCalendar = false
     @State private var selectedMapStop: ServiceStop? = nil
     @State private var routeMapCameraPosition: MapCameraPosition = .automatic
     @State private var expandedRouteMapCameraPosition: MapCameraPosition = .automatic
@@ -76,10 +52,6 @@ struct EmployeeDailyDashboard: View {
     @State private var showCreateBlankJob: Bool = false
     @State private var showCreateFromTemplate: Bool = false
     @State private var coverageRoute: ActiveRoute? = nil
-
-    @AppStorage("employeeDailyDashboardRouteViewMode")
-    private var routeViewModeRawValue: String = EmployeeDailyDashboardRouteViewMode.list.rawValue
-
 
     
     @State var duration: Int = 0
@@ -98,54 +70,18 @@ struct EmployeeDailyDashboard: View {
             VStack(spacing: 0) {
                 toolBarView
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        dateSelectionView
+                routePages
+                    .id(Calendar.current.startOfDay(for: VM.selectedDate))
 
-                        if shouldUseExperimentalRouteLayout && !VM.previousRoutesNeedingReview.isEmpty {
-                            previousRouteReviewSummaryCard
-                        }
-
-                        if VM.serviceStopList.isEmpty {
-                            noRouteCard
-                        } else {
-                            routeInfo
-//                            routeMapCard
-
-                            if shouldUseExperimentalRouteLayout && !enableReorder && !VM.enableMove {
-                                routeViewSelector
-                            }
-
-                            if VM.ArOrderIsDifferentThanRrORder {
-                                routeOrderDifferenceCard
-                            }
-
-                            if enableReorder {
-                                modeBanner(
-                                    title: "Reorder Mode",
-                                    message: "Drag stops into the order you want, then save the route order.",
-                                    systemImage: "arrow.up.arrow.down"
-                                )
-
-                                reOrderListOfStops
-                            } else if VM.enableMove {
-                                modeBanner(
-                                    title: "Move Mode",
-                                    message: "Select one or more unfinished stops to move to another date or technician.",
-                                    systemImage: "arrowshape.turn.up.right"
-                                )
-
-                                listOfStops
-                            } else {
-                                selectedRouteViewContent
-                            }
-
-                            Color.clear.frame(height: 18)
-                        }
+                if VM.enableMove {
+                    VStack(spacing: 8) {
+                        Text("Select the stops you want to move.")
+                            .font(.subheadline)
+                        routeActionButtons
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, 12)
-                    .padding(.bottom, 24)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial)
                 }
             }
 
@@ -193,6 +129,12 @@ struct EmployeeDailyDashboard: View {
         .sheet(isPresented: $showExpandedRouteMap) {
             expandedRouteMapSheet
                 .presentationDetents([.large])
+        }
+        .sheet(isPresented: $enableReorder) {
+            routeReorderSheet
+        }
+        .sheet(isPresented: $showRouteCalendar) {
+            routeCalendarSheet
         }
         .sheet(item: $coverageRoute) { route in
             if let company = masterDataManager.currentCompany {
@@ -263,22 +205,6 @@ struct EmployeeDailyDashboard: View {
         case "Finished": return .poolGreen
         default: return .gray
         }
-    }
-
-    private var selectedRouteViewMode: EmployeeDailyDashboardRouteViewMode {
-        get {
-            EmployeeDailyDashboardRouteViewMode(rawValue: routeViewModeRawValue) ?? .list
-        }
-        nonmutating set {
-            routeViewModeRawValue = newValue.rawValue
-        }
-    }
-
-    private var selectedRouteViewModeBinding: Binding<EmployeeDailyDashboardRouteViewMode> {
-        Binding(
-            get: { selectedRouteViewMode },
-            set: { selectedRouteViewMode = $0 }
-        )
     }
 
     private var serviceStopStartPromptPresentedBinding: Binding<Bool> {
@@ -785,20 +711,6 @@ extension EmployeeDailyDashboard {
         .employeeDashCard(padding: 12)
     }}
 
-// MARK: - Route View Selector
-extension EmployeeDailyDashboard {
-    private var routeViewSelector: some View {
-        Picker("Route View", selection: selectedRouteViewModeBinding) {
-            ForEach(EmployeeDailyDashboardRouteViewMode.allCases) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .controlSize(.small)
-        .employeeDashCard(material: true, padding: 8)
-    }
-}
-
 // MARK: - Previous Route Review
 extension EmployeeDailyDashboard {
     private var previousRouteReviewSummaryCard: some View {
@@ -1043,7 +955,9 @@ extension EmployeeDailyDashboard {
                     .disabled(VM.isChangingRouteState)
                 }
 
-                routeActionButtons
+                if !VM.enableMove && !enableReorder {
+                    routeActionButtons
+                }
             }
         }
         .employeeDashCard(padding: 12)
@@ -1654,60 +1568,131 @@ extension EmployeeDailyDashboard {
     }
 }
 
-// MARK: - Stops List
+// MARK: - Route Pages
 extension EmployeeDailyDashboard {
-    @ViewBuilder
-    private var selectedRouteViewContent: some View {
-        if !shouldUseExperimentalRouteLayout {
-            listOfStops
-        } else {
-            switch selectedRouteViewMode {
-            case .list:
-                listOfStops
-            case .calendar:
-                routeCalendarDashboard
+    private var routePages: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                routePage {
+                    VStack(spacing: 14) {
+                        dateSelectionView
+
+                        if VM.serviceStopList.isEmpty {
+                            noRouteCard
+                        } else {
+                            routeInfo
+
+                            if shouldUseExperimentalRouteLayout && !VM.enableMove {
+                                Button {
+                                    showRouteCalendar = true
+                                } label: {
+                                    routeSummaryButton(
+                                        title: "Route Calendar",
+                                        systemImage: "calendar.day.timeline.left",
+                                        foreground: .accentColor,
+                                        background: Color.accentColor.opacity(0.12)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                if !VM.enableMove {
+                    if shouldUseExperimentalRouteLayout && !VM.previousRoutesNeedingReview.isEmpty {
+                        routePage { previousRouteReviewSummaryCard }
+                    }
+
+                    if VM.ArOrderIsDifferentThanRrORder && !VM.serviceStopList.isEmpty {
+                        routePage { routeOrderDifferenceCard }
+                    }
+                }
+
+                ForEach(Array(VM.serviceStopList.enumerated()), id: \.element.id) { index, stop in
+                    routePage { routeStopButton(stop, index: index) }
+                }
             }
+            .scrollTargetLayout()
+            .padding(.top, 12)
+            .padding(.bottom, 18)
+        }
+        .contentMargins(.horizontal, 14, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+    }
+
+    private func routePage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.horizontal) { width, _ in max(0, width - 20) }
+    }
+
+    private func routeStopButton(_ stop: ServiceStop, index: Int) -> some View {
+        Button {
+            if VM.enableMove {
+                if VM.selectedServiceStops.contains(stop) {
+                    VM.selectedServiceStops.removeAll { $0 == stop }
+                } else {
+                    VM.selectedServiceStops.append(stop)
+                }
+            } else {
+                navigationManager.push(to: Route.dailyDisplayStop(dataService: dataService, serviceStop: stop))
+            }
+        } label: {
+            stopCardWrapper(
+                stop: stop,
+                index: index,
+                isSelected: VM.enableMove && VM.selectedServiceStops.contains(stop),
+                isReorderMode: false
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var routeReorderSheet: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        modeBanner(
+                            title: "Reorder Mode",
+                            message: "Drag stops into the order you want, then save the route order.",
+                            systemImage: "arrow.up.arrow.down"
+                        )
+                        .padding(.horizontal, 14)
+
+                        reOrderListOfStops
+                    }
+                    .padding(.top, 12)
+                }
+
+                routeActionButtons
+                    .padding(14)
+                    .background(.regularMaterial)
+            }
+            .background(Color.listColor.ignoresSafeArea())
+            .navigationTitle("Reorder Stops")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    var listOfStops: some View {
-        LazyVStack(spacing: 10) {
-            ForEach(Array(VM.serviceStopList.enumerated()), id: \.element.id) { index, stop in
-                if VM.enableMove {
-                    Button {
-                        if VM.selectedServiceStops.contains(stop) {
-                            VM.selectedServiceStops.removeAll { $0 == stop }
-                        } else {
-                            VM.selectedServiceStops.append(stop)
-                        }
-                    } label: {
-                        stopCardWrapper(
-                            stop: stop,
-                            index: index,
-                            isSelected: VM.selectedServiceStops.contains(stop),
-                            isReorderMode: false
-                        )
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        navigationManager.push(to: Route.dailyDisplayStop(
-                            dataService: dataService,
-                            serviceStop: stop
-                        ))
-                    } label: {
-                        stopCardWrapper(
-                            stop: stop,
-                            index: index,
-                            isSelected: false,
-                            isReorderMode: false
-                        )
-                    }
-                    .buttonStyle(.plain)
+    private var routeCalendarSheet: some View {
+        NavigationStack {
+            ScrollView {
+                routeCalendarDashboard
+                    .padding(14)
+            }
+            .background(Color.listColor.ignoresSafeArea())
+            .navigationTitle("Route Calendar")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showRouteCalendar = false }
                 }
             }
         }
     }
+
     var reOrderListOfStops: some View {
         
         LazyVStack(spacing: 8) {
@@ -1748,6 +1733,7 @@ extension EmployeeDailyDashboard {
             activeRoute: VM.activeRoute,
             serviceStops: VM.serviceStopList
         ) { stop in
+            showRouteCalendar = false
             navigationManager.push(to: Route.dailyDisplayStop(
                 dataService: dataService,
                 serviceStop: stop

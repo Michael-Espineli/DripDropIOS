@@ -16,6 +16,7 @@ struct BrowseCompaniesView: View {
     }
     @EnvironmentObject var masterDataManager : MasterDataManager
     @EnvironmentObject var dataService : ProductionDataService
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var vm : BrowseCompaniesViewModel
     
     @State private var showingFilters: Bool = false
@@ -24,7 +25,7 @@ struct BrowseCompaniesView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                header
+                WorkspaceCreateHeader(title: "Find Companies", systemImage: "building.2")
                 searchBarCard
 
                 if vm.loading {
@@ -33,17 +34,23 @@ struct BrowseCompaniesView: View {
                     companiesGrid
                 }
             }
-            .padding(.horizontal)
-            .padding(.top, 16)
+            .padding(14)
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { vm.onAppear(userId: masterDataManager.user?.id) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingFilters = true
                 } label: {
-                    Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
+                    ListActionIcon(.filter, isSelected: !selectedService.isEmpty)
                 }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showingFilters) {
@@ -56,36 +63,30 @@ struct BrowseCompaniesView: View {
         }
         .onDisappear { vm.onDisappear() }
     }
-    private var header: some View {
-        VStack(spacing: 6) {
-            Text("Find Your Next Opportunity")
-                .font(.title).bold()
-                .foregroundStyle(.primary)
-            Text("Search and connect with companies that match your criteria.")
-                .font(.subheadline)
+    private var searchBarCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search companies", text: $vm.searchTerm)
         }
-        .frame(maxWidth: .infinity)
+        .modifier(WorkspaceInputSurface())
+        .modifier(WorkspacePanelSurface())
     }
 
-    private var searchBarCard: some View {
-        VStack {
-            HStack {
-                TextField("Company name...", text: $vm.searchTerm)
-                    .textFieldStyle(.roundedBorder)
-            }
-            .padding()
-            .background(.background)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .shadow(radius: 2, y: 1)
-        }
+    private var columns: [GridItem] {
+        [dynamicTypeSize.isAccessibilitySize ? GridItem(.flexible()) : GridItem(.adaptive(minimum: 240), spacing: 12)]
+    }
+
+    private var visibleCompanies: [Company] {
+        vm.filteredCompanies.filter { selectedService.isEmpty || $0.services.contains(selectedService) }
     }
 
     private var skeletonGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: columns, spacing: 12) {
             ForEach(0..<6, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.gray.opacity(0.15))
+                    .fill(WorkspaceCardBackground(light: Color.white))
                     .frame(height: 120)
                     .redacted(reason: .placeholder)
             }
@@ -93,8 +94,15 @@ struct BrowseCompaniesView: View {
     }
 
     private var companiesGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            ForEach(vm.filteredCompanies.filter { selectedService.isEmpty || $0.services.contains(selectedService) }) { company in
+        LazyVGrid(columns: columns, spacing: 12) {
+            if visibleCompanies.isEmpty {
+                WorkspacePanel(title: "No Companies Found", systemImage: "building.2") {
+                    Text("Try a different company name or service filter.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(visibleCompanies) { company in
                 NavigationLink(value: Route.companyPublicProfile(company: company, dataService: dataService), label: {
                     CompanyCard(
                         company: company,
@@ -116,6 +124,7 @@ struct BrowseCompaniesView: View {
                         }
                     )
                 })
+                .buttonStyle(.plain)
             }
         }
     }
@@ -151,7 +160,7 @@ private struct CompanyCard: View {
                     
                     HStack(spacing: 12) {
                         avatar
-                        Text(company.services.first ?? "No industry specified")
+                        Text(company.serviceLabels.first ?? "No industry specified")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         
@@ -160,10 +169,7 @@ private struct CompanyCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding()
-        .background(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .modifier(WorkspacePanelSurface())
     }
 
     private var avatar: some View {
@@ -203,27 +209,34 @@ private struct FilterSheet: View {
     let availableServices: [String]
     let cancelAction: () -> Void
     let applyAction: () -> Void
+    @State private var draftService = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(header: Text("Service")) {
-                    Picker("Service", selection: $selectedService) {
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Company Filters", systemImage: "line.3.horizontal.decrease")
+                WorkspacePanel(title: "Service", systemImage: "checklist") {
+                    Picker("Service", selection: $draftService) {
                         Text("Any").tag("")
                         ForEach(availableServices, id: \.self) { svc in
                             Text(svc).tag(svc)
                         }
                     }
+                    .modifier(WorkspaceInputSurface())
                 }
             }
-            .navigationTitle("Filters")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: cancelAction)
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .onAppear { draftService = selectedService }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: cancelAction) {
+                Button("Apply") {
+                    selectedService = draftService
+                    applyAction()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply", action: applyAction)
-                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
             }
         }
     }

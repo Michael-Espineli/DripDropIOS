@@ -991,15 +991,19 @@ extension ProductionDataService {
             .whereField("companyId", isEqualTo: companyId)
             .getDocuments(as:Chat.self)
     }
-    func getVisibleChats(userId:String, companyId:String?) async throws ->[Chat]{
+    func getVisibleChats(userId: String, companyId: String?) async throws -> [Chat] {
+        var chats = try await getAllChatsByUser(userId: userId)
         if let companyId {
-            return try await chatCollection()
-                .whereField("companyId", isEqualTo: companyId)
-                .getDocuments(as:Chat.self)
-                .sorted { $0.mostRecentChat > $1.mostRecentChat }
+            for field in ["companyId", "senderCompanyId", "receiverCompanyId"] {
+                let companyChats = try await chatCollection()
+                    .whereField(field, isEqualTo: companyId)
+                    .getDocuments(as: Chat.self)
+                chats.append(contentsOf: companyChats)
+            }
         }
-
-        return try await getAllChatsByUser(userId: userId)
+        return Dictionary(grouping: chats, by: \.id)
+            .compactMap { $0.value.first }
+            .sorted { $0.mostRecentChat > $1.mostRecentChat }
     }
     func getAllMessagesByChat(chatId: String) async throws ->[Message]{
         return try await messageCollection()

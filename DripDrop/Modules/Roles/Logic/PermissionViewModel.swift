@@ -7,7 +7,7 @@
 //  This will be standard across all Companies and therefor no manager, because no one will be able to change permissions
 
 import Foundation
-struct PermissionModel:Identifiable,Codable,Equatable,Hashable{
+struct PermissionModel:Identifiable,Codable,Equatable,Hashable,Sendable{
     var id : String
     var name : String
     var description : String
@@ -41,7 +41,7 @@ enum PermissionSelectionState {
     case selected
 }
 
-struct PermissionSelectionGroup: Identifiable {
+struct PermissionSelectionGroup: Identifiable, Sendable {
     let parent: PermissionModel
     let children: [PermissionModel]
 
@@ -49,7 +49,7 @@ struct PermissionSelectionGroup: Identifiable {
     var permissions: [PermissionModel] { [parent] + children }
 }
 
-struct PermissionCategoryGroup: Identifiable {
+struct PermissionCategoryGroup: Identifiable, Sendable {
     let name: String
     let groups: [PermissionSelectionGroup]
 
@@ -63,81 +63,62 @@ enum PermissionSelectionHelper {
         "628": "Service Agreements"
     ]
 
-    static func categoryGroups(from permissions: [PermissionModel]) -> [PermissionCategoryGroup] {
-        var categoryNames: [String] = []
+    struct Hierarchy: Sendable {
+        let categoryGroups: [PermissionCategoryGroup]
+        private let childrenByParentId: [String: [PermissionModel]]
 
-        for permission in permissions {
-            if !categoryNames.contains(permission.category) {
-                categoryNames.append(permission.category)
+        init(permissions: [PermissionModel]) {
+            let permissionsByName = Dictionary(
+                permissions.map { (normalizedName($0.name), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            var parentsByChildId: [String: PermissionModel] = [:]
+            var childrenByParentId: [String: [PermissionModel]] = [:]
+            for permission in permissions {
+                guard let name = parentName(for: permission),
+                      let parent = permissionsByName[normalizedName(name)] else { continue }
+                parentsByChildId[permission.id] = parent
+                childrenByParentId[parent.id, default: []].append(permission)
+            }
+
+            let byCategory = Dictionary(grouping: permissions, by: \.category)
+            var seenCategories: Set<String> = []
+            let categoryNames = permissions.map(\.category).filter { seenCategories.insert($0).inserted }
+            self.childrenByParentId = childrenByParentId
+            categoryGroups = categoryNames.map { category in
+                let groups = (byCategory[category] ?? [])
+                    .filter { parentsByChildId[$0.id]?.category != category }
+                    .map { permission in
+                        PermissionSelectionGroup(
+                            parent: permission,
+                            children: childrenByParentId[permission.id, default: []].filter { $0.category == category }
+                        )
+                    }
+
+                return PermissionCategoryGroup(name: category, groups: groups)
             }
         }
 
-        return categoryNames.map { category in
-            let categoryPermissions = permissions.filter { $0.category == category }
-            let childIds = Set(
-                categoryPermissions.compactMap { permission -> String? in
-                    guard let parent = parent(for: permission, in: permissions),
-                          parent.category == category else {
-                        return nil
-                    }
-
-                    return permission.id
-                }
-            )
-
-            let groups = categoryPermissions
-                .filter { !childIds.contains($0.id) }
-                .map { permission in
-                    PermissionSelectionGroup(
-                        parent: permission,
-                        children: children(for: permission, in: permissions).filter { $0.category == category }
-                    )
-                }
-
-            return PermissionCategoryGroup(name: category, groups: groups)
+        func children(for permission: PermissionModel) -> [PermissionModel] {
+            childrenByParentId[permission.id] ?? []
         }
     }
 
-    static func parent(for permission: PermissionModel, in permissions: [PermissionModel]) -> PermissionModel? {
-        guard let parentName = parentName(for: permission) else {
-            return nil
-        }
-
-        let normalizedParentName = normalizedName(parentName)
-
-        return permissions.first { normalizedName($0.name) == normalizedParentName }
-    }
-
-    static func children(for permission: PermissionModel, in permissions: [PermissionModel]) -> [PermissionModel] {
-        permissions.filter { candidate in
-            parent(for: candidate, in: permissions)?.id == permission.id
-        }
+    static func categoryGroups(from permissions: [PermissionModel]) -> [PermissionCategoryGroup] {
+        Hierarchy(permissions: permissions).categoryGroups
     }
 
     static func selectionState(
         for permission: PermissionModel,
         selectedIds: [String],
-        permissions: [PermissionModel]
+        children: [PermissionModel]
     ) -> PermissionSelectionState {
         let selected = Set(selectedIds)
-        let children = children(for: permission, in: permissions)
 
         if selected.contains(permission.id) {
             return .selected
         }
-
-        if children.isEmpty {
-            return .empty
-        }
-
-        let childIds = children.map(\.id)
-        let selectedChildCount = childIds.filter { selected.contains($0) }.count
-
-        if selectedChildCount > 0 {
-            return .partial
-        }
-
-        return .empty
+        return children.contains { selected.contains($0.id) } ? .partial : .empty
     }
 
     static func selectionState(

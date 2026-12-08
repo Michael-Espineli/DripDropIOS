@@ -1,146 +1,74 @@
-//
-//  RedeemInviteCodeViewModel.swift
-//  DripDrop
-//
-//  Created by Michael Espineli on 8/29/24.
-//
+import FirebaseAuth
+import Foundation
+import SwiftUI
 
-import Foundation
-import Foundation
-import CoreLocation
-import MapKit
-import Contacts
 @MainActor
-final class RedeemInviteCodeViewModel:ObservableObject{
-    let dataService:any ProductionDataServiceProtocol
-    init(dataService:any ProductionDataServiceProtocol){
-        self.dataService = dataService
+final class RedeemInviteCodeViewModel: ObservableObject {
+    @Published var email = ""
+    @Published var password = ""
+    @Published var confirmPassword = ""
+    @Published var inviteCode = ""
+    @Published var usesExistingAccount = false
+    @Published var isLoading = false
+    @Published private(set) var awaitingVerification = false
+    @Published private(set) var hasAuthenticatedInvite = false
+
+    private var pendingInviteCode: String?
+    private var pendingUserId: String?
+    private var acceptedCompanyId: String?
+
+    var normalizedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
-    
-    @Published var errorCode:String = ""
-    @Published var showAlert:Bool = false
-    @Published var email:String = ""
-    @Published var password:String = ""
-    @Published var confirmPassword:String = ""
-    @Published var firstName:String = ""
-    @Published var lastName:String = ""
-    @Published var inviteCode:String = ""
-    @Published var company:String = ""
-    @Published var companyId:String = ""
-    @Published var loggedin:Bool = false
 
-    @Published private(set) var invite: Invite? = nil
-    @Published private(set) var position:String = ""
-    @Published var isLoading:Bool = false
-
-    func onLoad() async throws{
-        
+    var code: String {
+        inviteCode.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    func signUpWithEmailFromInviteCode(invite:Invite) async throws{
-        print("[RedeemInviteCodeViewModel][signUpWithEmailFromInviteCode] ",
-              "password: ",password,
-              "confirmPassword: ",confirmPassword,
-              "firstName: ",firstName,
-              "lastName: ",lastName,
-              "email: ",email,
-        )
-        isLoading = true
-        if password == "" {
-            errorCode = "Password Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if confirmPassword == "" {
-            errorCode = "Confirm Password Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if password != confirmPassword {
-            errorCode = "Passwords do not Match"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if email == "" {
-            print("email: \(email)")
-            errorCode = "Email Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if password == "" {
-            errorCode = "Password Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if firstName == "" {
-            errorCode = "First Name Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if lastName == "" {
-            errorCode = "Last Name Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        if company == "" {
-            errorCode = "Company Field Empty"
-            print(errorCode)
-            showAlert = true
-            isLoading = false
-            throw FireBasePublish.unableToPublish
-        }
-        let authDataResult = try await AuthenticationManager.shared.createUser(email: email, password: password)
-        let userId = authDataResult.uid
-        sleep(1)
-        let user = DBUser(id: userId, email: authDataResult.email ?? "", photoUrl: "https://firebasestorage.googleapis.com/v0/b/the-pool-app-3e652.appspot.com/o/duck128.jpg?alt=media&token=549d29cd-0565-4fa4-a682-3e0816cd2fdb", dateCreated: Date(),firstName: firstName, lastName: lastName,accountType: "Technician", exp: 0,recentlySelectedCompany: "")
-        
-        try await DBUserManager.shared.createNewUser(user: user)
 
-        print("User Created")
-        try await FunctionsManager.shared.acceptTechInvite(inviteId: invite.id, userId: userId)
-        print("Invite Accepted")
+    func continueWithInvite(alreadySignedIn: Bool) async throws -> String? {
+        if let acceptedCompanyId { return acceptedCompanyId }
+        if pendingInviteCode == nil {
+            let invitedEmail = alreadySignedIn ? Auth.auth().currentUser?.email ?? "" : normalizedEmail
+            let match = try await FunctionsManager.shared.technicianWorkflow("checkCompanyInviteCode", payload: [
+                "inviteId": code, "email": invitedEmail
+            ])
+            guard match["matched"] as? Bool == true else { throw FireBaseRead.unableToRead }
 
-        sleep(1)
-    }
-    func joinCompanyWithInviteCode(invite:Invite) async throws {
-        print("User Created")
-        try await FunctionsManager.shared.acceptTechInvite(inviteId: invite.id, userId: invite.userId)
-        print("Invite Accepted")
-
-        self.inviteCode = ""
-        if loggedin {
-            self.errorCode = "Successfully Joined Company"
-
-        } else {
-            self.errorCode = "Successfully Joined Company, Please Login"
-        }
-        print(self.errorCode)
-        self.showAlert = true
-        self.invite = nil
-    }
-    func getSelectedInvite(inviteId:String) async throws{
-        self.invite = try await InviteManager.shared.getSpecificInvite(inviteId: inviteId)
-        if let invite = self.invite {
-            if invite.status.lowercased() == "accepted" {
-                self.inviteCode = ""
-                self.errorCode = "Invite Already Accepted"
-                print(self.errorCode)
-                self.showAlert = true
-                self.invite = nil
+            if !alreadySignedIn {
+                if usesExistingAccount {
+                    try await AuthenticationManager.shared.signInUser(email: invitedEmail, password: password)
+                } else {
+                    try await AuthenticationManager.shared.createUser(email: invitedEmail, password: password)
+                }
             }
+            pendingUserId = Auth.auth().currentUser?.uid
+            pendingInviteCode = code
+            hasAuthenticatedInvite = true
+            password = ""
+            confirmPassword = ""
         }
+
+        guard let user = Auth.auth().currentUser, user.uid == pendingUserId, let pendingInviteCode else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        try await user.reload()
+        if !user.isEmailVerified {
+            if !awaitingVerification {
+                awaitingVerification = true
+                try await user.sendEmailVerification()
+            }
+            return nil
+        }
+
+        let companyId = try await FunctionsManager.shared.acceptTechInvite(
+            inviteId: pendingInviteCode, userId: user.uid, selectCompany: true
+        )
+        acceptedCompanyId = companyId
+        return companyId
+    }
+
+    func resendVerification() async throws {
+        guard let user = Auth.auth().currentUser else { throw URLError(.userAuthenticationRequired) }
+        try await user.sendEmailVerification()
     }
 }

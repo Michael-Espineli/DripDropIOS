@@ -23,15 +23,25 @@ struct ChatDetailView: View {
     @State var scrollToBottom:Bool = true
     @State var messagesToGet:Int = 25
     @State var participant:String = ""
-    @State private var showLinkComposer: Bool = false
+    @State private var showLinkComposer = false
+    @State private var isSending = false
+    @State private var sendError: String?
+    @State private var lastReadMessageId: String?
+
+    private var senderCompany: Company? {
+        guard let company = masterDataManager.currentCompany, chat.companyIds.contains(company.id) else { return nil }
+        return company
+    }
     var body: some View {
         ZStack {
             Color.listColor.ignoresSafeArea()
             VStack(spacing: 0) {
                 messages2
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                newMessage
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            newMessage
         }
         .navigationTitle(participant.isEmpty ? "Messages" : participant)
         .navigationBarTitleDisplayMode(.inline)
@@ -50,12 +60,22 @@ struct ChatDetailView: View {
                 print("Error Getting Messages")
             }
         }
-        .onChange(of: masterDataManager.selectedID, perform: { datum in
-            if let chatId = datum {
-                chatVM.removeListenerForMessages()
-                chatVM.addListenerForAllMessages(chatId: chatId, amount: messagesToGet)
+        .onChange(of: chatVM.listOfMessages) { messages in
+            guard let newest = messages.first, newest.id != lastReadMessageId,
+                  let user = masterDataManager.user, newest.senderId != user.id else { return }
+            lastReadMessageId = newest.id
+            Task {
+                try? await chatVM.markChatAsRead(userId: user.id, companyId: senderCompany?.id, chat: chat)
             }
-        })
+        }
+        .alert("Unable to Send", isPresented: Binding(
+            get: { sendError != nil },
+            set: { if !$0 { sendError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sendError ?? "")
+        }
         .onDisappear(perform: {
             chatVM.removeListenerForMessages()
         })
@@ -227,15 +247,14 @@ extension ChatDetailView {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.poolBlue)
                     .frame(width: 38, height: 38)
-                    .background(Color.poolBlue.opacity(0.13), in: Circle())
+                    .background(Color.poolBlue.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
             })
             .buttonStyle(.plain)
+            .disabled(isSending)
             .accessibilityLabel("Attach record")
             .sheet(isPresented: $showLinkComposer) {
                 ShareConversationLinkSheet { link, note in
-                    Task {
-                        await sendLink(link, note: note)
-                    }
+                    try await sendLink(link, note: note)
                 }
             }
 
@@ -246,6 +265,7 @@ extension ChatDetailView {
                     axis: .vertical
                 )
                 .foregroundStyle(.primary)
+                .lineLimit(1...5)
                 .submitLabel(.send)
                 .onSubmit {
                     Task {
@@ -261,27 +281,23 @@ extension ChatDetailView {
                     Image(systemName: "arrow.up")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(trimmedMessage.isEmpty ? Color.secondary : Color.white)
-                        .frame(width: 30, height: 30)
-                        .background(trimmedMessage.isEmpty ? Color.primary.opacity(0.08) : Color.poolGreen, in: Circle())
+                        .frame(width: 36, height: 36)
+                        .background(trimmedMessage.isEmpty ? Color.primary.opacity(0.08) : Color.poolGreen,
+                                    in: RoundedRectangle(cornerRadius: 8))
                 })
                 .buttonStyle(.plain)
-                .disabled(trimmedMessage.isEmpty)
+                .disabled(trimmedMessage.isEmpty || isSending)
                 .accessibilityLabel("Send Message")
             }
             .textFieldStyle(PlainTextFieldStyle())
             .font(.subheadline)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
+            .modifier(WorkspaceInputSurface())
             .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider().opacity(0.35) }
     }
 
     private var trimmedMessage: String {
@@ -324,48 +340,43 @@ extension ChatDetailView {
     }
 
     private func sendCurrentMessage() async {
+        guard masterDataManager.messagingEnabled, !isSending,
+              !trimmedMessage.isEmpty, let user = masterDataManager.user else { return }
+        let draft = message
+        isSending = true
+        defer { isSending = false }
         do {
-            guard !trimmedMessage.isEmpty else { return }
-            guard let user = masterDataManager.user else {
-                print("Invalid User")
-                return
-            }
-
-            let fullName = (user.firstName) + " " + (user.lastName)
             try await chatVM.sendNewMessage(
                 userId: user.id,
-                senderName: fullName,
-                senderCompanyId: masterDataManager.currentCompany?.id,
-                senderCompanyName: masterDataManager.currentCompany?.name,
+                senderName: "\(user.firstName) \(user.lastName)",
+                senderCompanyId: senderCompany?.id,
+                senderCompanyName: senderCompany?.name,
                 message: trimmedMessage,
                 chatId: chat.id
             )
-            message = ""
+            if message == draft { message = "" }
         } catch {
-            print("[ChatDetailView][sendCurrentMessage] \(error)")
+            sendError = error.userFacingMessage
         }
     }
-    
-    private func sendLink(_ link: ConversationLink, note: String) async {
-        do {
-            guard let user = masterDataManager.user else {
-                print("Invalid User")
-                return
-            }
-            let fullName = (user.firstName) + " " + (user.lastName)
-            try await chatVM.sendLinkedRecordMessage(
-                userId: user.id,
-                senderName: fullName,
-                senderCompanyId: masterDataManager.currentCompany?.id,
-                senderCompanyName: masterDataManager.currentCompany?.name,
-                chatId: chat.id,
-                note: note,
-                link: link
-            )
-        } catch {
-            print("[ChatDetailView][sendLink] \(error)")
+
+    private func sendLink(_ link: ConversationLink, note: String) async throws {
+        guard masterDataManager.messagingEnabled, !isSending, let user = masterDataManager.user else {
+            throw CocoaError(.userCancelled)
         }
+        isSending = true
+        defer { isSending = false }
+        try await chatVM.sendLinkedRecordMessage(
+            userId: user.id,
+            senderName: "\(user.firstName) \(user.lastName)",
+            senderCompanyId: senderCompany?.id,
+            senderCompanyName: senderCompany?.name,
+            chatId: chat.id,
+            note: note,
+            link: link
+        )
     }
+
 }
 
 private struct ChatMessageContent: View {
@@ -394,8 +405,10 @@ private struct ChatMessageContent: View {
         .frame(maxWidth: 300, alignment: isCurrentUser ? .trailing : .leading)
     }
 
-    private var messageBackground: Color {
-        isCurrentUser ? Color.poolBlue : Color(.secondarySystemBackground)
+    private var messageBackground: AnyShapeStyle {
+        isCurrentUser
+            ? AnyShapeStyle(Color.poolBlue)
+            : AnyShapeStyle(WorkspaceCardBackground(light: Color(.secondarySystemBackground)))
     }
 }
 
@@ -454,60 +467,87 @@ private struct ShareConversationLinkSheet: View {
     @State private var amountLabel: String = ""
     @State private var note: String = ""
 
-    let onSend: (ConversationLink, String) -> Void
+    @State private var isSending = false
+    @State private var sendError: String?
+
+    let onSend: (ConversationLink, String) async throws -> Void
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Picker("Type", selection: $type) {
-                    ForEach(ConversationLinkType.allCases, id: \.self) { type in
-                        Label(type.displayName, systemImage: type.systemImage)
-                            .tag(type)
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Share to Message", systemImage: "link")
+                WorkspacePanel(title: "Linked Record", systemImage: "doc.text") {
+                    Picker("Type", selection: $type) {
+                        ForEach(ConversationLinkType.allCases, id: \.self) { type in
+                            Label(type.displayName, systemImage: type.systemImage)
+                                .tag(type)
+                        }
                     }
+                    WorkspaceEditField(title: "Title") { TextField("Title", text: $title) }
+                    WorkspaceEditField(title: "Record ID") {
+                        TextField("Record ID", text: $recordId)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                    }
+                    WorkspaceEditField(title: "Subtitle") { TextField("Subtitle", text: $subtitle) }
+                    WorkspaceEditField(title: "Status") { TextField("Status", text: $status) }
+                    WorkspaceEditField(title: "Amount") { TextField("Amount", text: $amountLabel) }
+                    WorkspaceEditField(title: "Note") { TextField("Note", text: $note, axis: .vertical) }
                 }
-
-                TextField("Title", text: $title)
-                TextField("Record ID", text: $recordId)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                TextField("Subtitle", text: $subtitle)
-                TextField("Status", text: $status)
-                TextField("Amount", text: $amountLabel)
-                TextField("Note", text: $note, axis: .vertical)
             }
-            .navigationTitle("Share to Message")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+            .padding(14)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .interactiveDismissDisabled(isSending)
+        .alert("Unable to Share", isPresented: Binding(
+            get: { sendError != nil },
+            set: { if !$0 { sendError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sendError ?? "")
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                Button("Send", systemImage: "arrow.up") {
+                    Task { await send() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") {
-                        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let trimmedRecordId = recordId.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let resolvedRecordId = trimmedRecordId.isEmpty ? UUID().uuidString : trimmedRecordId
-                        let companyId = masterDataManager.currentCompany?.id
-                        let accountType = masterDataManager.user?.accountType?.lowercased() ?? ""
-                        let audience = accountType.contains("home") || accountType.contains("client") ? "client" : "company"
-                        let link = ConversationLink(
-                            id: UUID().uuidString,
-                            type: type,
-                            recordId: resolvedRecordId,
-                            title: trimmedTitle.isEmpty ? type.displayName : trimmedTitle,
-                            subtitle: subtitle.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                            companyId: companyId,
-                            status: status.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                            amountLabel: amountLabel.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
-                            mobileRoute: type.mobileRouteString,
-                            audience: audience
-                        )
-                        onSend(link, note.trimmingCharacters(in: .whitespacesAndNewlines))
-                        dismiss()
-                    }
-                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(isSending || recordId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+    }
+
+    private func send() async {
+            guard !isSending else { return }
+            isSending = true
+            defer { isSending = false }
+            let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedRecordId = recordId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedRecordId.isEmpty else { return }
+            let companyId = masterDataManager.currentCompany?.id
+            let accountType = masterDataManager.user?.accountType?.lowercased() ?? ""
+            let audience = accountType.contains("home") || accountType.contains("client") ? "client" : "company"
+            let link = ConversationLink(
+                id: UUID().uuidString,
+                type: type,
+                recordId: trimmedRecordId,
+                title: trimmedTitle.isEmpty ? type.displayName : trimmedTitle,
+                subtitle: subtitle.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                companyId: companyId,
+                status: status.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                amountLabel: amountLabel.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                mobileRoute: type.mobileRouteString,
+                audience: audience
+            )
+            do {
+                try await onSend(link, note.trimmingCharacters(in: .whitespacesAndNewlines))
+                dismiss()
+            } catch {
+                sendError = error.userFacingMessage
+            }
     }
 }
 

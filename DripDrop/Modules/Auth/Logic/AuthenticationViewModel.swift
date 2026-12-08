@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import StripePaymentSheet
 import FirebaseFunctions
+import FirebaseFirestore
 
 @MainActor
 final class AuthenticationViewModel: ObservableObject{
@@ -85,172 +86,51 @@ final class AuthenticationViewModel: ObservableObject{
         _ = try await AuthenticationManager.shared.signInUser(email: email, password: password)
     }
 
-    func signUpWithEmailAndCreateCompany(email:String,password:String,firstName:String,lastName:String,company:String,position:String,serviceZipCodes:[String],services:[String]) async throws{
-        //Set Up Stripe Connected Account
-        let authDataResult = try await AuthenticationManager.shared.createUser(email: email, password: password)
-        let userId = authDataResult.uid
-        sleep(1)
-        
-        let user = DBUser(
-            id: userId,
-            email: authDataResult.email ?? "" ,
-            photoUrl: "https://firebasestorage.googleapis.com/v0/b/the-pool-app-3e652.appspot.com/o/duck128.jpg?alt=media&token=549d29cd-0565-4fa4-a682-3e0816cd2fdb",//authDataResult.photoUrl,
-            dateCreated: Date(),
-            firstName: firstName,
-            lastName: lastName,
-            accountType: "Company",
-            exp: 0,
+    private var companySignupAccount: AuthDataResultModel?
+    private let companySignupRequestId = UUID().uuidString
+
+    func signUpWithEmailAndCreateCompany(
+        email: String, password: String, firstName: String, lastName: String,
+        company: String, serviceZipCodes: [String], services: [String]
+    ) async throws {
+        let account: AuthDataResultModel
+        if let pending = companySignupAccount, pending.email?.caseInsensitiveCompare(email) == .orderedSame,
+           (try? AuthenticationManager.shared.getAuthenticatedUser().uid) == pending.uid {
+            account = pending
+        } else {
+            account = try await AuthenticationManager.shared.createUser(email: email, password: password)
+            companySignupAccount = account
+        }
+
+        let profile = DBUser(
+            id: account.uid, email: account.email ?? email, photoUrl: nil, dateCreated: Date(),
+            firstName: firstName, lastName: lastName, accountType: "Company", exp: 0,
             recentlySelectedCompany: ""
         )
-        
-        print("User Created")
-        try await dataService.createFirstCompanyUser(user: user) // Fix later
-        print("--Set Up Company From Firebase Function--")
-        let setUpConnectedAccountCustomerData:[String:Any] = [
-            "ownerId": userId,
+        // Keep a successful prior provisioning attempt intact if its response was lost.
+        let profileRef = Firestore.firestore().collection("users").document(account.uid)
+        if !(try await profileRef.getDocument(source: .server)).exists {
+            let fields = try Firestore.Encoder().encode(profile)
+            try await profileRef.setData(fields)
+        }
+
+        let response = try await FunctionsManager.shared.technicianWorkflow("createCompanyAfterSignUp", payload: [
+            "requestId": companySignupRequestId,
+            "ownerId": account.uid,
             "ownerName": "\(firstName) \(lastName)",
             "companyName": company,
-            "email": email,
+            "email": account.email ?? email,
             "phoneNumber": "",
             "zipCodes": serviceZipCodes,
-            "services": services
-        ]
-        print(setUpConnectedAccountCustomerData)
-        let result2 = try await Functions.functions().httpsCallable("createCompanyAfterSignUp").call(setUpConnectedAccountCustomerData)
-        guard let json2 = result2.data as? [String: Any]  else {
-                // Handle error
-            print("Failed to Parse JSON")
-            return
+            "services": services,
+            "selectCompany": true
+        ])
+        guard response["status"] as? String == "success",
+              let companyId = response["companyId"] as? String, !companyId.isEmpty else {
+            throw FireBaseRead.unableToRead
         }
-        print("json2")
-        print(json2)
-        
-        guard
-              let status2 = json2["status"] as? String else {
-                // Handle error
-            print("Failed to Parse JSON")
-            return
-        }
-        print("Create Company After Sign Up result \(status2)")
-        print("Finished Company Settings Set Up")
-        /*
-        var companyId = UUID().uuidString
-        //Developer Maybe Remove Later In Production
-        if email == "client@test.com" {
-            companyId = "Test_123"
-        }
-        //Create User
-        let authDataResult = try await AuthenticationManager.shared.createUser(email: email, password: password)
-        let userId = authDataResult.uid
-        sleep(1)
-        let user = DBUser(id: userId, email: authDataResult.email ?? "" , photoUrl: authDataResult.photoUrl, dateCreated: Date(),firstName: firstName, lastName: lastName,accountType: "Company", exp: 0, recentlySelectedCompany: "")
-        
-        //Im prett sure I can get ride of this
-//        try await DBUserManager.shared.createNewUser(user: user)
-        print("User Created")
-        try await dataService.createFirstCompanyUser(user: user) // Fix later
-        sleep(1)
-
-        // Create Company
-        let ownerName = firstName + " " + lastName
-        try await AuthenticationManager.shared.uploadCompany(company: Company(
-            id: companyId,
-            ownerId: userId,
-            ownerName: ownerName,
-            name: company,
-            photoUrl: nil,
-            dateCreated: Date(),
-            email: authDataResult.email ?? "",
-            phoneNumber: "",
-            verified: false,
-            serviceZipCodes: serviceZipCodes,
-            services: services,
-            accountType: .free,
-            paidUntil: Date(),
-            status: .free,
-            stripeConnectAccountStatus: .notStarted
-        ))
-        
-        print("Company Created")
-        sleep(1)
-        
-        
-        //set up basic Customer Settings
-        print("First Company User Created")
-        try await dataService.addCompanyUser(companyId: companyId, companyUser: CompanyUser(id: UUID().uuidString, userId: user.id, userName: firstName + " " + lastName, roleId: "1", roleName: "Owner", dateCreated: Date(), status: .active, workerType: .employee))
-        print("Db Created")
-        sleep(1)
-        
-        try await dataService.upLoadStartingCompanySettings(companyId: companyId)
-        print("Uploaded Default Company Settings")
-        sleep(1)
-        
-        let trainingList = try await dataService.upLoadIntialWorkOrdersAndReadingsAndDosages(companyId: companyId)
-        print("Uploaded generic Readings and Dosages")
-        sleep(1)
-        
-        try await dataService.uploadGenericBillingTempaltes(companyId: companyId)
-        print("Uploaded generic Billing Types")
-        
-        try await dataService.createIntialGenericDataBaseItems(companyId: companyId)
-        print("Uploaded generic DataBase Items")
-        
-        try await dataService.uploadGenericTraingTempaltes(companyId: companyId,templateList: trainingList)
-        print("Uploaded generic Training Tempaltes")
-        
-        //DEVELOPER ADD INITIAL COMPANY ROLES
-        try await dataService.upLoadInitialGenericRoles(companyId: companyId)
-        print("Uploaded generic Company Roles")
-        
-        let userAccess = UserAccess(id: companyId,
-                                    companyId: companyId,
-                                    companyName: company,
-                                    roleId: "1",
-                                    roleName: "Owner",
-                                    dateCreated: Date())
-        try await dataService.uploadUserAccess(userId: userId, companyId: companyId, userAccess: userAccess)
-        print("User Access Created")
-        
-        //Set Up Stripe Customer Account - For my billing
-        print("--Set Up Stripe Customer Account: For my billing--")
-        let createStripeCustomerData:[String:Any] = [
-            "name": "\(user.firstName) \(user.lastName)",
-            "email": user.email,
-            "userId": user.id
-        ]
-        
-        print(createStripeCustomerData)
-        let result = try await Functions.functions().httpsCallable("createStripeCustomer").call(createStripeCustomerData)
-        
-        guard let json = result.data as? [String: Any],
-              let status = json["status"] as? String else {
-                // Handle error
-            print("Failed to Parse JSON")
-            return
-        }
-        print("Create Stripe Customer results \(status)")
-        
-        
-        //Set Up Stripe Connected Account
-        print("--Set Up Stripe Connected Account: For client billing--")
-        let setUpConnectedAccountCustomerData:[String:Any] = [
-            "name": "\(user.firstName) \(user.lastName)",
-            "email": user.email,
-            "userId": user.id
-        ]
-        print(setUpConnectedAccountCustomerData)
-        let result2 = try await Functions.functions().httpsCallable("createNewStripeAccount").call(setUpConnectedAccountCustomerData)
-        guard let json2 = result2.data as? [String: Any],
-              let status2 = json2["status"] as? String else {
-                // Handle error
-            print("Failed to Parse JSON")
-            return
-        }
-        print("Create New Stripe Connected Account result \(status2)")
-         I Added Email Configuration Setting to the firebase function and not to this
-        print("Finished Company Settings Set Up")
-        */
     }
+
     func signUpWithEmailFromInviteCode(email:String,password:String,firstName:String,lastName:String,company:String,position:String,invite:Invite) async throws{
         let authDataResult = try await AuthenticationManager.shared.createUser(email: email, password: password)
         let userId = authDataResult.uid

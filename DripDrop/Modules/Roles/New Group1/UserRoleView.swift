@@ -91,52 +91,15 @@ extension UserRoleView {
     }
 
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                        .frame(width: 54, height: 54)
-
-                    Image(systemName: "person.3.sequence")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("User Roles")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(masterDataManager.currentCompany?.name ?? "Company access levels")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                Label("\(roleVM.roleList.count) Roles", systemImage: "square.grid.2x2")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                Label("\(totalPermissionCount) Permissions", systemImage: "checklist")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        WorkspaceListHeader(
+            title: "User Roles",
+            subtitle: masterDataManager.currentCompany?.name ?? "Company access levels",
+            systemImage: "person.3.sequence",
+            metrics: [
+                .init(title: "Roles", value: roleVM.roleList.count.formatted(), tint: .poolBlue),
+                .init(title: "Permissions", value: totalPermissionCount.formatted(), tint: .poolGreen)
+            ]
+        )
     }
 
     var rolesListCard: some View {

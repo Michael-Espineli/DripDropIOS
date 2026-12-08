@@ -56,7 +56,7 @@ final class NoCompanySelectedViewModel: ObservableObject{
         return inviteMap.values.sorted { $0.companyName < $1.companyName }
     }
 
-    func onLoad(user:DBUser?) async {
+    func onLoad(user:DBUser?, messagingEnabled: Bool) async {
         guard let user else {return}
             do {
                 //Get Invites
@@ -65,7 +65,9 @@ final class NoCompanySelectedViewModel: ObservableObject{
                 print("Received Invites \(invites.count)")
                 
                 //Get Chats
-                self.chats = try await dataService.getrecentChatsByUser(userId: user.id, numberOfChats: 5)
+                self.chats = messagingEnabled
+                    ? try await dataService.getrecentChatsByUser(userId: user.id, numberOfChats: 5)
+                    : []
                 print("Received Chats \(chats.count)")
                 
             } catch {

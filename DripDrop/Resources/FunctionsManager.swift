@@ -148,7 +148,8 @@ final class FunctionsManager {
     }
 
         // MARK: acceptTechInvite
-    func acceptTechInvite(inviteId: String, userId: String) async throws {
+    @discardableResult
+    func acceptTechInvite(inviteId: String, userId: String, selectCompany: Bool = false) async throws -> String {
         guard let currentUser = auth.currentUser else {
             throw NSError(
                 domain: "AcceptTechInvite",
@@ -157,11 +158,12 @@ final class FunctionsManager {
             )
         }
 
-        let idToken = try await currentUser.getIDToken()
+        let idToken = try await currentUser.getIDTokenResult(forcingRefresh: true).token
         let payload: [String: Any] = [
             "inviteId": inviteId,
             "userId": userId,
             "idToken": idToken,
+            "selectCompany": selectCompany
         ]
         
         let callable = functions.httpsCallable("acceptTechInvite")
@@ -178,6 +180,10 @@ final class FunctionsManager {
             print("      [FunctionsManager][acceptTechInvite] Error: \(message)")
             throw NSError(domain: "AcceptTechInvite", code: status, userInfo: [NSLocalizedDescriptionKey: message])
         }
+        guard let companyId = json["companyId"] as? String, !companyId.isEmpty else {
+            throw FireBaseRead.unableToRead
+        }
+        return companyId
     }
 
     // MARK: convertHomeownerServiceRequestToCompanyCustomer

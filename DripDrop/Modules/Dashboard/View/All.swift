@@ -60,7 +60,8 @@ struct All: View {
                     try await VM.onLoad(
                         companyId: company.id,
                         user: user,
-                        includeCompanyWideMessages: masterDataManager.role?.canViewOtherMessages == true
+                        includeCompanyWideMessages: masterDataManager.role?.canViewOtherMessages == true,
+                        messagingEnabled: masterDataManager.messagingEnabled
                     )
                 } catch {
                     print("onLoad - [All]")
@@ -734,7 +735,7 @@ extension All {
                                         )
                                 })
                             }
-                            if let count = VM.unreadChatCount {
+                            if masterDataManager.messagingEnabled, let count = VM.unreadChatCount {
                                 if count != 0 {
                                     NavigationLink(value: Route.chats(dataService: dataService), label: {
                                         

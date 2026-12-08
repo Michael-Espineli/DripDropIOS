@@ -3464,7 +3464,6 @@ struct CompanyLeadDetailView: View {
             }
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Lead")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -3489,33 +3488,13 @@ struct CompanyLeadDetailView: View {
     }
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(lead.homeownerName)
-                        .font(.title2.weight(.bold))
-
-                    Text(lead.serviceName)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                LeadChip(text: selectedStatus, color: leadStatusColor(selectedStatus))
-            }
-
-            HStack(spacing: 8) {
-                LeadChip(text: lead.normalizedSource, color: leadSourceColor(lead.normalizedSource))
-
-                if let createdAt = lead.createdAt {
-                    Text("Submitted \(createdAt.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
-        .modifier(WorkspacePanelSurface())
+        WorkspaceIdentityHeader(
+            title: lead.homeownerName.isEmpty ? "Unnamed Lead" : lead.homeownerName,
+            eyebrow: "Lead",
+            subtitle: lead.serviceName,
+            systemImage: "person.badge.plus",
+            compact: true
+        )
     }
 
     private var statusCard: some View {
@@ -3541,6 +3520,10 @@ struct CompanyLeadDetailView: View {
 
     private var requestCard: some View {
         WorkspacePanel(title: "Shared Description", systemImage: "text.alignleft") {
+            WorkspaceDetailField(title: "Source", value: lead.normalizedSource)
+            if let createdAt = lead.createdAt {
+                WorkspaceDetailField(title: "Submitted", value: createdAt.formatted(date: .abbreviated, time: .omitted))
+            }
             Text(lead.serviceDescription.isEmpty ? "No description provided." : lead.serviceDescription)
                 .font(.body)
                 .foregroundColor(lead.serviceDescription.isEmpty ? .secondary : .primary)

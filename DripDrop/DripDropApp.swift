@@ -108,6 +108,11 @@ struct DripDropApp: App {
 
     @MainActor
     private func openSharedRecord(_ reference: SharedRecordReference) async {
+        if reference.routeString == .chat {
+            if !masterDataManager.featureFlagsLoaded { await masterDataManager.loadFeatureFlags() }
+            guard masterDataManager.messagingEnabled else { return }
+        }
+
         masterDataManager.selectedCategory = reference.category
         masterDataManager.selectedID = reference.recordId
 

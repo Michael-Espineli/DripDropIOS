@@ -87,6 +87,8 @@ struct WorkspaceIdentityHeader: View {
     var compact: Bool = false
     var imageURL: URL?
 
+    private var photoSize: CGFloat { compact ? 36 : 52 }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             if let imageURL {
@@ -95,7 +97,7 @@ struct WorkspaceIdentityHeader: View {
                 } placeholder: {
                     identityIcon
                 }
-                .frame(width: 52, height: 52)
+                .frame(width: photoSize, height: photoSize)
                 .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
@@ -108,6 +110,7 @@ struct WorkspaceIdentityHeader: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(eyebrow.uppercased()).font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(.white.opacity(0.75))
                 Text(title).font(compact ? .headline.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
@@ -144,6 +147,60 @@ struct WorkspaceCreateHeader: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct WorkspaceListHeader: View {
+    struct Metric {
+        let title: String
+        let value: String
+        let tint: Color
+    }
+
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    var metrics: [Metric] = []
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.poolBlue)
+                    .frame(width: 48, height: 48)
+                    .background(Color.poolBlue.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            if !metrics.isEmpty {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 8))
+
+                layout {
+                    ForEach(metrics, id: \.title) { metric in
+                        MobileDashboardSnapshotMetric(title: metric.title, value: metric.value, tint: metric.tint)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
@@ -210,6 +267,20 @@ struct WorkspaceEditButton: View {
     }
 }
 
+struct WorkspaceInlineEditButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.6)
+    }
+}
+
 struct WorkspaceEditActions: View {
     let isSaving: Bool
     var canSave = true
@@ -247,6 +318,39 @@ struct WorkspaceEditField<Content: View>: View {
                 .modifier(WorkspaceInputSurface())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct WorkspaceFilterChip: View {
+    let title: String
+    let systemImage: String
+    let count: Int
+    let tint: Color
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.bold))
+
+            Text(count.formatted())
+                .font(.caption2.weight(.bold))
+                .monospacedDigit()
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(
+                    isSelected ? AnyShapeStyle(Color.white.opacity(0.22)) : AnyShapeStyle(.thinMaterial),
+                    in: Capsule()
+                )
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(isSelected ? .white : tint)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(isSelected ? tint : tint.opacity(0.10), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(count.formatted())")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

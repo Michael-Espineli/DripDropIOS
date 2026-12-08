@@ -50,7 +50,7 @@ final class AllViewModel:ObservableObject{
     @Published private(set) var recentActivityList: [RecentActivityModel] = []
     
     
-    func onLoad(companyId:String,user:DBUser, includeCompanyWideMessages: Bool = false) async throws {
+    func onLoad(companyId:String,user:DBUser, includeCompanyWideMessages: Bool = false, messagingEnabled: Bool = false) async throws {
         print("")
         print("All View Model - On Load")
         
@@ -88,12 +88,18 @@ final class AllViewModel:ObservableObject{
         self.isAlertLoading = false
         let readableCompanyId = includeCompanyWideMessages ? companyId : nil
 
-        dataService.addListenerForUnreadChats(userId: user.id, companyId: readableCompanyId) { [weak self] chats in
-            self?.unreadChatCount = chats.count
-            self?.listOfUnreadChats = chats
-        }
-        dataService.addListenerForVisibleChats(userId: user.id, companyId: readableCompanyId) { [weak self] chats in
-            self?.listOfChats = chats
+        if messagingEnabled {
+            dataService.addListenerForUnreadChats(userId: user.id, companyId: readableCompanyId) { [weak self] chats in
+                self?.unreadChatCount = chats.count
+                self?.listOfUnreadChats = chats
+            }
+            dataService.addListenerForVisibleChats(userId: user.id, companyId: readableCompanyId) { [weak self] chats in
+                self?.listOfChats = chats
+            }
+        } else {
+            unreadChatCount = nil
+            listOfUnreadChats = []
+            listOfChats = []
         }
         self.isChatLoading = false
         self.isLoading = false

@@ -53,7 +53,6 @@ struct DataBaseItemView: View {
                 .padding(.bottom, 24)
             }
         }
-        .navigationTitle("Vendor Item")
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.workspaceUsesRaisedPanels, true)
         .toolbar {
@@ -74,36 +73,13 @@ struct DataBaseItemView: View {
 
 extension DataBaseItemView {
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: iconName)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(priceTint)
-                    .frame(width: 56, height: 56)
-                    .background(priceTint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(dataBaseItem.name.isEmpty ? "Unnamed Item" : dataBaseItem.name)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    Text("\(dataBaseItem.category.rawValue) • \(dataBaseItem.subCategory.rawValue)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-
-                    if !dataBaseItem.sku.isEmpty {
-                        Label("SKU \(dataBaseItem.sku)", systemImage: "barcode")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer()
-            }
-        }
-        .modifier(WorkspacePanelSurface())
+        WorkspaceIdentityHeader(
+            title: dataBaseItem.name.isEmpty ? "Unnamed Item" : dataBaseItem.name,
+            eyebrow: "Vendor Item",
+            subtitle: "\(dataBaseItem.category.rawValue) · \(dataBaseItem.subCategory.rawValue)",
+            systemImage: iconName,
+            compact: true
+        )
     }
 
     private var pricingCard: some View {
@@ -146,6 +122,9 @@ extension DataBaseItemView {
             )
 
             VStack(spacing: 8) {
+                if !dataBaseItem.sku.isEmpty {
+                    detailRow(title: "SKU", value: dataBaseItem.sku, systemImage: "barcode")
+                }
                 detailRow(title: "Store", value: dataBaseItem.storeName.isEmpty ? "Unknown" : dataBaseItem.storeName, systemImage: "storefront")
                 detailRow(title: "Unit", value: dataBaseItem.UOM.rawValue, systemImage: "ruler")
                 detailRow(title: "Size", value: dataBaseItem.size.isEmpty ? "Not set" : dataBaseItem.size, systemImage: "shippingbox")

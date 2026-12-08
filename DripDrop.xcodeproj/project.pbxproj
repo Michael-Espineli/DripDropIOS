@@ -361,6 +361,7 @@
 		692C473584F4850BF6867D99 /* BuisnessListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDD72C194552003EB3DB /* BuisnessListViewModel.swift */; };
 		6932EB03B949CFCF7B53DCF7 /* DosageDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D14F2C19457D003EB3DB /* DosageDetail.swift */; };
 		69647F884EF1F138817CCBB5 /* ButtonViewModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0CE2C19456F003EB3DB /* ButtonViewModifiers.swift */; };
+		DA3B2DC9292448138E856478 /* ProfileAttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1834C16D794E3DA2859314 /* ProfileAttachmentsView.swift */; };
 		6993B65DAF252A48AA358CB7 /* BodyOfWater+ProductionDataService+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D86C7B22D03D06C00DD844A /* BodyOfWater+ProductionDataService+Extension.swift */; };
 		699C0667ED0C53E8626986D7 /* CameraSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0D32C19456F003EB3DB /* CameraSettings.swift */; };
 		69FF07EF2F8FC732FF6C1A17 /* SettingsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CF072C194552003EB3DB /* SettingsViewModel.swift */; };
@@ -759,6 +760,7 @@
 		6D38D0DF2C194570003EB3DB /* LoveDay.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6D38D0CB2C19456F003EB3DB /* LoveDay.ttf */; };
 		6D38D0E02C194570003EB3DB /* Smiles.otf in Resources */ = {isa = PBXBuildFile; fileRef = 6D38D0CC2C19456F003EB3DB /* Smiles.otf */; };
 		6D38D0E12C194570003EB3DB /* ButtonViewModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0CE2C19456F003EB3DB /* ButtonViewModifiers.swift */; };
+		ABE3E60D24464A8B8E659BC7 /* ProfileAttachmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1834C16D794E3DA2859314 /* ProfileAttachmentsView.swift */; };
 		6D38D0E22C194571003EB3DB /* ContractAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0CF2C19456F003EB3DB /* ContractAlert.swift */; };
 		6D38D0E32C194571003EB3DB /* View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0D02C19456F003EB3DB /* View.swift */; };
 		6D38D0E52C194571003EB3DB /* CameraSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38D0D32C19456F003EB3DB /* CameraSettings.swift */; };
@@ -2095,6 +2097,7 @@
 		6D38D0CB2C19456F003EB3DB /* LoveDay.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = LoveDay.ttf; sourceTree = "<group>"; };
 		6D38D0CC2C19456F003EB3DB /* Smiles.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Smiles.otf; sourceTree = "<group>"; };
 		6D38D0CE2C19456F003EB3DB /* ButtonViewModifiers.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ButtonViewModifiers.swift; sourceTree = "<group>"; };
+		1C1834C16D794E3DA2859314 /* ProfileAttachmentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileAttachmentsView.swift; sourceTree = "<group>"; };
 		6D38D0CF2C19456F003EB3DB /* ContractAlert.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ContractAlert.swift; sourceTree = "<group>"; };
 		6D38D0D02C19456F003EB3DB /* View.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = View.swift; sourceTree = "<group>"; };
 		6D38D0D32C19456F003EB3DB /* CameraSettings.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CameraSettings.swift; sourceTree = "<group>"; };
@@ -4099,6 +4102,7 @@
 			children = (
 				6D8BFD1D2DEE305E006525A2 /* IconModifiers.swift */,
 				6D38D0CE2C19456F003EB3DB /* ButtonViewModifiers.swift */,
+				1C1834C16D794E3DA2859314 /* ProfileAttachmentsView.swift */,
 				6D38D0CF2C19456F003EB3DB /* ContractAlert.swift */,
 				6D38D0D02C19456F003EB3DB /* View.swift */,
 				6D57CF1B2C3A053D0099C9CE /* TextFieldModifiers.swift */,
@@ -5619,6 +5623,7 @@
 				C6D463D147F7823953BFBE8B /* BillingManager.swift in Sources */,
 				60A7D984656008222167CA7B /* DashboardList.swift in Sources */,
 				69647F884EF1F138817CCBB5 /* ButtonViewModifiers.swift in Sources */,
+				DA3B2DC9292448138E856478 /* ProfileAttachmentsView.swift in Sources */,
 				EDB63B9AA51754DEE289539F /* AllCompanyRegularRoutes.swift in Sources */,
 				68E3A7B6B70E6903B7415AF9 /* PurchaseManager.swift in Sources */,
 				F5F3625CC19BACE5102D3A20 /* AddNewTermsTemplate.swift in Sources */,
@@ -6452,6 +6457,7 @@
 				6D38CF7A2C194552003EB3DB /* BillingManager.swift in Sources */,
 				6D38CFB22C194552003EB3DB /* DashboardList.swift in Sources */,
 				6D38D0E12C194570003EB3DB /* ButtonViewModifiers.swift in Sources */,
+				ABE3E60D24464A8B8E659BC7 /* ProfileAttachmentsView.swift in Sources */,
 				6DEFCEC52DD99B7A0009A7DA /* AllCompanyRegularRoutes.swift in Sources */,
 				6D38D00A2C194553003EB3DB /* PurchaseManager.swift in Sources */,
 				6DCF60022EBCFA9600FCDA13 /* AddNewTermsTemplate.swift in Sources */,

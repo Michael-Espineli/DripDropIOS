@@ -40,7 +40,7 @@ struct JobDashboardView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
-                headerCard
+                jobDetailsCard
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Remaining Work").font(.headline)
                     Text("\(summary.remainingTaskCount) tasks · \(summary.remainingServiceCount) services · \(summary.remainingProductUnits.formatted()) product units")
@@ -60,21 +60,10 @@ struct JobDashboardView: View {
         .background(Color.listColor.ignoresSafeArea())
     }
 
-    private var headerCard: some View {
+    private var jobDetailsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(job.internalId)
-                        .font(.title2.weight(.bold))
-
-                    Text(job.type.isEmpty ? "Job" : job.type)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    Text(job.customerName)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+            HStack {
+                WorkspaceSectionHeading(title: "Job Details", systemImage: "info.circle")
 
                 Spacer()
 

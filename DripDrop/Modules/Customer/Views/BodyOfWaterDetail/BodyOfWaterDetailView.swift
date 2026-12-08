@@ -170,17 +170,10 @@ extension BodyOfWaterDetailView {
     var edit: some View {
         HStack{
             Spacer()
-            Button(action: {
+            WorkspaceEditButton {
                 showEditSheet = true
-            }, label: {
-                Label("Edit", systemImage: "pencil")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 8)
-                    .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            })
-            .buttonStyle(.plain)
+            }
+            .buttonStyle(WorkspaceInlineEditButtonStyle())
             .sheet(isPresented: $showEditSheet,onDismiss: {
                 
             }, content: {

@@ -278,6 +278,35 @@ struct Chat:Identifiable, Codable, Equatable{
         return participants.first?.userName ?? "Conversation"
     }
 
+    var companyIds: Set<String> {
+        Set([companyId, senderCompanyId, receiverCompanyId].compactMap { $0 }.filter { !$0.isEmpty })
+    }
+
+    func matchesRecipient(userId: String, companyId: String?, recipientId: String,
+                          targetType: String, targetCompanyId: String? = nil, targetCustomerId: String? = nil) -> Bool {
+        let isInternal = audienceKind == "internal"
+        switch targetType {
+        case "companyUser":
+            guard let companyId else { return false }
+            return isInternal && companyIds == [companyId] && userId != recipientId
+                && Set(participantIds) == [userId, recipientId]
+        case "customer":
+            guard let companyId else { return false }
+            return !isInternal && companyIds == [companyId]
+                && (customerUserId ?? (participantIds.contains(recipientId) ? recipientId : nil)) == recipientId
+                && (customerId?.isEmpty != false || targetCustomerId == nil || customerId == targetCustomerId)
+        case "company":
+            guard !isInternal, let targetCompanyId else { return false }
+            if let companyId {
+                return companyId != targetCompanyId && companyIds == [companyId, targetCompanyId]
+            }
+            return companyIds == [targetCompanyId] && participantIds.contains(userId)
+                && (customerUserId?.isEmpty != false || customerUserId == userId)
+        default:
+            return companyIds.isEmpty && userId != recipientId && Set(participantIds) == [userId, recipientId]
+        }
+    }
+
     func isVisibleTo(userId:String, companyId:String?, includeCompanyWide: Bool = false) -> Bool {
         if participantIds.contains(userId) {
             return true
@@ -286,7 +315,7 @@ struct Chat:Identifiable, Codable, Equatable{
         guard includeCompanyWide else { return false }
 
         guard let companyId else { return false }
-        return participantCompanyIds?.contains(companyId) == true || self.companyId == companyId
+        return companyIds.contains(companyId)
     }
 
     func isUnread(for userId:String, companyId:String?) -> Bool {
@@ -324,19 +353,8 @@ struct Chat:Identifiable, Codable, Equatable{
             guard !normalizedSenderCompanyId.isEmpty else { return true }
             return participantByUserId[participantId]?.companyId != normalizedSenderCompanyId
         }
-        let companyIds: [String]
-
-        if internalChat {
-            companyIds = []
-        } else if let participantCompanyIds {
-            companyIds = participantCompanyIds.filter { !$0.isEmpty && $0 != normalizedSenderCompanyId }
-        } else if let companyId, companyId != normalizedSenderCompanyId {
-            companyIds = [companyId]
-        } else {
-            companyIds = []
-        }
-
-        return (Array(Set(userIds)), Array(Set(companyIds)))
+        let targetCompanies = internalChat ? [] : companyIds.filter { $0 != normalizedSenderCompanyId }.sorted()
+        return (Array(Set(userIds)).sorted(), targetCompanies)
     }
 }
 struct Message:Identifiable, Codable,Hashable{

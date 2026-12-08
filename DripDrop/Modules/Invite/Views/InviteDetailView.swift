@@ -152,8 +152,9 @@ private extension InviteDetailView {
                     }
                 }
 
-                if !company.services.isEmpty {
-                    chipSection(title: "Services", values: company.services)
+                let serviceLabels = company.serviceLabels
+                if !serviceLabels.isEmpty {
+                    chipSection(title: "Services", values: serviceLabels)
                 }
 
                 if !company.serviceZipCodes.isEmpty {

@@ -8,36 +8,67 @@
 import SwiftUI
 
 struct CompanyRoleEditView: View {
+    private struct PermissionAccess: Equatable {
+        let isOwner: Bool
+        let actingRole: Role?
+    }
+
+    private struct PreparedPermissions: Sendable {
+        let permissions: [PermissionModel]
+        let hierarchy: PermissionSelectionHelper.Hierarchy
+    }
+
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var masterDataManager: MasterDataManager
 
-    @StateObject var permissionVM = PermissionViewModel()
-    @StateObject var roleVM = RoleViewModel()
+    @StateObject private var permissionVM = PermissionViewModel()
 
-    @State var role: Role
+    private let dataService: any ProductionDataServiceProtocol
+    let role: Role
+    private let onSaved: ((Role) -> Void)?
 
-    init(dataService: any ProductionDataServiceProtocol, role: Role) {
-        _role = State(wrappedValue: role)
+    init(dataService: any ProductionDataServiceProtocol, companyId: String? = nil, role: Role, onSaved: ((Role) -> Void)? = nil) {
+        self.dataService = dataService
+        self.role = role
+        self.onSaved = onSaved
+        _companyId = State(initialValue: companyId)
+        _name = State(initialValue: role.name)
+        _description = State(initialValue: role.description)
+        _selectedPermissionList = State(initialValue: role.permissionIdList)
     }
 
-    @State var selectedPermissionList: [String] = []
-    @State var name: String = ""
-    @State var description: String = ""
+    @State private var companyId: String?
+    @State private var preparedPermissions: PreparedPermissions?
+    @State var selectedPermissionList: [String]
+    @State var name: String
+    @State var description: String
     @State private var isSaving = false
     @State var showAlert: Bool = false
     @State var alertMessage: String = ""
 
     @FocusState private var focusedField: String?
 
+    private var permissionAccess: PermissionAccess {
+        PermissionAccess(
+            isOwner: masterDataManager.currentCompany?.ownerId == masterDataManager.user?.id,
+            actingRole: masterDataManager.role
+        )
+    }
+
     var body: some View {
         ZStack {
             Color.listColor.ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                LazyVStack(spacing: 14) {
                     headerCard
                     roleDetailsCard
-                    permissionsCard
+                    if let preparedPermissions {
+                        permissionsCard(preparedPermissions)
+                    } else {
+                        ProgressView("Loading permissions…")
+                            .modifier(WorkspacePanelSurface())
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -47,23 +78,39 @@ struct CompanyRoleEditView: View {
         }
         .environment(\.workspaceUsesRaisedPanels, true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            WorkspaceEditActions(isSaving: isSaving, canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            WorkspaceEditActions(isSaving: isSaving,
+                                 canSave: preparedPermissions != nil && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                  cancel: { dismiss() }, save: saveRole)
         }
         .interactiveDismissDisabled(isSaving)
         .navigationTitle("Edit Role")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            selectedPermissionList = PermissionSelectionHelper.normalizeSelection(
-                role.permissionIdList,
-                permissions: editablePermissions
-            )
-            name = role.name
-            description = role.description
+        .task(id: permissionAccess) { await preparePermissions(for: permissionAccess) }
+        .onChange(of: masterDataManager.currentCompany?.id) { _, activeCompanyId in
+            if activeCompanyId != companyId { dismiss() }
         }
         .alert(alertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
         }
+    }
+
+    private func preparePermissions(for access: PermissionAccess) async {
+        guard let activeCompanyId = masterDataManager.currentCompany?.id else { return }
+        if companyId == nil { companyId = activeCompanyId }
+        guard companyId == activeCompanyId else { return }
+        preparedPermissions = nil
+        let allPermissions = permissionVM.standrdPermissions
+        let permissions = access.isOwner ? allPermissions : allPermissions.filter { permission in
+            var candidate = role
+            candidate.permissionIdList = [permission.id]
+            return access.actingRole?.canDelegate(candidate) == true
+        }
+        let hierarchy = await Task.detached(priority: .userInitiated) {
+            PermissionSelectionHelper.Hierarchy(permissions: permissions)
+        }.value
+        guard !Task.isCancelled, masterDataManager.currentCompany?.id == activeCompanyId, permissionAccess == access else { return }
+        selectedPermissionList = PermissionSelectionHelper.normalizeSelection(selectedPermissionList, permissions: permissions)
+        preparedPermissions = PreparedPermissions(permissions: permissions, hierarchy: hierarchy)
     }
 }
 
@@ -92,14 +139,14 @@ extension CompanyRoleEditView {
         .modifier(WorkspacePanelSurface())
     }
 
-    var permissionsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func permissionsCard(_ prepared: PreparedPermissions) -> some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
             HStack {
                 sectionHeader("Permissions", systemImage: "lock.shield")
 
                 Spacer()
 
-                Text("\(selectedPermissionList.count)/\(editablePermissions.count)")
+                Text("\(selectedPermissionList.count)/\(prepared.permissions.count)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 9)
@@ -107,30 +154,14 @@ extension CompanyRoleEditView {
                     .background(.thinMaterial, in: Capsule())
             }
 
-            ForEach(permissionCategoryGroups) { categoryGroup in
-                permissionCategorySection(categoryGroup)
+            ForEach(prepared.hierarchy.categoryGroups) { categoryGroup in
+                permissionCategorySection(categoryGroup, prepared: prepared)
             }
         }
         .modifier(WorkspacePanelSurface())
     }
 
-    private var editablePermissions: [PermissionModel] {
-        let allPermissions = permissionVM.standrdPermissions
-        if let company = masterDataManager.currentCompany, company.ownerId == masterDataManager.user?.id {
-            return allPermissions
-        }
-        return allPermissions.filter { permission in
-            var candidate = role
-            candidate.permissionIdList = [permission.id]
-            return masterDataManager.role?.canDelegate(candidate) == true
-        }
-    }
-
-    var permissionCategoryGroups: [PermissionCategoryGroup] {
-        PermissionSelectionHelper.categoryGroups(from: editablePermissions)
-    }
-
-    func permissionCategorySection(_ categoryGroup: PermissionCategoryGroup) -> some View {
+    private func permissionCategorySection(_ categoryGroup: PermissionCategoryGroup, prepared: PreparedPermissions) -> some View {
         let state = PermissionSelectionHelper.selectionState(
             for: categoryGroup,
             selectedIds: selectedPermissionList
@@ -159,7 +190,7 @@ extension CompanyRoleEditView {
                     selectedPermissionList = PermissionSelectionHelper.toggleCategory(
                         categoryGroup,
                         selectedIds: selectedPermissionList,
-                        permissions: editablePermissions
+                        permissions: prepared.permissions
                     )
                 } label: {
                     Label(
@@ -188,7 +219,8 @@ extension CompanyRoleEditView {
                             PermissionSelectorView(
                                 permission: group.parent,
                                 listOfPermissions: $selectedPermissionList,
-                                allPermissions: editablePermissions,
+                                allPermissions: prepared.permissions,
+                                childPermissions: prepared.hierarchy.children(for: group.parent),
                                 showsCategory: false
                             )
 
@@ -198,7 +230,8 @@ extension CompanyRoleEditView {
                                         PermissionSelectorView(
                                             permission: child,
                                             listOfPermissions: $selectedPermissionList,
-                                            allPermissions: editablePermissions,
+                                            allPermissions: prepared.permissions,
+                                            childPermissions: prepared.hierarchy.children(for: child),
                                             showsCategory: false,
                                             isChild: true
                                         )
@@ -227,7 +260,7 @@ extension CompanyRoleEditView {
 extension CompanyRoleEditView {
 
     func saveRole() {
-        guard !isSaving, let company = masterDataManager.currentCompany,
+        guard !isSaving, let preparedPermissions, let companyId, let company = masterDataManager.currentCompany, company.id == companyId,
               masterDataManager.hasCompanyPermission("864") else { return }
         let isOwner = company.ownerId == masterDataManager.user?.id
         guard isOwner || masterDataManager.role?.canDelegate(role) == true else { return }
@@ -235,7 +268,7 @@ extension CompanyRoleEditView {
         updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.description = description
         guard !updated.name.isEmpty else { return }
-        updated.permissionIdList = PermissionSelectionHelper.normalizeSelection(selectedPermissionList, permissions: editablePermissions)
+        updated.permissionIdList = PermissionSelectionHelper.normalizeSelection(selectedPermissionList, permissions: preparedPermissions.permissions)
         guard isOwner || masterDataManager.role?.canDelegate(updated) == true else {
             alertMessage = "You don’t have permission to assign this role name or its selected permissions."
             showAlert = true
@@ -245,7 +278,9 @@ extension CompanyRoleEditView {
         Task {
             defer { isSaving = false }
             do {
-                try await roleVM.updateRole(companyId: company.id, role: updated)
+                try await dataService.updateRole(companyId: companyId, role: updated)
+                guard masterDataManager.currentCompany?.id == companyId else { return }
+                onSaved?(updated)
                 dismiss()
             } catch {
                 alertMessage = error.userFacingMessage

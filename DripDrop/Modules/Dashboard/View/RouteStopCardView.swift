@@ -582,7 +582,7 @@ extension RouteStopCardView {
                     "Select Type",
                     isPresented: $showPhoneNumberPicker
                 ) {
-                    if masterDataManager.featureFlagsLoaded && masterDataManager.isFeatureEnabled(.iosMessages) {
+                    if masterDataManager.messagingEnabled {
                         Button("In App") { phoneNumberPickerType = .inApp }
                     }
                     Button("Text Template") { showTextTemplatePicker = true }

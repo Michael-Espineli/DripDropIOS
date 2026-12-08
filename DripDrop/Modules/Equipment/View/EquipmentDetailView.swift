@@ -439,7 +439,7 @@
 
                     if embeddedInCustomerDetail, masterDataManager.hasCompanyPermission("64") {
                         WorkspaceEditButton { showEditSheet = true }
-                            .buttonStyle(WorkspaceOutlinedButtonStyle())
+                            .buttonStyle(WorkspaceInlineEditButtonStyle())
                     }
                 }
 

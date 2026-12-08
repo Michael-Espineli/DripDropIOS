@@ -122,7 +122,7 @@ struct ServiceStopUtilityView<PhotoSection: View>: View {
                                         .foregroundColor(.secondary)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 24)
-                                        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 } else {
                                         //Replace with the version of stopData in the customer service history Page
                                     previousStopData
@@ -160,7 +160,7 @@ struct ServiceStopUtilityView<PhotoSection: View>: View {
                                 )
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 24)
-                                .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
 
                             photos
@@ -671,7 +671,7 @@ extension ServiceStopUtilityView {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color(.separator).opacity(0.28), lineWidth: 1)
@@ -763,7 +763,7 @@ extension ServiceStopUtilityView {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.vertical, 8)
     }
 
@@ -806,7 +806,7 @@ extension ServiceStopUtilityView {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
     }
 
@@ -860,7 +860,7 @@ extension ServiceStopUtilityView {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
         .padding(.top, 8)
     }
@@ -1003,7 +1003,7 @@ extension ServiceStopUtilityView {
             .padding(.vertical, 8)
             .padding(.horizontal, 4)
             .padding(10)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
             
         }
@@ -1106,7 +1106,7 @@ extension ServiceStopUtilityView {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
     }
 

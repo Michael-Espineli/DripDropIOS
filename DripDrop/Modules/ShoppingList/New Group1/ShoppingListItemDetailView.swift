@@ -10,6 +10,13 @@ import FirebaseFunctions
 import FirebaseFirestore
 
 struct ShoppingListItemDetailView: View {
+    private struct EditSelection: Identifiable {
+        let item: ShoppingListItem
+        let companyId: String
+
+        var id: String { item.id }
+    }
+
     @EnvironmentObject var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
 
@@ -28,13 +35,9 @@ struct ShoppingListItemDetailView: View {
     @State private var dataBaseItem: DataBaseItem? = nil
     @State private var productItem: GenericItem? = nil
 
-    @State private var description: String = ""
-    @State private var isSavingDescription: Bool = false
     @State private var showStatusSheet: Bool = false
-
-    @State private var alertMessage: String = ""
-    @State private var showAlert: Bool = false
-    @State private var showDeleteConfirmation: Bool = false
+    @State private var editingItem: EditSelection?
+    @State private var deletedItem: EditSelection?
 
     var body: some View {
         ZStack {
@@ -50,8 +53,7 @@ struct ShoppingListItemDetailView: View {
                         if let companyId = masterDataManager.currentCompany?.id {
                             PartInvoiceStatusCard(companyId: companyId, collection: "shoppingList", recordId: item.id)
                         }
-                        descriptionCard
-                        dangerZone
+                        descriptionCard(item)
                     } else {
                         emptyState
                     }
@@ -64,8 +66,16 @@ struct ShoppingListItemDetailView: View {
             }
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Shopping Item")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let item = shoppingListItem, let companyId = masterDataManager.currentCompany?.id {
+                    WorkspaceEditButton {
+                        editingItem = EditSelection(item: item, companyId: companyId)
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showStatusSheet) {
             if let item = shoppingListItem {
                 ShoppingListItemStatusSheet(item: item, shoppingVM: shoppingVM)
@@ -73,65 +83,59 @@ struct ShoppingListItemDetailView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .sheet(item: $editingItem, onDismiss: finishEditing) { selection in
+            ShoppingListItemEditSheet(
+                item: selection.item,
+                itemName: displayName(selection.item),
+                companyId: selection.companyId,
+                shoppingVM: shoppingVM,
+                onSave: { description in
+                    applyDescription(description, to: selection)
+                },
+                onDelete: {
+                    deletedItem = selection
+                }
+            )
+            .presentationDragIndicator(.visible)
+        }
         .task {
             shoppingListItem = receivedItem
 
             if let shoppingListItem {
                 masterDataManager.selectedShoppingListItem = shoppingListItem
-                description = shoppingListItem.description
                 await loadDataBaseItem(for: shoppingListItem)
             }
         }
         .onChange(of: masterDataManager.selectedShoppingListItem) { item in
             shoppingListItem = item
 
+            if let editingItem, item?.id != editingItem.id {
+                self.editingItem = nil
+            }
+
             if let item {
-                description = item.description
                 Task {
                     await loadDataBaseItem(for: item)
                 }
             }
         }
-        .alert("Please Confirm Delete", isPresented: $showDeleteConfirmation) {
-            Button("Delete", role: .destructive) {
-                deleteItem()
+        .onChange(of: masterDataManager.currentCompany?.id) { companyId in
+            if editingItem?.companyId != companyId {
+                editingItem = nil
             }
-
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text(alertMessage)
-        }
-        .alert("Shopping Item", isPresented: $showAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(alertMessage)
         }
     }
 }
 extension ShoppingListItemDetailView {
 
     private func headerCard(_ item: ShoppingListItem) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: itemIcon(item))
-                .font(.body.weight(.semibold))
-                .foregroundStyle(statusTint(item))
-                .frame(width: 40, height: 40)
-                .background(statusTint(item).opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(displayName(item))
-                    .font(.headline)
-                    .lineLimit(2)
-
-                Text("\(item.subCategory.rawValue) • Qty: \(item.quantity ?? "-")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                categoryBadge(item)
-            }
-            Spacer(minLength: 0)
-        }
-        .modifier(WorkspacePanelSurface())
+        WorkspaceIdentityHeader(
+            title: displayName(item),
+            eyebrow: "Shopping Item",
+            subtitle: "\(item.category.rawValue) · \(item.subCategory.rawValue) · Qty: \(item.quantity ?? "—")",
+            systemImage: itemIcon(item),
+            compact: true
+        )
     }
 
     private func statusCard(_ item: ShoppingListItem) -> some View {
@@ -235,51 +239,13 @@ extension ShoppingListItemDetailView {
         }
     }
 
-    private var descriptionCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WorkspaceSectionHeading(title: "Description", systemImage: "note.text")
-
-            TextField(
-                "Description",
-                text: $description,
-                axis: .vertical
-            )
-            .lineLimit(1...4)
-            .font(.subheadline)
-            .modifier(WorkspaceInputSurface())
-
-            if description != shoppingListItem?.description {
-                Button {
-                    Task {
-                        await saveDescription()
-                    }
-                } label: {
-                    HStack {
-                        if isSavingDescription {
-                            ProgressView()
-                        }
-
-                        Text(isSavingDescription ? "Saving..." : "Save Description")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .blue))
-                .disabled(isSavingDescription)
-            }
+    private func descriptionCard(_ item: ShoppingListItem) -> some View {
+        WorkspacePanel(title: "Description", systemImage: "note.text") {
+            Text(item.description.isEmpty ? "No description." : item.description)
+                .font(.subheadline)
+                .foregroundStyle(item.description.isEmpty ? .secondary : .primary)
+                .textSelection(.enabled)
         }
-        .modifier(WorkspacePanelSurface())
-    }
-
-    private var dangerZone: some View {
-        Button(role: .destructive) {
-            alertMessage = "This will permanently delete this shopping list item."
-            showDeleteConfirmation = true
-        } label: {
-            Label("Delete Item", systemImage: "trash")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
     }
 
     private var emptyState: some View {
@@ -301,71 +267,29 @@ extension ShoppingListItemDetailView {
     }
 }
 extension ShoppingListItemDetailView {
+    private func applyDescription(_ description: String, to selection: EditSelection) {
+        guard masterDataManager.currentCompany?.id == selection.companyId,
+              var item = shoppingListItem, item.id == selection.id else { return }
 
-    private func saveDescription() async {
-        guard let company = masterDataManager.currentCompany,
-              var item = shoppingListItem else {
-            return
-        }
-
-        guard description != item.description else {
-            alertMessage = "No description changes to save."
-            showAlert = true
-            return
-        }
-
-        isSavingDescription = true
-        defer { isSavingDescription = false }
-
-        do {
-            try await shoppingVM.updateShoppingListDescription(
-                companyId: company.id,
-                shoppingListItemId: item.id,
-                newDescription: description
-            )
-
-            item.description = description
-            shoppingListItem = item
+        item.description = description
+        shoppingListItem = item
+        if masterDataManager.selectedShoppingListItem?.id == item.id {
             masterDataManager.selectedShoppingListItem = item
-
-            alertMessage = "Description saved."
-            showAlert = true
-        } catch {
-            print("[ShoppingListItemDetailView][saveDescription] Error")
-            print(error)
-
-            alertMessage = "Failed to save description."
-            showAlert = true
         }
     }
 
-    private func deleteItem() {
-        Task {
-            guard let company = masterDataManager.currentCompany,
-                  let item = shoppingListItem else {
-                alertMessage = "Missing company or item."
-                showAlert = true
-                return
-            }
+    private func finishEditing() {
+        guard let deletedItem else { return }
+        self.deletedItem = nil
+        guard masterDataManager.currentCompany?.id == deletedItem.companyId,
+              shoppingListItem?.id == deletedItem.id else { return }
 
-            do {
-                try await shoppingVM.deleteShoppingListItem(
-                    companyId: company.id,
-                    shoppingListItemId: item.id
-                )
-
-                masterDataManager.selectedShoppingListItem = nil
-
-                if UIDevice.isIPhone {
-                    dismiss()
-                }
-            } catch {
-                print("[ShoppingListItemDetailView][deleteItem] Error")
-                print(error)
-
-                alertMessage = "Failed to delete item."
-                showAlert = true
-            }
+        shoppingListItem = nil
+        if masterDataManager.selectedShoppingListItem?.id == deletedItem.id {
+            masterDataManager.selectedShoppingListItem = nil
+        }
+        if UIDevice.isIPhone {
+            dismiss()
         }
     }
 
@@ -475,28 +399,6 @@ extension ShoppingListItemDetailView {
         .modifier(WorkspaceInputSurface())
     }
 
-    private func categoryBadge(_ item: ShoppingListItem) -> some View {
-        smallBadge(
-            title: item.category.rawValue,
-            systemImage: categoryIcon(item),
-            tint: .secondary
-        )
-    }
-
-    private func smallBadge(
-        title: String,
-        systemImage: String,
-        tint: Color
-    ) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(.thinMaterial, in: Capsule())
-    }
-
     private func displayName(_ item: ShoppingListItem) -> String {
         if !item.name.isEmpty {
             return item.name
@@ -583,26 +485,133 @@ extension ShoppingListItemDetailView {
             return "tray.full"
         }
     }
-
-    private func categoryIcon(_ item: ShoppingListItem) -> String {
-        switch item.category {
-        case .personal:
-            return "person.crop.circle"
-
-        case .customer:
-            return "person.text.rectangle"
-
-        case .job:
-            return "briefcase"
-        }
-    }
-
     private func statusTint(_ item: ShoppingListItem) -> Color {
         item.status.shoppingTint
     }
 }
 
 // Reads live invoice links without coupling the shopping/purchase Codable models to billing.
+private struct ShoppingListItemEditSheet: View {
+    private enum Operation {
+        case save, delete
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+
+    let item: ShoppingListItem
+    let itemName: String
+    let companyId: String
+    let shoppingVM: ShoppingListViewModel
+    let onSave: (String) -> Void
+    let onDelete: () -> Void
+
+    @State private var description: String
+    @State private var operation: Operation?
+    @State private var showDeleteConfirmation = false
+    @State private var errorMessage: String?
+
+    init(
+        item: ShoppingListItem,
+        itemName: String,
+        companyId: String,
+        shoppingVM: ShoppingListViewModel,
+        onSave: @escaping (String) -> Void,
+        onDelete: @escaping () -> Void
+    ) {
+        self.item = item
+        self.itemName = itemName
+        self.companyId = companyId
+        self.shoppingVM = shoppingVM
+        self.onSave = onSave
+        self.onDelete = onDelete
+        _description = State(initialValue: item.description)
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Edit Shopping Item", systemImage: "cart", subtitle: itemName)
+
+                WorkspacePanel(title: "Description", systemImage: "note.text") {
+                    TextField("Description", text: $description, axis: .vertical)
+                        .lineLimit(3...8)
+                        .modifier(WorkspaceInputSurface())
+                }
+
+                Button(role: .destructive) {
+                    showDeleteConfirmation = true
+                } label: {
+                    HStack {
+                        if operation == .delete {
+                            ProgressView()
+                        }
+                        Label(operation == .delete ? "Deleting…" : "Delete Item", systemImage: "trash")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
+            }
+            .padding(14)
+            .disabled(operation != nil)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(
+                isSaving: operation == .save,
+                canSave: description != item.description,
+                cancel: { dismiss() },
+                save: { Task { await perform(.save) } }
+            )
+            .disabled(operation == .delete)
+        }
+        .interactiveDismissDisabled(operation != nil)
+        .alert("Delete Shopping Item?", isPresented: $showDeleteConfirmation) {
+            Button("Delete", role: .destructive) {
+                Task { await perform(.delete) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This will permanently delete \(itemName) from the shopping list.")
+        }
+        .alert("Shopping Item", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func perform(_ action: Operation) async {
+        guard operation == nil, masterDataManager.currentCompany?.id == companyId else { return }
+        operation = action
+        defer { operation = nil }
+
+        do {
+            switch action {
+            case .save:
+                try await shoppingVM.updateShoppingListDescription(
+                    companyId: companyId,
+                    shoppingListItemId: item.id,
+                    newDescription: description
+                )
+                onSave(description)
+            case .delete:
+                try await shoppingVM.deleteShoppingListItem(companyId: companyId, shoppingListItemId: item.id)
+                onDelete()
+            }
+            dismiss()
+        } catch {
+            errorMessage = error.userFacingMessage
+        }
+    }
+}
+
 struct PartInvoiceStatusCard: View {
     @EnvironmentObject private var masterDataManager: MasterDataManager
     let companyId: String

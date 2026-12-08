@@ -43,7 +43,9 @@ struct NoCompanySelectedView: View {
                     .buttonStyle(.plain)
                 }
                 AdaptiveGrid(columns: 2, spacing: 12) {
-                    RecentChatsWidgetPlaceholder(chats: VM.chats)
+                    if masterDataManager.messagingEnabled {
+                        RecentChatsWidgetPlaceholder(chats: VM.chats)
+                    }
                     InvitesWidgetPlaceholder(invites: VM.invites)
                 }
             }
@@ -55,7 +57,9 @@ struct NoCompanySelectedView: View {
         .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Dashboard")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await VM.onLoad(user: masterDataManager.user) }
+        .task(id: masterDataManager.messagingEnabled) {
+            await VM.onLoad(user: masterDataManager.user, messagingEnabled: masterDataManager.messagingEnabled)
+        }
     }
 }
 

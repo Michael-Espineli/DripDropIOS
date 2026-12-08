@@ -130,6 +130,30 @@ enum SalesEstimateScope: String, CaseIterable, Identifiable {
     case job = "Job"
     case service = "Service"
     case all = "All"
+
+    var systemImage: String {
+        switch self {
+        case .job: "briefcase"
+        case .service: "calendar"
+        case .all: "doc.on.doc"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .job: .orange
+        case .service: .poolGreen
+        case .all: .poolBlue
+        }
+    }
+
+    func includes(_ agreement: SalesAgreement) -> Bool {
+        switch self {
+        case .job: salesAgreementIsJobEstimate(agreement)
+        case .service: !salesAgreementIsJobEstimate(agreement)
+        case .all: true
+        }
+    }
 }
 
 struct SalesAgreementsListView: View {
@@ -260,10 +284,14 @@ struct SalesAgreementsListView: View {
 
 extension SalesAgreementsListView {
     private var displayAgreements: [SalesAgreement] {
-        scopedAgreements.filter { agreement in
-            let cleanSearch = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !cleanSearch.isEmpty else { return true }
+        matchingAgreements.filter { scope.includes($0) }
+    }
 
+    private var matchingAgreements: [SalesAgreement] {
+        let cleanSearch = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !cleanSearch.isEmpty else { return VM.agreements }
+
+        return VM.agreements.filter { agreement in
             return [
                 agreement.title,
                 agreement.customerName,
@@ -279,14 +307,7 @@ extension SalesAgreementsListView {
     }
 
     private var scopedAgreements: [SalesAgreement] {
-        switch scope {
-        case .job:
-            return VM.agreements.filter { salesAgreementIsJobEstimate($0) }
-        case .service:
-            return VM.agreements.filter { !salesAgreementIsJobEstimate($0) }
-        case .all:
-            return VM.agreements
-        }
+        VM.agreements.filter { scope.includes($0) }
     }
 
     private var salesHeader: some View {
@@ -304,12 +325,29 @@ extension SalesAgreementsListView {
     }
 
     private var scopePicker: some View {
-        Picker("Estimate Type", selection: $scope) {
-            ForEach(SalesEstimateScope.allCases) { scope in
-                Text(scope.rawValue).tag(scope)
+        let agreements = matchingAgreements
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SalesEstimateScope.allCases) { option in
+                    Button {
+                        scope = option
+                    } label: {
+                        WorkspaceFilterChip(
+                            title: option.rawValue,
+                            systemImage: option.systemImage,
+                            count: agreements.count(where: option.includes),
+                            tint: option.tint,
+                            isSelected: scope == option
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .padding(.vertical, 2)
         }
-        .pickerStyle(.segmented)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Estimate Type")
     }
 
     private var salesAgreementTotalCents: Int {

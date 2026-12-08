@@ -3102,6 +3102,10 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
             //            }
             //        }
     }
+    func updateCompanyUserAccess(companyId: String, companyUserId: String, updates: [String: String]) async throws -> [String: String] {
+        updates
+    }
+
     func updateCompanyUserRole(companyId:String,companyUserId:String,roleId:String,roleName:String) async throws{
     }
     func updateCompanyUserWorkerType(companyId:String,companyUserId:String,workerType:WorkerTypeEnum) async throws {
@@ -3777,6 +3781,11 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         try chatDocument(chatId: chat.id)
             .setData(from:chat, merge: false)
     }
+    func sendFirstMessage(message: Message, chat: Chat) async throws {
+        try await uploadChat(chat: chat)
+        try await sendMessage(message: message)
+    }
+
     func sendMessage(message: Message) async throws {
         try messageDocument(messageId: message.id)
             .setData(from:message, merge: false)
@@ -9130,6 +9139,8 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     func removeListenerForMessages() {
         self.messageListener?.remove()
     }
+    func removeUnreadChatListeners() {}
+
     func removeListenerForChats(){
         self.chatListener?.remove()
     }

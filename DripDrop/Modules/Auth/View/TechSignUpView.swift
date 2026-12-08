@@ -9,179 +9,120 @@
 import SwiftUI
 
 struct TechSignUpView: View {
-    @Environment(\.colorScheme) var colorScheme
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @EnvironmentObject var dataService : ProductionDataService
+    private let dataService: any ProductionDataServiceProtocol
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var VM: AuthenticationViewModel
 
-    @StateObject var inviteVM = InviteViewModel()
-    @StateObject var VM : AuthenticationViewModel
-    
-    init(dataService:any ProductionDataServiceProtocol) {
+    @State private var email = ""
+    @State private var password = ""
+    @State private var confirmPassword = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var errorMessage: String?
+    @State private var isLoading = false
+
+    init(dataService: any ProductionDataServiceProtocol) {
+        self.dataService = dataService
         _VM = StateObject(wrappedValue: AuthenticationViewModel(dataService: dataService))
     }
-    
-    @State var inviteCode:String = ""
-    @State var errorCode:String = ""
-    
-    @State var showAlert:Bool = false
-    @State var isLoading:Bool = false
-    
-    @State var email:String = ""
-    @State var password:String = ""
-    @State var confirmPassword:String = ""
-    
-    @State var firstName:String = ""
-    @State var lastName:String = ""
-    @State var company:String = ""
-    @State var companyId:String = ""
-    
-    @State var position:String = ""
-    
+
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            ScrollView{
-                Text("Welcome Technican")
-                    .font(.title)
-                Text("If you have an invite code, you can redeem it now or later.")
-                    .font(.footnote)
-                VStack{
-                    VStack{
-                        HStack{
-                            Text("First Name:")
-                            Spacer()
-                        }
-                        TextField(
-                            "First Name",
-                            text: $firstName
-                        )
-                        .modifier(PlainTextFieldModifier())
-                    }
-                    .padding(10)
-                    VStack{
-                        HStack{
-                            Text("Last Name:")
-                            Spacer()
-                        }
-                        TextField(
-                            "Last Name",
-                            text: $lastName
-                        )
-                        .modifier(PlainTextFieldModifier())
-                    }
-                    .padding(10)
-                    
-                    VStack{
-                        HStack{
-                            Text("Email :")
-                            Spacer()
-                        }
-                        TextField(
-                            "Email",
-                            text: $email
-                        )
-                        .modifier(PlainTextFieldModifier())
-                    }
-                    .padding(10)
-                    
-                    VStack{
-                        HStack{
-                            Text("Password :")
-                            Spacer()
-                        }
-                        SecureField(
-                            "Password",
-                            text: $password
-                        )
-                        .modifier(PlainTextFieldModifier())
-                    }
-                    .padding(10)
+        SignUpPage(title: "Create Individual Account", systemImage: "person.badge.plus") {
+            WorkspacePanel(title: "Account Information", systemImage: "person.text.rectangle") {
+                WorkspaceEditField(title: "First Name") {
+                    TextField("First name", text: $firstName).textContentType(.givenName)
                 }
-                if password == confirmPassword {
-                    Text("")
-                } else {
-                    Text("Passwords Must Match")
-                        .foregroundColor(Color.red)
+                WorkspaceEditField(title: "Last Name") {
+                    TextField("Last name", text: $lastName).textContentType(.familyName)
                 }
-                VStack{
-                    HStack{
-                        Text("Confirm Password :")
-                        Spacer()
-                    }
-                    SecureField(
-                        "Confirm Password",
-                        text: $confirmPassword
-                    )
-                    .modifier(PlainTextFieldModifier())
+                WorkspaceEditField(title: "Email") {
+                    TextField("Email address", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
-                .padding(10)
-                Button{
-                    if password == confirmPassword {
-                        Task{
-                            do{
-                                isLoading = true
-                                if email == "" {
-                                    errorCode = "Email Field Empty"
-                                    print(errorCode)
-                                    showAlert = true
-                                    isLoading = false
-                                    return
-                                }
-                                if password == "" {
-                                    errorCode = "Password Field Empty"
-                                    print(errorCode)
-                                    showAlert = true
-                                    isLoading = false
-                                    return
-                                }
-                                if firstName == "" {
-                                    errorCode = "First Name Field Empty"
-                                    print(errorCode)
-                                    showAlert = true
-                                    isLoading = false
-                                    return
-                                }
-                                if lastName == "" {
-                                    errorCode = "Last Name Field Empty"
-                                    print(errorCode)
-                                    showAlert = true
-                                    isLoading = false
-                                    return
-                                }
-                                try await VM.signUpWithEmailWithOutInviteCode(email: email, password: password,firstName:firstName,lastName:lastName)
-                                print("Success")
-                                showAlert = false
-                                masterDataManager.showSignInView = false
-                            } catch {
-                                print("")
-                                print("[TechSignUpView][Create New User] Error \(error)")
-                            }
+                WorkspaceEditField(title: "Password") {
+                    SecureField("Password", text: $password).textContentType(.newPassword)
+                }
+                WorkspaceEditField(title: "Confirm Password") {
+                    SecureField("Confirm password", text: $confirmPassword).textContentType(.newPassword)
+                }
+                if !confirmPassword.isEmpty, password != confirmPassword {
+                    Text("Passwords must match.")
+                        .font(.caption)
+                        .foregroundStyle(Color.poolRed)
+                }
+            }
+
+            NavigationLink {
+                SignInView(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Sign In", systemImage: "person.crop.circle",
+                                     subtitle: "Use your existing Drip Drop account.")
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                RedeemInviteCode(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Redeem Invite Code", systemImage: "ticket")
+            }
+            .buttonStyle(.plain)
+        }
+        .disabled(isLoading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar {
+                Button {
+                    Task { await createAccount() }
+                } label: {
+                    if isLoading {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Creating Account…")
                         }
                     } else {
-                        errorCode = "Passwords Do Not Match"
-                        print(errorCode)
-                        showAlert = true
+                        Label("Create Account", systemImage: "person.badge.plus")
                     }
-                    
-                } label: {
-                    Text("Submit")
-                        .modifier(SubmitButtonModifier())
-
                 }
-                .padding()
-                NavigationLink(destination: {
-                    SignInView(dataService: dataService)
-                    
-                }, label: {
-                    Text("Already have an acount? Sign In Here.")
-                        .underline(true)
-                })
-                .padding()
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(!canSubmit)
             }
-            .padding()
         }
-        .alert(errorCode, isPresented: $showAlert) {
-            Button("OK", role: .cancel) { }
+        .navigationBarBackButtonHidden(isLoading)
+        .alert("Unable to Create Account", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private var canSubmit: Bool {
+        !isLoading && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !password.isEmpty && password == confirmPassword
+    }
+
+    @MainActor
+    private func createAccount() async {
+        guard canSubmit else { return }
+        isLoading = true
+        defer { isLoading = false }
+
+        do {
+            try await VM.signUpWithEmailWithOutInviteCode(
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password,
+                firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            masterDataManager.showSignInView = false
+        } catch {
+            errorMessage = error.userFacingMessage
         }
     }
 }

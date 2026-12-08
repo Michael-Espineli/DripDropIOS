@@ -97,40 +97,65 @@ struct CompanyPaySettingsView: View {
     }
 
     var body: some View {
-        Form {
-            presetSection
-            payModeSection
-            stopPaySection
-            hourlyPaySection
-            poolIndustrySection
-            payrollControlSection
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceListHeader(
+                    title: "Pay Settings",
+                    subtitle: "Company pay rules and payroll approvals.",
+                    systemImage: "gearshape"
+                )
+
+                if let company = masterDataManager.currentCompany {
+                    if viewModel.isLoading {
+                        ProgressView("Loading settings…")
+                            .modifier(WorkspacePanelSurface())
+                    } else {
+                        presetSection(companyId: company.id)
+                        payModeSection
+                        stopPaySection
+                        hourlyPaySection
+                        poolIndustrySection
+                        payrollControlSection
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "Select a Company",
+                        systemImage: "building.2",
+                        description: Text("Select a company to view its pay settings.")
+                    )
+                    .modifier(WorkspacePanelSurface())
+                }
+            }
+            .padding(14)
+            .disabled(viewModel.isSaving)
         }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Pay Settings")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button(viewModel.isSaving ? "Saving..." : "Save") {
-                    Task {
-                        if let currentCompany = masterDataManager.currentCompany {
-                            
-                            await viewModel.save(companyId: currentCompany.id)
-                            
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let companyId = masterDataManager.currentCompany?.id {
+                WorkspaceCreateActionBar {
+                    Button {
+                        Task { await viewModel.save(companyId: companyId) }
+                    } label: {
+                        if viewModel.isSaving {
+                            HStack {
+                                ProgressView().tint(.white)
+                                Text("Saving…")
+                            }
+                        } else {
+                            Label("Save Changes", systemImage: "checkmark")
                         }
                     }
+                    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                    .disabled(viewModel.isLoading || viewModel.isSaving)
                 }
-                .disabled(viewModel.isSaving)
             }
         }
         .task {
             if let currentCompany = masterDataManager.currentCompany {
                 await viewModel.load(companyId: currentCompany.id)
-            }
-        }
-        .overlay {
-            if viewModel.isLoading {
-                ProgressView("Loading settings...")
-                    .padding()
-                    .background(.thinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
         .alert("Pay Settings", isPresented: $viewModel.showAlert) {
@@ -140,32 +165,27 @@ struct CompanyPaySettingsView: View {
         }
     }
 
-    private var presetSection: some View {
-        Section {
-            if let currentCompany = masterDataManager.currentCompany {
-                
-                Button("Use Production Pay Defaults") {
-                    viewModel.applyProductionDefaults(companyId: currentCompany.id)
-                }
-                
-                Button("Use Hourly Pay Defaults") {
-                    viewModel.applyHourlyDefaults(companyId: currentCompany.id)
-                }
-                
-                Button("Use Hybrid Pay Defaults") {
-                    viewModel.applyHybridDefaults(companyId: currentCompany.id)
-                }
+    private func presetSection(companyId: String) -> some View {
+        WorkspacePanel(title: "Quick Setup", systemImage: "wand.and.stars") {
+            Text("Choose a preset, then customize the settings below before saving.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            presetButton("Use Production Pay Defaults", systemImage: "checklist") {
+                viewModel.applyProductionDefaults(companyId: companyId)
             }
-        } header: {
-            Text("Quick Setup")
-        } footer: {
-            Text("These presets update the rules below. You can still customize every setting.")
+            presetButton("Use Hourly Pay Defaults", systemImage: "clock") {
+                viewModel.applyHourlyDefaults(companyId: companyId)
+            }
+            presetButton("Use Hybrid Pay Defaults", systemImage: "slider.horizontal.3") {
+                viewModel.applyHybridDefaults(companyId: companyId)
+            }
         }
     }
 
     private var payModeSection: some View {
-        Section {
-            Picker("Pay Mode", selection: $viewModel.settings.payMode) {
+        WorkspacePanel(title: "Company Pay Mode", systemImage: "dollarsign.circle") {
+            payPicker("Pay Mode", selection: $viewModel.settings.payMode) {
                 ForEach(CompanyPayMode.allCases, id: \.self) { mode in
                     Text(mode.title).tag(mode)
                 }
@@ -174,14 +194,12 @@ struct CompanyPaySettingsView: View {
             Text(viewModel.settings.payMode.helpText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } header: {
-            Text("Company Pay Mode")
         }
     }
 
     private var stopPaySection: some View {
-        Section {
-            Picker("Stop Pay", selection: Binding(get: {
+        WorkspacePanel(title: "Service Stop Pay", systemImage: "mappin.and.ellipse") {
+            payPicker("Stop Pay", selection: Binding(get: {
                 switch viewModel.settings.routePaySource {
                 case .completedTasks, .serviceStopAndCompletedTasks: return .serviceStop
                 case .hourlyTaskActualTime: return .hourlyServiceStopDuration
@@ -198,9 +216,10 @@ struct CompanyPaySettingsView: View {
                 .foregroundStyle(.secondary)
 
             Label("One pay type per stop", systemImage: "1.circle")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Picker("Default stacking", selection: $viewModel.settings.defaultStackBehavior) {
+            payPicker("Default Stacking", selection: $viewModel.settings.defaultStackBehavior) {
                 ForEach(RateStackBehavior.selectableCases, id: \.self) { behavior in
                     Text(behavior.title).tag(behavior)
                 }
@@ -209,16 +228,12 @@ struct CompanyPaySettingsView: View {
             Text(viewModel.settings.defaultStackBehavior.helpText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } header: {
-            Text("Service Stop Pay")
-        } footer: {
-            Text("This controls pay created from completed service stops, such as route stops, job visits, service calls, startups, or commercial visits.")
         }
     }
 
     private var hourlyPaySection: some View {
-        Section {
-            Picker("Hourly Source", selection: Binding(get: {
+        WorkspacePanel(title: "Hourly Pay", systemImage: "clock") {
+            payPicker("Hourly Source", selection: Binding(get: {
                 viewModel.settings.hourlyPaySource == .taskActualTime ? .serviceStopDuration : viewModel.settings.hourlyPaySource
             }, set: { viewModel.settings.hourlyPaySource = $0 })) {
                 ForEach(HourlyPaySource.allCases.filter { $0 != .taskActualTime }, id: \.self) { source in
@@ -229,31 +244,20 @@ struct CompanyPaySettingsView: View {
             Text(viewModel.settings.hourlyPaySource.helpText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } header: {
-            Text("Hourly Pay")
-        } footer: {
-            Text("For hourly-only companies, ActiveRoute duration is usually the cleanest source. Service stops should not usually generate separate hourly pay in that mode.")
+
+            Text("Hourly-only companies can use active route duration to avoid paying separately for each stop.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var poolIndustrySection: some View {
-        Section {
-            Toggle(
-                "Pay commercial as separate work",
-                isOn: $viewModel.settings.payCommercialAsSeparateWorkType
-            )
+        WorkspacePanel(title: "Pool Industry Rules", systemImage: "drop") {
+            Toggle("Pay commercial as separate work", isOn: $viewModel.settings.payCommercialAsSeparateWorkType)
+            Toggle("Pay spa as separate work", isOn: $viewModel.settings.paySpaAsSeparateWorkType)
+            Toggle("Support per-body-of-water pay", isOn: $viewModel.settings.payPerBodyOfWater)
 
-            Toggle(
-                "Pay spa as separate work",
-                isOn: $viewModel.settings.paySpaAsSeparateWorkType
-            )
-
-            Toggle(
-                "Support per-body-of-water pay",
-                isOn: $viewModel.settings.payPerBodyOfWater
-            )
-
-            Picker("Commercial Multi-BOW Style", selection: $viewModel.settings.commercialMultiBodyPayStyle) {
+            payPicker("Commercial Multi-Body Pay", selection: $viewModel.settings.commercialMultiBodyPayStyle) {
                 ForEach(CommercialMultiBodyPayStyle.allCases, id: \.self) { style in
                     Text(style.title).tag(style)
                 }
@@ -262,38 +266,40 @@ struct CompanyPaySettingsView: View {
             Text(viewModel.settings.commercialMultiBodyPayStyle.helpText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } header: {
-            Text("Pool Industry Rules")
-        } footer: {
-            Text("These rules support pool/spa combos, commercial stops, and multiple bodies of water.")
         }
     }
 
     private var payrollControlSection: some View {
-        Section {
-            Toggle(
-                "Allow technician-specific rate overrides",
-                isOn: $viewModel.settings.allowTechnicianRateOverrides
-            )
+        WorkspacePanel(title: "Payroll Controls", systemImage: "checkmark.shield") {
+            Toggle("Allow technician-specific rate overrides", isOn: $viewModel.settings.allowTechnicianRateOverrides)
+            Toggle("Allow manual pay adjustments", isOn: $viewModel.settings.allowManualPayAdjustments)
+            Toggle("Lock pay after approval", isOn: $viewModel.settings.lockPayAfterApproval)
+            Toggle("Recalculate unapproved pay when rates change", isOn: $viewModel.settings.recalculateUnapprovedPayWhenRatesChange)
 
-            Toggle(
-                "Allow manual pay adjustments",
-                isOn: $viewModel.settings.allowManualPayAdjustments
-            )
+            Text("Locking approved pay keeps later rate changes from affecting approved payroll.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
 
-            Toggle(
-                "Lock pay after approval",
-                isOn: $viewModel.settings.lockPayAfterApproval
-            )
+    private func presetButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(WorkspaceOutlinedButtonStyle())
+    }
 
-            Toggle(
-                "Recalculate unapproved pay when rates change",
-                isOn: $viewModel.settings.recalculateUnapprovedPayWhenRatesChange
-            )
-        } header: {
-            Text("Payroll Controls")
-        } footer: {
-            Text("I recommend locking approved pay. Rate changes should affect future work, not already-approved payroll.")
+    private func payPicker<Value: Hashable, Options: View>(
+        _ title: String,
+        selection: Binding<Value>,
+        @ViewBuilder options: () -> Options
+    ) -> some View {
+        WorkspaceEditField(title: title) {
+            Picker(title, selection: selection, content: options)
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

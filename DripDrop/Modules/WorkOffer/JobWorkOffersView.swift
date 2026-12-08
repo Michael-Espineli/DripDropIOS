@@ -229,50 +229,71 @@ struct CreateCompanyWorkOfferView: View {
                     dataService: dataService, onTasksChanged: {}, onCreated: onCreated
                 )
             } else {
-                NavigationStack {
-                    List {
-                        Section {
-                            Text("Choose the job whose tasks you want to offer to a technician or work board.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if isLoading {
-                            ProgressView("Loading jobs…")
-                        } else if visibleJobs.isEmpty {
-                            ContentUnavailableView("No matching jobs", systemImage: "briefcase", description: Text("Create a job or change your search to choose work for this offer."))
-                        } else {
-                            Section("Jobs") {
-                                ForEach(visibleJobs) { job in
-                                    Button { Task { await select(job) } } label: {
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text("\(job.internalId) · \(job.customerName)")
-                                                .font(.headline).foregroundStyle(.primary)
-                                            Text(job.type.isEmpty ? job.description : job.type)
-                                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                                        }
-                                        .padding(.vertical, 4)
-                                    }
-                                    .disabled(isSelecting)
-                                }
-                            }
-                        }
-                        if !errorMessage.isEmpty {
-                            Text(errorMessage).font(.subheadline).foregroundStyle(Color.poolRed)
-                            Button("Retry loading jobs") { Task { await load() } }
-                        }
-                    }
-                    .navigationTitle("Create Work Offer")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .searchable(text: $searchText, prompt: "Job, customer, or work")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { dismiss() }.disabled(isSelecting)
-                        }
-                    }
-                    .overlay { if isSelecting { ProgressView("Loading job…").padding().technicianPanel().padding(24) } }
-                }
+                jobPicker
             }
         }
         .task(id: companyId) { await load() }
+    }
+
+    private var jobPicker: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                WorkspaceCreateHeader(title: "Create Work Offer", systemImage: "paperplane", subtitle: "Select a Job")
+                ListActionSearchField(prompt: "Job, customer, or work", text: $searchText, focusesOnAppear: false)
+
+                if !errorMessage.isEmpty {
+                    WorkspacePanel(title: "Jobs", systemImage: "exclamationmark.circle") {
+                        Text(errorMessage).font(.subheadline).foregroundStyle(Color.poolRed)
+                        Button("Retry loading jobs") { Task { await load() } }
+                    }
+                }
+
+                if isLoading {
+                    ProgressView("Loading jobs…")
+                        .modifier(WorkspacePanelSurface())
+                } else if visibleJobs.isEmpty && errorMessage.isEmpty {
+                    ContentUnavailableView(
+                        "No matching jobs",
+                        systemImage: "briefcase",
+                        description: Text("Create a job or change your search to choose work for this offer.")
+                    )
+                    .modifier(WorkspacePanelSurface())
+                } else {
+                    ForEach(visibleJobs) { job in
+                        Button { Task { await select(job) } } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text("\(job.internalId) · \(job.customerName)")
+                                        .font(.headline).foregroundStyle(.primary)
+                                    Text(job.type.isEmpty ? job.description : job.type)
+                                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .modifier(WorkspacePanelSurface())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .disabled(isSelecting)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: isSelecting ? nil : { dismiss() }) {
+                if isSelecting {
+                    ProgressView("Loading job…")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 
     private func load() async {
@@ -411,8 +432,13 @@ struct CreateJobWorkOfferView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(
+                    title: "Create Work Offer",
+                    systemImage: "paperplane",
+                    subtitle: job.internalId
+                )
                 offerTypeSection
                 notesSection
                 workerSection
@@ -420,64 +446,62 @@ struct CreateJobWorkOfferView: View {
                 taskScopeSection
                 serviceStopTypeSection
                 paySection
-                saveSection
             }
-            .task(id: payQuoteKey) { await refreshPayQuote() }
-            .navigationTitle("Create Work Offer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .disabled(isSaving)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) { offerActions }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .interactiveDismissDisabled(isSaving)
+        .task(id: payQuoteKey) { await refreshPayQuote() }
+        .task {
+            await load()
+        }
+        .alert("Work Offer", isPresented: $showAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(alertMessage)
+        }
+        .sheet(isPresented: $showCompanyUserSelector) {
+            CompanyUserPicker(
+                dataService: dataService,
+                companyUser: $selectedWorker
+            )
+        }
+        .sheet(isPresented: $showAddTask, onDismiss: {
+            Task {
+                await reloadLocalOfferData()
+                onTasksChanged()
             }
-            .task {
-                await load()
-            }
-            .alert("Work Offer", isPresented: $showAlert) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text(alertMessage)
-            }
-            .sheet(isPresented: $showCompanyUserSelector) {
-                CompanyUserPicker(
-                    dataService: dataService,
-                    companyUser: $selectedWorker
-                )
-            }
-            .sheet(isPresented: $showAddTask, onDismiss: {
-                Task {
-                    await reloadLocalOfferData()
-                    onTasksChanged()
-                }
-            }) {
-                AddNewTaskToJob(
-                    dataService: dataService,
-                    jobId: job.id,
-                    taskTypes: [
-                        "Basic",
-                        "Clean",
-                        "Clean Filter",
-                        "Empty Water",
-                        "Fill Water",
-                        "Inspection",
-                        "Install",
-                        "Remove",
-                        "Replace",
-                        "Maintenance",
-                        "Repair"
-                    ],
-                    customerId: job.customerId,
-                    serviceLocationId: job.serviceLocationId
-                )
-                .presentationDetents([.medium, .large])
-            }
+        }) {
+            AddNewTaskToJob(
+                dataService: dataService,
+                jobId: job.id,
+                taskTypes: [
+                    "Basic",
+                    "Clean",
+                    "Clean Filter",
+                    "Empty Water",
+                    "Fill Water",
+                    "Inspection",
+                    "Install",
+                    "Remove",
+                    "Replace",
+                    "Maintenance",
+                    "Repair"
+                ],
+                customerId: job.customerId,
+                serviceLocationId: job.serviceLocationId
+            )
+            .presentationDetents([.medium, .large])
         }
     }
 
     private var offerTypeSection: some View {
-        Section {
+        WorkspacePanel(title: "Offer Type", systemImage: "paperplane") {
             Picker("Offer Type", selection: $offerType) {
                 Text("Direct User").tag(WorkOfferType.directUser)
                 Text("Internal Board").tag(WorkOfferType.internalBoard)
@@ -487,16 +511,16 @@ struct CreateJobWorkOfferView: View {
             Text(offerTypeHelpText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        } header: {
-            Text("Offer Type")
         }
     }
 
     @ViewBuilder
     private var workerSection: some View {
         if offerType == .directUser {
-            Section {
-                if companyUsers.isEmpty {
+            WorkspacePanel(title: "Send To", systemImage: "person.crop.circle") {
+                if isLoading {
+                    ProgressView("Loading technicians…")
+                } else if companyUsers.isEmpty {
                     ContentUnavailableView(
                         "No Contractors",
                         systemImage: "person.crop.circle.badge.exclamationmark",
@@ -512,22 +536,17 @@ struct CreateJobWorkOfferView: View {
                         showCompanyUserSelector.toggle()
                     }
                 }
-            } header: {
-                Text("Send To")
             }
         }
 
         if offerType == .internalBoard {
-            Section {
+            WorkspacePanel(title: "Board", systemImage: "list.bullet.clipboard") {
                 Picker("Visibility", selection: $boardVisibility) {
                     ForEach(WorkOfferBoardVisibility.allCases) { visibility in
                         Text(visibility.title).tag(visibility)
                     }
                 }
-            } header: {
-                Text("Board")
-            } footer: {
-                Text("The work will be posted so eligible company users can claim or request it later.")
+                .pickerStyle(.menu)
             }
         }
     }
@@ -654,7 +673,7 @@ struct CreateJobWorkOfferView: View {
         }
     }
     private var taskScopeSection: some View {
-        Section {
+        WorkspacePanel(title: "Work Scope", systemImage: "checklist") {
             if workingJobTasks.isEmpty {
                 ContentUnavailableView(
                     "No Job Tasks",
@@ -716,21 +735,28 @@ struct CreateJobWorkOfferView: View {
                     Label("Add New Task", systemImage: "plus.circle")
                 }
             }
-        } header: {
-            Text("Work Scope")
-        } footer: {
-            if !payQuoteMessage.isEmpty { Text(payQuoteMessage).font(.caption) }
-            Text("Tasks that already belong to an active offer are locked so they are not accidentally offered twice.")
+            if !payQuoteMessage.isEmpty {
+                Text(payQuoteMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
     
     private var serviceStopTypeSection: some View {
-        Section {
-            if serviceStopTypeUseCase == .jobEstimate { Stepper("Estimated visit: \(diagnosticMinutes) minutes", value: $diagnosticMinutes, in: 15...480, step: 15) }
+        WorkspacePanel(title: "Work Purpose", systemImage: "wrench.and.screwdriver") {
+            if serviceStopTypeUseCase == .jobEstimate {
+                Stepper("Estimated visit: \(diagnosticMinutes) minutes", value: $diagnosticMinutes, in: 15...480, step: 15)
+            }
             Picker("Work Purpose", selection: $serviceStopTypeUseCase) {
                 Text("Perform planned work").tag(ServiceStopTypeUseCase.jobVisit)
                 Text("Diagnostic / estimate visit").tag(ServiceStopTypeUseCase.jobEstimate)
-            }.onChange(of: serviceStopTypeUseCase) { _, purpose in selectedCompanyServiceStopType = nil; if purpose == .jobEstimate { selectedTaskIds = [] } }
+            }
+            .pickerStyle(.menu)
+            .onChange(of: serviceStopTypeUseCase) { _, purpose in
+                selectedCompanyServiceStopType = nil
+                if purpose == .jobEstimate { selectedTaskIds = [] }
+            }
             CompanyServiceStopTypePickerView(
                 companyId: companyId,
                 dataService: dataService,
@@ -739,10 +765,9 @@ struct CreateJobWorkOfferView: View {
                 title: "Pay Type",
                 subtitle: "This is the default pay type used when this offer becomes a scheduled service stop."
             )
-        } header: {
-            Text("Pay Type")
-        } footer: {
             Text("The accepted offer preserves this purpose and pay type when it is scheduled.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
     
@@ -784,12 +809,13 @@ struct CreateJobWorkOfferView: View {
         .buttonStyle(.plain)
     }
     private var paySection: some View {
-        Section {
+        WorkspacePanel(title: "Pay", systemImage: "dollarsign.circle") {
             Picker("Pay Source", selection: $paySource) {
                 ForEach(WorkOfferPaySource.allCases.filter { $0 != .taskContractedRates }) { source in
                     Text(source.title).tag(source)
                 }
             }
+            .pickerStyle(.menu)
 
             if paySource == .offeredAmount {
                 MoneyTextField(cents: $offeredAmountCents)
@@ -800,62 +826,70 @@ struct CreateJobWorkOfferView: View {
             if paySource == .offeredAmount {
                 WorkOfferSummaryRow(title: "Offered Amount", value: money(offeredAmountCents))
             }
-        } header: {
-            Text("Pay")
-        } footer: {
             Text("The accepted rate or fixed offer is preserved. Fixed pay and incentives are earned when the agreed work is complete. Hourly totals use recorded time.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var scheduleSection: some View {
-        Section {
+        WorkspacePanel(title: "Deadline & Scheduling", systemImage: "calendar.badge.clock") {
             WorkOfferTimingFields(
                 includeAvailableFrom: $includeDate, availableFrom: $proposedStartDate,
                 includeDeadline: $includeDeadline, deadline: $completionDeadlineAt
             )
 
-            TextField("Timeline notes", text: $timelineNotes, axis: .vertical)
-                .lineLimit(3, reservesSpace: true)
+            WorkspaceEditField(title: "Timeline Notes") {
+                TextField("Add timeline notes", text: $timelineNotes, axis: .vertical)
+                    .lineLimit(3, reservesSpace: true)
+            }
 
             Toggle("Allow technician self-scheduling", isOn: $allowsTechnicianSelfScheduling)
-        } header: {
-            Text("Deadline & Scheduling")
-        } footer: {
             Text("Technicians see the completion deadline before accepting. If self-scheduling is allowed, the accepted technician can schedule immediately after accepting or later from Current.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var notesSection: some View {
-        Section {
-            TextField("Offer title", text: $title)
-
-            TextField("Notes for worker", text: $notes, axis: .vertical)
-                .lineLimit(4, reservesSpace: true)
-        } header: {
-            Text("Details")
+        WorkspacePanel(title: "Details", systemImage: "text.alignleft") {
+            WorkspaceEditField(title: "Offer Title") {
+                TextField("\(job.internalId) - \(job.customerName)", text: $title)
+            }
+            WorkspaceEditField(title: "Notes for Worker") {
+                TextField("Add notes", text: $notes, axis: .vertical)
+                    .lineLimit(4, reservesSpace: true)
+            }
         }
     }
 
-    private var saveSection: some View {
-        Section {
-            Button {
-                Task {
-                    await save()
-                }
-            } label: {
-                if isSaving {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                } else {
-                    Label("Create Offer", systemImage: "paperplane")
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .disabled(isSaving)
-        } footer: {
-            if !canSave {
+    private var offerActions: some View {
+        VStack(spacing: 0) {
+            if !isLoading && !canSave && !createOfferValidationMessage.isEmpty {
                 Text(createOfferValidationMessage)
-                    .foregroundStyle(.orange)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial)
+            }
+
+            WorkspaceCreateActionBar(cancel: isSaving ? nil : { dismiss() }) {
+                Button {
+                    Task { await save() }
+                } label: {
+                    if isSaving {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Creating…")
+                        }
+                    } else {
+                        Label("Create Offer", systemImage: "paperplane")
+                    }
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(isLoading || isSaving)
             }
         }
     }

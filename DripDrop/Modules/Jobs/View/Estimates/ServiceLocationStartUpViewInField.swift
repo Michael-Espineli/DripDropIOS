@@ -1969,7 +1969,7 @@ extension ServiceLocationStartUpViewInField {
                     (bodyOfWater.length ?? []).joined(separator: ","),
                     (bodyOfWater.depth ?? []).joined(separator: ","),
                     (bodyOfWater.width ?? []).joined(separator: ","),
-                    "\(bodyOfWater.lastFilled.timeIntervalSince1970)",
+                    timestampString(bodyOfWater.lastFilled),
                     bodyOfWater.isActive ? "active" : "inactive",
                     jsonFingerprint(bodyOfWater.fieldSurveyProfile)
                 ]

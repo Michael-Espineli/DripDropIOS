@@ -3,74 +3,70 @@ import SwiftUI
 struct RedeemInviteCode: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var VM = RedeemInviteCodeViewModel()
+    @State private var alertMessage = ""
+    @State private var showingAlert = false
 
     private let dataService: any ProductionDataServiceProtocol
-    @StateObject private var VM: RedeemInviteCodeViewModel
 
     init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
-        _VM = StateObject(wrappedValue: RedeemInviteCodeViewModel(dataService: dataService))
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                WorkspaceCreateHeader(title: "Redeem Invite Code", systemImage: "ticket")
-
-                if let invite = VM.invite {
-                    WorkspacePanel(title: "Invitation", systemImage: "envelope.open") {
-                        WorkspaceDetailField(title: "Company", value: invite.companyName)
-                        WorkspaceDetailField(title: "Role", value: invite.roleName)
-                        WorkspaceDetailField(title: "Worker Type", value: invite.workerType.rawValue)
-                    }
-                    if !invite.currentUser { accountCard }
-                    if masterDataManager.showSignInView {
-                        NavigationLink {
-                            SignInView(dataService: dataService)
-                        } label: {
-                            WorkspaceSettingsRow(title: "Sign In", systemImage: "person.crop.circle",
-                                                 subtitle: "Use your existing Drip Drop account.")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } else {
-                    codeCard
+        SignUpPage(title: "Redeem Invite Code", systemImage: "ticket") {
+            if VM.awaitingVerification {
+                verificationCard
+            } else if VM.hasAuthenticatedInvite {
+                WorkspacePanel(title: "Invitation", systemImage: "envelope.open") {
+                    Text("Continue to join the invited company.")
+                        .font(.subheadline)
+                }
+            } else {
+                codeCard
+                if masterDataManager.showSignInView {
+                    accountCard
                 }
             }
-            .padding(14)
-            .frame(maxWidth: 600)
-            .frame(maxWidth: .infinity)
-            .disabled(VM.isLoading)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color.listColor.ignoresSafeArea())
-        .environment(\.workspaceUsesRaisedPanels, true)
+        .disabled(VM.isLoading)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             WorkspaceCreateActionBar(cancel: VM.isLoading ? nil : { dismiss() }) {
-                Button { Task { await continueWithInvite() } } label: {
+                Button { Task { await redeemInvite() } } label: {
                     if VM.isLoading {
                         HStack {
                             ProgressView().tint(.white)
                             Text("Working…")
                         }
-                    } else if let invite = VM.invite {
-                        Label(invite.currentUser ? "Accept Invite" : "Create Account", systemImage: "checkmark")
                     } else {
-                        Label("Find Invitation", systemImage: "magnifyingglass")
+                        Label(actionTitle, systemImage: "checkmark")
                     }
                 }
                 .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
-                .disabled(VM.isLoading || (VM.invite == nil && code.isEmpty))
+                .disabled(!canContinue)
             }
         }
         .interactiveDismissDisabled(VM.isLoading)
-        .alert(VM.errorCode, isPresented: $VM.showAlert) {
-            Button("OK", role: .cancel) {}
-        }
-        .onAppear { VM.loggedin = !masterDataManager.showSignInView }
+        .navigationBarBackButtonHidden(VM.isLoading)
+        .alert(alertMessage, isPresented: $showingAlert) { Button("OK", role: .cancel) {} }
     }
 
-    private var code: String { VM.inviteCode.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var actionTitle: String {
+        if VM.awaitingVerification { return "Continue" }
+        if !masterDataManager.showSignInView { return "Accept Invite" }
+        return VM.usesExistingAccount ? "Sign In and Accept" : "Create Account"
+    }
+
+    private var canContinue: Bool {
+        guard !VM.isLoading, !VM.code.isEmpty else { return false }
+        if VM.hasAuthenticatedInvite || !masterDataManager.showSignInView { return true }
+        return !VM.normalizedEmail.isEmpty && !VM.password.isEmpty &&
+            (VM.usesExistingAccount || passwordValidation.isValid)
+    }
+
+    private var passwordValidation: SignUpPasswordValidation {
+        SignUpPasswordValidation(password: VM.password, confirmation: VM.confirmPassword)
+    }
 
     private var codeCard: some View {
         WorkspacePanel(title: "Invite Code", systemImage: "key") {
@@ -78,8 +74,6 @@ struct RedeemInviteCode: View {
                 TextField("Enter invite code", text: $VM.inviteCode)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit { Task { await continueWithInvite() } }
                     .modifier(WorkspaceInputSurface())
                 PasteButton(payloadType: String.self) { strings in
                     if let pasted = strings.first { VM.inviteCode = pasted }
@@ -90,55 +84,82 @@ struct RedeemInviteCode: View {
 
     private var accountCard: some View {
         WorkspacePanel(title: "Account Details", systemImage: "person.crop.rectangle") {
-            WorkspaceEditField(title: "First Name") { TextField("First name", text: $VM.firstName).textContentType(.givenName) }
-            WorkspaceEditField(title: "Last Name") { TextField("Last name", text: $VM.lastName).textContentType(.familyName) }
-            WorkspaceEditField(title: "Email") {
-                TextField("Email address", text: $VM.email).keyboardType(.emailAddress)
-                    .textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Picker("Account", selection: $VM.usesExistingAccount) {
+                Text("New Account").tag(false)
+                Text("Existing Account").tag(true)
             }
-            WorkspaceEditField(title: "Password") { SecureField("Password", text: $VM.password).textContentType(.newPassword) }
-            WorkspaceEditField(title: "Confirm Password") { SecureField("Confirm password", text: $VM.confirmPassword).textContentType(.newPassword) }
-            if !VM.confirmPassword.isEmpty, VM.password != VM.confirmPassword {
-                Text("Passwords must match.").font(.caption).foregroundStyle(Color.poolRed)
+            .pickerStyle(.segmented)
+
+            WorkspaceEditField(title: "Invited Email") {
+                TextField("Email address", text: $VM.email)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            WorkspaceEditField(title: "Password") {
+                SecureField("Password", text: $VM.password)
+                    .textContentType(VM.usesExistingAccount ? .password : .newPassword)
+            }
+            if !VM.usesExistingAccount {
+                WorkspaceEditField(title: "Confirm Password") {
+                    SecureField("Confirm password", text: $VM.confirmPassword).textContentType(.newPassword)
+                }
+                SignUpPasswordChecklist(validation: passwordValidation)
             }
         }
     }
 
-    private func continueWithInvite() async {
-        guard !VM.isLoading else { return }
+    private var verificationCard: some View {
+        WorkspacePanel(title: "Verify Your Email", systemImage: "envelope") {
+            Text("Open the verification link in your invited email, then return here and tap Continue.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Button("Resend Verification Email") {
+                Task {
+                    guard !VM.isLoading else { return }
+                    VM.isLoading = true
+                    defer { VM.isLoading = false }
+                    do {
+                        try await VM.resendVerification()
+                        showMessage("Verification email sent.")
+                    } catch {
+                        showMessage(error.userFacingMessage)
+                    }
+                }
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+        }
+    }
+
+    private func redeemInvite() async {
+        guard canContinue else { return }
         VM.isLoading = true
         defer { VM.isLoading = false }
         do {
-            if let invite = VM.invite {
-                if invite.currentUser {
-                    try await VM.joinCompanyWithInviteCode(invite: invite)
-                } else {
-                    guard !VM.password.isEmpty, VM.password == VM.confirmPassword else {
-                        VM.errorCode = "Enter matching passwords."
-                        VM.showAlert = true
-                        return
-                    }
-                    try await VM.signUpWithEmailFromInviteCode(invite: invite)
-                    VM.showAlert = false
-                    masterDataManager.showSignInView = false
-                }
+            let alreadySignedIn = !masterDataManager.showSignInView
+            let wasAwaitingVerification = VM.awaitingVerification
+            guard let companyId = try await VM.continueWithInvite(alreadySignedIn: alreadySignedIn) else {
+                if wasAwaitingVerification { showMessage("Your email is still unverified.") }
+                return
+            }
+            if alreadySignedIn, let user = masterDataManager.user {
+                let company = try await dataService.getCompany(companyId: companyId)
+                let membership = try await dataService.getCompanyUserByDBUserId(companyId: companyId, userId: user.id)
+                masterDataManager.companyUser = membership
+                masterDataManager.currentCompany = company
+                dismiss()
             } else {
-                guard !code.isEmpty else { return }
-                try await VM.getSelectedInvite(inviteId: code)
-                if let invite = VM.invite {
-                    VM.firstName = invite.firstName
-                    VM.lastName = invite.lastName
-                    VM.company = invite.companyName
-                    VM.companyId = invite.companyId
-                    VM.email = invite.email
-                } else if !VM.showAlert {
-                    VM.errorCode = "Invalid Invite Code"
-                    VM.showAlert = true
-                }
+                masterDataManager.showSignInView = false
             }
         } catch {
-            VM.errorCode = error.userFacingMessage
-            VM.showAlert = true
+            showMessage(error.userFacingMessage)
         }
+    }
+
+    private func showMessage(_ text: String) {
+        alertMessage = text
+        showingAlert = true
     }
 }

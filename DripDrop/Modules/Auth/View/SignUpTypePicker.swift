@@ -8,140 +8,25 @@
 import SwiftUI
 
 struct SignUpTypePicker: View {
-    @EnvironmentObject var dataService : ProductionDataService
+    @EnvironmentObject private var dataService: ProductionDataService
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-        VStack {
-            if UIDevice.isIPhone{
-                VStack{
-                    Spacer()
-                    /*
-                    NavigationLink(destination: {
-                        IndustryTypePicker(dataService: dataService)//DEVELOPER ADD PAY WALL
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            VStack{
-                                Text("New Company")
-                                Image(systemName: "building.2.crop.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .font(.largeTitle)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                        .background(Color.poolGreen)
-                        .cornerRadius(8)
-                        .padding(8)
-                    })
-                    Spacer()
-                     */
-                        //Phase 4.1 Invite Code
-                    
-                    NavigationLink(destination: {
-                        TechSignUpPicker()
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            VStack{
-                                Text("Induvidual")
-                                Image(systemName: "person.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .font(.largeTitle)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                        .background(Color.poolBlue)
-                        .cornerRadius(8)
-                        .padding(8)
-                    })
-                     
-                    Spacer()
+        SignUpPage(title: "Sign Up", systemImage: "person.badge.plus") {
+            if UIDevice.isIPhone {
+                NavigationLink {
+                    TechSignUpPicker()
+                } label: {
+                    WorkspaceSettingsRow(title: "Individual", systemImage: "person.crop.circle")
                 }
-                .padding(8)
+                .buttonStyle(.plain)
             } else {
-                VStack{
-                    Spacer()
-                    NavigationLink(destination: {
-                        IndustryTypePicker(dataService: dataService)//DEVELOPER ADD PAY WALL
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            VStack{
-                                Text("New Company")
-                                Image(systemName: "building.2.crop.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .font(.largeTitle)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                        .background(Color.poolGreen)
-                        .cornerRadius(8)
-                        .padding(8)
-                    })
-                    Spacer()
-                        //Phase 4.1 Invite Code
-                    /*
-                    NavigationLink(destination: {
-                        TechSignUpPicker()
-                    }, label: {
-                        VStack{
-                            Spacer()
-                            VStack{
-                                Text("Induvidual")
-                                Image(systemName: "person.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .font(.largeTitle)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                        .background(Color.poolBlue)
-                        .cornerRadius(8)
-                        .padding(8)
-                    })
-                     */
-                    Spacer()
+                NavigationLink {
+                    IndustryTypePicker(dataService: dataService)
+                } label: {
+                    WorkspaceSettingsRow(title: "New Company", systemImage: "building.2")
                 }
+                .buttonStyle(.plain)
             }
-            //Phase 4.1 Invite Code
-            /*
-            NavigationLink(destination: {
-                RedeemInviteCode(dataService:dataService)//DEVELOPER ADD PAY WALL
-            }, label: {
-                VStack{
-                    Text("Redeem Invite Code")
-                }
-                .foregroundColor(Color.white)
-                .padding(8)
-                .background(Color.orange)
-                .cornerRadius(8)
-                .padding(8)
-            })
-            */
         }
     }
-        .fontDesign(.monospaced)
-    }
 }
-

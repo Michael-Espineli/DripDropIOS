@@ -239,8 +239,8 @@ struct DetailView: View {
                             Text("Select Route")
                         }
                     case .chat:
-                        if let chat = masterDataManager.selectedChat{
-                            ChatDetailView(dataService:dataService,chat:chat)
+                        if masterDataManager.messagingEnabled, let chat = masterDataManager.selectedChat{
+                            ChatDetailView(dataService:dataService,chat:chat).id(chat.id)
                         } else {
                             Text("Select Message")
                         }

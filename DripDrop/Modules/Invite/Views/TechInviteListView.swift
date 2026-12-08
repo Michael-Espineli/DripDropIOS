@@ -120,18 +120,10 @@ struct TechInviteListView: View {
                             Task { await VM.loadInvites(userEmail:userEmail) }
                         } label: {
                             Text(tab.title)
-                                .font(.subheadline).fontWeight(.semibold)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .modifier(WorkspaceDetailTabStyle(isSelected: VM.selectedTab == tab))
                                 .frame(maxWidth: .infinity)
-                                .background(VM.selectedTab == tab ? Color.blue : Color.clear)
-                                .foregroundStyle(VM.selectedTab == tab ? Color.white : Color.secondary)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .stroke(VM.selectedTab == tab ? Color.blue : Color.gray.opacity(0.3), lineWidth: 1)
-                                )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal)
@@ -142,35 +134,32 @@ struct TechInviteListView: View {
                         LoadingSkeleton()
                             .padding()
                     } else if VM.invites.isEmpty {
-                        VStack(spacing: 12) {
-                            Text("No \(VM.selectedTab.rawValue) invitations found.") // No Pending invitations found.
+                        WorkspacePanel(title: "No Invitations", systemImage: "envelope") {
+                            Text("No \(VM.selectedTab.rawValue.lowercased()) invitations found.")
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 240)
                     } else {
                         ScrollView {
-                            ForEach(VM.invites) { invite in
-                                InviteRow(
-                                    invite: invite,
-                                    isPendingTab: VM.selectedTab == .pending,
-                                    isActionLoading: VM.actionInviteId == invite.id,
-                                    isActionDisabled: VM.actionInviteId != nil,
-                                    detailsRoute: Route.inviteDetailView(dataService: dataService, invite: invite),
-                                    onAccept: {
-                                        VM.onAccept(invite: invite, user: user)
-                                    },
-                                    onReject: {
-                                        VM.onReject(invite: invite, userEmail: userEmail)
-                                    }
-                                )
+                            LazyVStack(spacing: 10) {
+                                ForEach(VM.invites) { invite in
+                                    InviteRow(
+                                        invite: invite,
+                                        isPendingTab: VM.selectedTab == .pending,
+                                        isActionLoading: VM.actionInviteId == invite.id,
+                                        isActionDisabled: VM.actionInviteId != nil,
+                                        detailsRoute: Route.inviteDetailView(dataService: dataService, invite: invite),
+                                        onAccept: {
+                                            VM.onAccept(invite: invite, user: user)
+                                        },
+                                        onReject: {
+                                            VM.onReject(invite: invite, userEmail: userEmail)
+                                        }
+                                    )
+                                }
                             }
+                            .padding(.vertical, 4)
                         }
-                        .padding(16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(.background)
-                                .shadow(color: Color.darkGray.opacity(0.06), radius: 12, x: 0, y: 4)
-                        )
                     }
                 }
                 .padding(.top,8)
@@ -178,6 +167,7 @@ struct TechInviteListView: View {
             }
             .padding()
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("My Invitations")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -200,7 +190,7 @@ private struct LoadingSkeleton: View {
                     RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.2)).frame(width: 80, height: 32)
                 }
                 .padding()
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                .background(WorkspaceCardBackground(light: Color.white), in: RoundedRectangle(cornerRadius: 12))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12).stroke(Color.gray.opacity(0.15))
                 )
@@ -257,7 +247,7 @@ private struct InviteRow: View {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Color.gray.opacity(0.16), lineWidth: 1)

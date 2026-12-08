@@ -59,8 +59,8 @@ struct PurchaseListView: View{
 
                 if showSearch {
                     searchBar
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
                 }
 
                 ScrollView {
@@ -90,7 +90,7 @@ struct PurchaseListView: View{
                             }
                         }
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.bottom, 24)
                 }
                 .refreshable {
@@ -276,32 +276,32 @@ struct PurchaseListView: View{
 
 extension PurchaseListView {
     var listHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Purchased Items")
-                        .font(.title2.weight(.bold))
-                    Text("\(purchasedItems.count) items from \(shortDate(date: startViewingDate)) to \(shortDate(date: endViewingDate))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let total = purchaseVM.totalSpentOnBillables {
-                    Text(PurchaseMoneyFormatter.string(fromStoredCents: total))
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-            }
+        let dateRange = "\(shortDate(date: startViewingDate)) – \(shortDate(date: endViewingDate))"
+        let billableSpend = purchaseVM.totalSpentOnBillables.map { PurchaseMoneyFormatter.string(fromStoredCents: $0) } ?? "—"
 
-            HStack(spacing: 8) {
-                filterPill(purchaseFilterOption.display(), systemImage: "line.3.horizontal.decrease.circle")
-                filterPill(purchaseSortOption.display(), systemImage: "arrow.up.arrow.down")
-                filterPill("\(techIds.count) techs", systemImage: "person.2")
+        return VStack(alignment: .leading, spacing: 8) {
+            WorkspaceListHeader(
+                title: "Purchased Items",
+                subtitle: dateRange,
+                systemImage: "cart.fill",
+                metrics: [
+                    .init(title: "Showing", value: purchasedItems.count.formatted(), tint: .poolBlue),
+                    .init(title: "Billable Spend", value: billableSpend, tint: .poolGreen),
+                    .init(title: "Techs", value: techIds.count.formatted(), tint: .orange)
+                ]
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    filterPill(purchaseFilterOption.display(), systemImage: "line.3.horizontal.decrease.circle")
+                    filterPill(purchaseSortOption.display(), systemImage: "arrow.up.arrow.down")
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
     }
 
     var searchBar: some View {

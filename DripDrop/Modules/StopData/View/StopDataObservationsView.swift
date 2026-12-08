@@ -27,7 +27,7 @@ struct StopDataObservationsView: View {
                     .font(.subheadline)
                     .padding(.horizontal, 12)
                     .frame(height: 38)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
@@ -106,7 +106,7 @@ private extension StopDataObservationsView {
             .padding(.horizontal, 10)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Color.poolGreen : Color(.systemBackground))
+                    .fill(isSelected ? AnyShapeStyle(Color.poolGreen) : AnyShapeStyle(WorkspaceCardBackground(light: Color(.systemBackground))))
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)

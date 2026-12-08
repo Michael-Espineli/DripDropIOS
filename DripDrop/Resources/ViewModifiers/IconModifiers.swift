@@ -96,6 +96,7 @@ extension View {
 struct ListActionSearchField: View {
     let prompt: LocalizedStringKey
     @Binding var text: String
+    var focusesOnAppear = true
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -119,7 +120,7 @@ struct ListActionSearchField: View {
         }
         .padding(10)
         .background(WorkspaceCardBackground(light: .background), in: RoundedRectangle(cornerRadius: 8))
-        .onAppear { isFocused = true }
+        .onAppear { isFocused = focusesOnAppear }
     }
 }
 

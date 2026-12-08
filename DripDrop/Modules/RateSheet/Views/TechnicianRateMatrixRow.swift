@@ -359,6 +359,7 @@ final class TechnicianRateMatrixViewModel: ObservableObject {
 // MARK: - Mobile Technician Rate Setup View
 
 struct TechnicianRateMatrixView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var masterDataManager: MasterDataManager
 
     @StateObject private var viewModel: TechnicianRateMatrixViewModel
@@ -423,18 +424,29 @@ struct TechnicianRateMatrixView: View {
     }
 
     var body: some View {
-        List {
-            overviewSection
-            technicianPickerSection
+        ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 14) {
+                header
 
-            if let selectedTechnician {
-                selectedTechnicianSummarySection(selectedTechnician)
-                rateRowsSection(selectedTechnician)
-            } else {
-                emptyWorkersSection
+                if viewModel.isLoading && viewModel.visibleTechnicians.isEmpty {
+                    ProgressView("Loading rates…")
+                        .modifier(WorkspacePanelSurface())
+                } else {
+                    overviewSection
+                    technicianPickerSection
+
+                    if let selectedTechnician {
+                        selectedTechnicianSummarySection(selectedTechnician)
+                        rateRowsSection(selectedTechnician)
+                    }
+                }
             }
+            .padding(14)
         }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Technician Rates")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $viewModel.searchText, prompt: "Search pay types")
         .task {
             guard let currentCompany = masterDataManager.currentCompany else { return }
@@ -450,14 +462,6 @@ struct TechnicianRateMatrixView: View {
 
             if selectedTechnicianId == nil {
                 selectedTechnicianId = viewModel.visibleTechnicians.first?.userId
-            }
-        }
-        .overlay {
-            if viewModel.isLoading {
-                ProgressView("Loading rates...")
-                    .padding()
-                    .background(.thinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
         .sheet(item: $editorRoute) { route in
@@ -494,41 +498,32 @@ struct TechnicianRateMatrixView: View {
         }
     }
 
+    private var header: some View {
+        var metrics: [WorkspaceListHeader.Metric] = [
+            .init(title: "Workers", value: viewModel.visibleTechnicians.count.formatted(), tint: .poolBlue),
+            .init(title: "Rates", value: viewModel.activeRateCount.formatted(), tint: .poolGreen)
+        ]
+        if let companyId = masterDataManager.currentCompany?.id {
+            metrics.append(.init(title: "Missing", value: viewModel.missingRateCellCount(companyId: companyId).formatted(), tint: .orange))
+        }
+
+        return WorkspaceListHeader(
+            title: "Technician Rate Matrix",
+            subtitle: "Set each technician’s rate by pay type.",
+            systemImage: "tablecells",
+            metrics: metrics
+        )
+    }
+
     private var overviewSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                TechnicianRateSetupSummaryChip(
-                    title: "Workers",
-                    value: "\(viewModel.visibleTechnicians.count)",
-                    systemImage: "person.2"
-                )
-
-                TechnicianRateSetupSummaryChip(
-                    title: "Rates",
-                    value: "\(viewModel.activeRateCount)",
-                    systemImage: "dollarsign.circle"
-                )
-
-                if let currentCompany = masterDataManager.currentCompany {
-                    TechnicianRateSetupSummaryChip(
-                        title: "Missing",
-                        value: "\(viewModel.missingRateCellCount(companyId: currentCompany.id))",
-                        systemImage: "exclamationmark.triangle"
-                    )
-                }
-            }
-
+        WorkspacePanel(title: "Display Options", systemImage: "slider.horizontal.3") {
             Toggle("Show hourly rate row", isOn: $viewModel.showHourlyRow)
             Toggle("Show inactive workers", isOn: $viewModel.showInactiveWorkers)
-        } header: {
-            Text("Setup")
-        } footer: {
-            Text("Pick one technician at a time and set their rates by pay type. This is easier to use on iPhone than a spreadsheet-style grid.")
         }
     }
 
     private var technicianPickerSection: some View {
-        Section {
+        WorkspacePanel(title: "Technician", systemImage: "person.crop.circle") {
             if viewModel.visibleTechnicians.isEmpty {
                 ContentUnavailableView(
                     "No Payroll Workers",
@@ -536,11 +531,16 @@ struct TechnicianRateMatrixView: View {
                     description: Text("Add active company users marked as Employee or Independent Contractor before creating technician rates.")
                 )
             } else {
-                Picker("Technician", selection: selectedTechnicianBinding) {
-                    ForEach(viewModel.visibleTechnicians) { technician in
-                        Text(technician.payrollDisplayName)
-                            .tag(Optional(technician.userId))
+                WorkspaceEditField(title: "Selected Technician") {
+                    Picker("Technician", selection: selectedTechnicianBinding) {
+                        ForEach(viewModel.visibleTechnicians) { technician in
+                            Text(technician.payrollDisplayName)
+                                .tag(Optional(technician.userId))
+                        }
                     }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -561,31 +561,19 @@ struct TechnicianRateMatrixView: View {
                     .padding(.vertical, 4)
                 }
             }
-        } header: {
-            Text("Technician")
         }
     }
 
     private func selectedTechnicianSummarySection(_ technician: CompanyUser) -> some View {
-        Section {
-            HStack(spacing: 10) {
-                TechnicianRateSetupSummaryChip(
-                    title: "Current",
-                    value: "\(selectedCurrentRateCount)",
-                    systemImage: "checkmark.circle"
-                )
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
 
-                TechnicianRateSetupSummaryChip(
-                    title: "Missing",
-                    value: "\(selectedMissingRateCount)",
-                    systemImage: "plus.circle"
-                )
-
-                TechnicianRateSetupSummaryChip(
-                    title: "History",
-                    value: "\(selectedTechnicianRates.count)",
-                    systemImage: "clock.arrow.circlepath"
-                )
+        return WorkspacePanel(title: technician.payrollDisplayName, systemImage: "person.crop.circle.badge.checkmark") {
+            layout {
+                MobileDashboardSnapshotMetric(title: "Current", value: selectedCurrentRateCount.formatted(), tint: .poolGreen)
+                MobileDashboardSnapshotMetric(title: "Missing", value: selectedMissingRateCount.formatted(), tint: .orange)
+                MobileDashboardSnapshotMetric(title: "History", value: selectedTechnicianRates.count.formatted(), tint: .poolBlue)
             }
 
             HStack {
@@ -599,20 +587,25 @@ struct TechnicianRateMatrixView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(technician.status == .active ? .green : .orange)
             }
-        } header: {
-            Text(technician.payrollDisplayName)
         }
     }
 
     private func rateRowsSection(_ technician: CompanyUser) -> some View {
-        Section {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "Rates", systemImage: "list.bullet.rectangle")
+
             if viewModel.matrixRows.isEmpty {
                 ContentUnavailableView(
                     "No Pay Types",
                     systemImage: "list.bullet.rectangle",
                     description: Text("Create company pay types before setting technician rates.")
                 )
+                .modifier(WorkspacePanelSurface())
             } else if let currentCompany = masterDataManager.currentCompany {
+                Text("Select a pay type to set a starting rate or enter a rate increase. The previous rate stays in the history.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 ForEach(viewModel.matrixRows) { row in
                     let rate = viewModel.currentRate(
                         companyId: currentCompany.id,
@@ -635,20 +628,6 @@ struct TechnicianRateMatrixView: View {
                     .buttonStyle(.plain)
                 }
             }
-        } header: {
-            Text("Rates")
-        } footer: {
-            Text("Tap any pay type to add a starting rate or create a rate increase. Existing rates are expired instead of overwritten.")
-        }
-    }
-
-    private var emptyWorkersSection: some View {
-        Section {
-            ContentUnavailableView(
-                "No Technician Selected",
-                systemImage: "person.crop.circle.badge.questionmark",
-                description: Text("Select a technician to edit their rates.")
-            )
         }
     }
 
@@ -664,31 +643,6 @@ struct TechnicianRateMatrixView: View {
     }
 }
 // MARK: - Mobile Rate Setup Components
-
-struct TechnicianRateSetupSummaryChip: View {
-    var title: String
-    var value: String
-    var systemImage: String
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.headline)
-
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
 
 struct TechnicianRateWorkerPill: View {
     var technician: CompanyUser
@@ -725,6 +679,7 @@ struct TechnicianRateWorkerPill: View {
                     lineWidth: 1
                 )
         }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -736,9 +691,10 @@ struct TechnicianRateSetupRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: row.iconName)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(rate == nil ? .secondary : .primary)
-                .frame(width: 34, height: 34)
-                .background(.thinMaterial, in: Circle())
+                .foregroundStyle(Color.poolBlue)
+                .frame(width: 36, height: 36)
+                .background(Color.poolBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
@@ -805,7 +761,7 @@ struct TechnicianRateSetupRow: View {
                 .foregroundStyle(.tertiary)
                 .padding(.top, 6)
         }
-        .padding(.vertical, 8)
+        .modifier(WorkspacePanelSurface())
         .contentShape(Rectangle())
     }
 }

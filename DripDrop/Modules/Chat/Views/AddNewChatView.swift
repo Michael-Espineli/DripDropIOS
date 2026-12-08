@@ -14,7 +14,7 @@ struct AddNewChatView: View {
     
     @StateObject private var chatVM : ChatViewModel
     @StateObject private var customerVM : CustomerViewModel
-    @StateObject private var techVM = TechViewModel()
+
     
     init(dataService:any ProductionDataServiceProtocol,receivedCustomer:Customer?){
         _chatVM = StateObject(wrappedValue: ChatViewModel(dataService: dataService))
@@ -26,10 +26,12 @@ struct AddNewChatView: View {
     @State var chatType:String = "Customer"
     @State var message:String = ""
     @State var search:String = ""
-    @State var userList:[DBUser] = []
-    @State var recipientList:[DBUser] = []
-    
-    @State var user:DBUser = DBUser(id: "",email:"",firstName: "",lastName: "", exp: 0, recentlySelectedCompany: "")
+    @State private var isSending = false
+    @State private var sendError: String?
+    @State private var members: [CompanyUser] = []
+    @State private var selectedMember: CompanyUser?
+    @State private var directoryError: String?
+    @State private var loadingDirectory = true
     @State var customerList:[Customer] = []
     @State var customer:Customer = Customer(
         id: "",
@@ -78,48 +80,83 @@ struct AddNewChatView: View {
     }
 
     private var selectedCompanyUserName:String {
-        "\(user.firstName) \(user.lastName)".trimmingCharacters(in: .whitespacesAndNewlines)
+        selectedMember?.userName ?? ""
     }
 
     private var canSendChat:Bool {
-        guard !trimmedMessage.isEmpty else { return false }
+        guard masterDataManager.messagingEnabled, !isSending, !trimmedMessage.isEmpty,
+              masterDataManager.currentCompany != nil, masterDataManager.user != nil else { return false }
         if chatType == "Customer" {
             guard let selectedCustomerUserId else { return false }
             return customer.id != "" && !selectedCustomerUserId.isEmpty
         }
-        return user.id != ""
+        return selectedMember != nil
     }
-    
+
+    private var recipientId: String {
+        chatType == "Customer" ? (selectedCustomerUserId ?? "") : (selectedMember?.userId ?? "")
+    }
+
+    private func matchingThread() async throws -> Chat? {
+        guard let currentUser = masterDataManager.user,
+              let company = masterDataManager.currentCompany, !recipientId.isEmpty else { return nil }
+        let companyScope = masterDataManager.role?.canViewOtherMessages == true ? company.id : nil
+        let chats = try await dataService.getVisibleChats(userId: currentUser.id, companyId: companyScope)
+        return chats.first {
+            $0.matchesRecipient(userId: currentUser.id, companyId: company.id, recipientId: recipientId,
+                                targetType: chatType == "Customer" ? "customer" : "companyUser",
+                                targetCustomerId: chatType == "Customer" ? customer.id : nil)
+        }
+    }
+
+    @State private var existingThread: Chat?
     var body: some View {
         ZStack{
             Color.listColor.ignoresSafeArea()
             VStack(spacing: 0) {
-                if user.id == "" && customer.id == "" {
-                    composeHeader
-                    chatTypePicker
-                    Spacer()
+                if selectedMember == nil && customer.id == "" {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            composeHeader
+                            chatTypePicker
+                        }
+                        .padding(14)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 } else {
                     chatPreview
                 }
             }
         }
-        .navigationTitle("New Message")
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar{
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
-                    dismiss()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: isSending ? nil : { dismiss() }) {
+                if selectedMember != nil || customer.id != "" {
+                    sendButton
                 }
             }
-            ToolbarItem(placement: .confirmationAction) {
-                button
-            }
+        }
+        .interactiveDismissDisabled(isSending)
+        .alert("Unable to Send", isPresented: Binding(
+            get: { sendError != nil },
+            set: { if !$0 { sendError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sendError ?? "")
         }
         .task {
             do {
                 if let company = masterDataManager.currentCompany {
-                    try await techVM.getAllCompanyTechs(companyId: company.id)
-                    userList = techVM.techList
+                    do {
+                        members = try await dataService.getAllCompanyUsers(companyId: company.id)
+                            .filter { $0.status == .active && !$0.userId.isEmpty && $0.userId != masterDataManager.user?.id }
+                            .sorted { $0.userName.localizedStandardCompare($1.userName) == .orderedAscending }
+                    } catch {
+                        directoryError = error.userFacingMessage
+                    }
+                    loadingDirectory = false
                     try await customerVM.filterAndSortSelected(companyId: company.id, filter: .active, sort: .firstNameHigh)
                     customerList = customerVM.customers
                     if let receivedCustomer {
@@ -130,124 +167,56 @@ struct AddNewChatView: View {
                 print("Error")
             }
         }
-        .onChange(of: user.id, perform: { receiver in
-            Task{
-                print("")
-                print("Change of User ID")
-                if let company = masterDataManager.currentCompany, let user = masterDataManager.user {
-                    if receiver != "" {
-                        do {
-                            print("Getting Chat By Sender And Receiver")
-                            try await chatVM.getChatBySenderAndReceiver(companyId: company.id, senderId: user.id, receiverId: receiver)
-                        } catch {
-                            print(error)
-                        }
-                        if let chat = chatVM.chat {
-                            do {
-                                chatVM.addListenerForAllMessages(chatId: chat.id,amount: messagesToGet)
-                                
-                                if let user = masterDataManager.user {
-                                    if chat.userWhoHaveNotRead.contains(where: {$0 == user.id}) {
-                                        try await chatVM.markChatAsRead(userId: user.id, chat: chat)
-                                    }
-                                }
-                            } catch {
-                                print("Error Getting Messages")
-                            }
-                        }
-                    }
+        .task(id: [chatType, customer.id, recipientId]) {
+            existingThread = nil
+            chatVM.removeListenerForMessages()
+            guard masterDataManager.messagingEnabled else { return }
+            do {
+                let thread = try await matchingThread()
+                guard !Task.isCancelled else { return }
+                existingThread = thread
+                if let thread {
+                    chatVM.addListenerForAllMessages(chatId: thread.id, amount: messagesToGet)
                 }
+            } catch {
+                guard !Task.isCancelled else { return }
+                sendError = error.userFacingMessage
             }
-        })
+        }
+        .onDisappear { chatVM.removeListenerForMessages() }
     }
 }
 extension AddNewChatView {
-    var composeHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "square.and.pencil")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 48, height: 48)
-                    .background(Color.poolBlue.opacity(0.14), in: Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("New Message")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Choose a recipient and write the first message.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+    private var composeHeader: some View {
+        WorkspaceCreateHeader(title: "New Message", systemImage: "square.and.pencil")
     }
 
-    var newMessage: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                TextField(
-                    "Message",
-                    text: $message,
-                    axis: .vertical
-                )
-                .submitLabel(.send)
-                
-                Button(action: {
-                    Task {
-                        await sendMessageToExistingThread()
-                    }
-                }, label: {
-                    Image(systemName: "arrow.up")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(trimmedMessage.isEmpty ? Color.secondary : Color.white)
-                        .frame(width: 30, height: 30)
-                        .background(trimmedMessage.isEmpty ? Color.primary.opacity(0.08) : Color.poolGreen, in: Circle())
-                })
-                .buttonStyle(.plain)
-                .disabled(trimmedMessage.isEmpty || chatVM.chat == nil)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .font(.subheadline)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial)
-    }
     var chatPreview: some View {
         VStack(spacing: 0) {
             selectedRecipientHeader
 
-            if chatVM.chat != nil {
+            if existingThread != nil {
                 messages2
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer()
             }
 
-            newMessage
+            VStack {
+                TextField("Message", text: $message, axis: .vertical)
+                    .lineLimit(1...5)
+                    .modifier(WorkspaceInputSurface())
+                    .disabled(isSending)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
     }
 
     var selectedRecipientHeader: some View {
         HStack(spacing: 12) {
             Button(action: {
-                user.id = ""
+                selectedMember = nil
                 customer.id = ""
             }, label: {
                 Image(systemName: "chevron.left")
@@ -265,15 +234,16 @@ extension AddNewChatView {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                Text(chatVM.chat == nil ? "Ready to start a message." : "Message thread")
+                Text(existingThread == nil ? "New conversation" : "Message thread")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
         }
+        .modifier(WorkspacePanelSurface())
         .padding(14)
-        .background(.regularMaterial)
+        .disabled(isSending)
     }
     var chatTypePicker: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -282,6 +252,7 @@ extension AddNewChatView {
                 Text("Customer").tag("Customer")
             }
             .pickerStyle(.segmented)
+            .onChange(of: chatType) { _ in search = "" }
 
             switch chatType {
             case "Customer":
@@ -292,9 +263,7 @@ extension AddNewChatView {
                 toCustomer
             }
         }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .padding(.horizontal, 14)
+        .modifier(WorkspacePanelSurface())
     }
     var toCustomer: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -310,42 +279,55 @@ extension AddNewChatView {
                 }
             }
             .pickerStyle(.menu)
-            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .modifier(WorkspaceInputSurface())
         }
     }
     var toCompany: some View {
         VStack(alignment: .leading, spacing: 10) {
             recipientSearchField(placeholder: "Search company users")
 
-            Picker("User", selection: $user) {
-                ForEach(filteredUserList){ user in
-                    Text("\(user.firstName) \(user.lastName)").tag(user)
+            if loadingDirectory {
+                ProgressView()
+            } else if let directoryError {
+                Text(directoryError)
+            } else if filteredMembers.isEmpty {
+                Text(search.isEmpty ? "No other active company members." : "No matching company members.")
+            } else {
+                ForEach(filteredMembers) { member in
+                    Button {
+                        selectedMember = member
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(member.userName)
+                            Text(member.roleName).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.menu)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
-    var button: some View {
-        Button(action: {
-            Task{
+    private var sendButton: some View {
+        Button {
+            Task {
+                guard canSendChat else { return }
+                isSending = true
+                defer { isSending = false }
                 do {
-                    guard let company = masterDataManager.currentCompany else {
-                        print("No Company")
+                    if let thread = try await matchingThread() {
+                        existingThread = thread
+                        await sendMessageToExistingThread(thread)
                         return
                     }
-                    guard canSendChat else {
-                        print("Select a recipient and enter a message.")
+                    guard let company = masterDataManager.currentCompany else {
+                        print("No Company")
                         return
                     }
                     if let sender = masterDataManager.user {
                         let isCustomerChat = chatType == "Customer"
                         let senderName = "\(sender.firstName) \(sender.lastName)".trimmingCharacters(in: .whitespacesAndNewlines)
-                        let recipientUserId = isCustomerChat ? selectedCustomerUserId ?? "" : user.id
+                        let recipientUserId = isCustomerChat ? selectedCustomerUserId ?? "" : (selectedMember?.userId ?? "")
                         let recipientName = isCustomerChat ? selectedCustomerName : selectedCompanyUserName
                         let senderParticipant = BasicUserInfo(
                             id: UUID().uuidString,
@@ -359,7 +341,7 @@ extension AddNewChatView {
                             id: UUID().uuidString,
                             userId: recipientUserId,
                             userName: recipientName,
-                            userImage: isCustomerChat ? "" : (user.photoUrl ?? ""),
+                            userImage: "",
                             companyId: isCustomerChat ? nil : company.id,
                             companyName: isCustomerChat ? nil : company.name
                         )
@@ -387,14 +369,20 @@ extension AddNewChatView {
                         print("No User")
                     }
                 } catch {
-                    
+                    sendError = error.userFacingMessage
                 }
             }
-        }, label: {
-            Text("Send")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(canSendChat ? Color.poolBlue : Color.secondary)
-        })
+        } label: {
+            if isSending {
+                HStack {
+                    ProgressView().tint(.white)
+                    Text("Sending…")
+                }
+            } else {
+                Label("Send", systemImage: "arrow.up")
+            }
+        }
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
         .disabled(!canSendChat)
     }
 
@@ -423,7 +411,7 @@ extension AddNewChatView {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
@@ -445,17 +433,11 @@ extension AddNewChatView {
         }
     }
 
-    private var filteredUserList: [DBUser] {
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !term.isEmpty else { return userList }
-
-        return userList.filter { user in
-            [
-                user.firstName,
-                user.lastName,
-                user.email
-            ]
-            .contains { $0.lowercased().contains(term) }
+    private var filteredMembers: [CompanyUser] {
+        let terms = search.split(whereSeparator: { $0.isWhitespace })
+        return members.filter { member in
+            let label = member.userName + " " + member.roleName
+            return terms.allSatisfy { label.localizedStandardContains(String($0)) }
         }
     }
 
@@ -470,18 +452,13 @@ extension AddNewChatView {
         }
     }
 
-    private func sendMessageToExistingThread() async {
+    private func sendMessageToExistingThread(_ chat: Chat) async {
         do {
             guard !trimmedMessage.isEmpty else { return }
             guard let currentUser = masterDataManager.user else {
                 print("Invalid User")
                 return
             }
-            guard let chat = chatVM.chat else {
-                print("Invalid Selected Message Thread")
-                return
-            }
-
             let fullName = (currentUser.firstName) + " " + (currentUser.lastName)
             try await chatVM.sendNewMessage(
                 userId: currentUser.id,
@@ -491,13 +468,9 @@ extension AddNewChatView {
                 message: trimmedMessage,
                 chatId: chat.id
             )
-            try await chatVM.markChatAsUnRead(userId: currentUser.id, chat: chat)
             message = ""
         } catch {
-            print("")
-            print("Add New Message View")
-            print(error)
-            print("")
+            sendError = error.userFacingMessage
         }
     }
 
@@ -614,7 +587,7 @@ private extension Text {
             .font(.subheadline)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(isCurrentUser ? Color.poolBlue : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(isCurrentUser ? AnyShapeStyle(Color.poolBlue) : AnyShapeStyle(WorkspaceCardBackground(light: Color(.secondarySystemBackground))), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .foregroundStyle(isCurrentUser ? Color.white : Color.primary)
             .frame(maxWidth: 300, alignment: isCurrentUser ? .trailing : .leading)
     }

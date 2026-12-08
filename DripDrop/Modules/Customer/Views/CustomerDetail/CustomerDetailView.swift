@@ -64,6 +64,10 @@ extension customerDetailViewEnum {
 import SwiftUI
 
 struct CustomerDetailView: View {
+    private enum ScrollAnchor: Hashable {
+        case top
+    }
+
     @EnvironmentObject var masterDataManager : MasterDataManager
     @EnvironmentObject var dataService : ProductionDataService
     @EnvironmentObject var VM : CustomerListViewModel
@@ -81,55 +85,57 @@ struct CustomerDetailView: View {
     var body: some View {
         ZStack{
             Color.listColor.ignoresSafeArea()
-            ScrollView(showsIndicators: false){
-                if let customer{
-                    VStack(spacing: 12) {
-                        customerSummaryHeader(customer)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    if let customer {
+                        VStack(spacing: 12) {
+                            customerSummaryHeader(customer)
+                                .padding(.top, 14)
+                                .id(ScrollAnchor.top)
 
-                        LazyVStack(alignment: .center,
-                                   pinnedViews: [.sectionHeaders],
-                                   content: {
-                            Section(content: {
-                                VStack{
-                                    selectedCustomerDetailContent(customer)
+                            LazyVStack(alignment: .center, pinnedViews: [.sectionHeaders]) {
+                                Section {
+                                    VStack {
+                                        selectedCustomerDetailContent(customer)
+                                    }
+                                    .padding(.horizontal, 14)
+                                } header: {
+                                    sectionTitles
                                 }
-                                .padding(.horizontal,14)
-                            },
-                            header: {
-                                sectionTitles
-                            })
-                        })
+                            }
 
-                        Color.clear.frame(height: 90)
+                            Color.clear.frame(height: 90)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Image(systemName: "person.crop.circle.badge.questionmark")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 48, height: 48)
+                                .background(.thinMaterial, in: Circle())
+
+                            Text("No Customer")
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(.primary)
+
+                            Text("The selected customer could not be loaded.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(14)
                     }
-                    .padding(.top, 14)
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: "person.crop.circle.badge.questionmark")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 48, height: 48)
-                            .background(.thinMaterial, in: Circle())
-
-                        Text("No Customer")
-                            .font(.headline.weight(.semibold))
-                            .foregroundStyle(.primary)
-
-                        Text("The selected customer could not be loaded.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(14)
+                }
+                .clipped()
+                .onChange(of: viewType) { _ in
+                    proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                 }
             }
-            .clipped()
 
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle(customer.map { customerDisplayName($0) } ?? "Customer")
         .font(.system(.body , design: .rounded))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: customerId) {
@@ -190,52 +196,13 @@ extension CustomerDetailView {
     }
 
     private func customerSummaryHeader(_ customer: Customer) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-                Text(customerInitials(customer))
-                .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Color.poolBlue)
-                .frame(width: 36, height: 36)
-                    .background(Color.poolBlue.opacity(0.14), in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                    Text(customerDisplayName(customer))
-                    .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-
-                    Text(customerSubtitle(customer))
-                    .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    compactCustomerChip(
-                        title: customer.active ? "Active" : "Inactive",
-                        systemImage: customer.active ? "checkmark.circle.fill" : "pause.circle.fill",
-                        tint: customer.active ? .poolGreen : Color.secondary
-                    )
-
-                    if hasPhone(customer) {
-                        compactCustomerChip(title: "Phone", systemImage: "phone.fill", tint: .poolBlue)
-                    }
-
-                    if hasEmail(customer) {
-                        compactCustomerChip(title: "Email", systemImage: "envelope.fill", tint: .orange)
-                    }
-                }
-            }
-
-                Spacer()
-
-            Image(systemName: "person.crop.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 30)
-                .background(.thinMaterial, in: Circle())
-        }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        WorkspaceIdentityHeader(
+            title: customerDisplayName(customer),
+            eyebrow: customer.active ? "Customer" : "Inactive Customer",
+            subtitle: customerSubtitle(customer),
+            systemImage: "person.crop.circle",
+            compact: true
+        )
         .padding(.horizontal, 14)
     }
 
@@ -282,20 +249,6 @@ extension CustomerDetailView {
         customerProfileVM.customerNotes.filter { !($0.resolved ?? false) }.count
     }
 
-    private func compactCustomerChip(
-        title: String,
-        systemImage: String,
-        tint: Color
-    ) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(tint.opacity(0.10), in: Capsule())
-    }
-
     private func customerDisplayName(_ customer: Customer) -> String {
         if customer.displayAsCompany,
            let company = customer.company?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -317,17 +270,6 @@ extension CustomerDetailView {
         }
 
         return "Unnamed Customer"
-    }
-
-    private func customerInitials(_ customer: Customer) -> String {
-        let initials = customerDisplayName(customer)
-            .split(separator: " ")
-            .prefix(2)
-            .compactMap { $0.first }
-            .map { String($0).uppercased() }
-            .joined()
-
-        return initials.isEmpty ? "?" : initials
     }
 
     private func customerSubtitle(_ customer: Customer) -> String {
@@ -360,10 +302,6 @@ extension CustomerDetailView {
         return [street, cityStateZip]
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
-    }
-
-    private func hasPhone(_ customer: Customer) -> Bool {
-        customer.phoneNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 
     private func hasEmail(_ customer: Customer) -> Bool {

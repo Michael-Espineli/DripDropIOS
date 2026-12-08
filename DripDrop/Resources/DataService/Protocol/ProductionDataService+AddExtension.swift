@@ -113,6 +113,20 @@ extension ProductionDataService {
         //            }
         //        }
     }
+    func updateCompanyUserAccess(companyId: String, companyUserId: String, updates: [String: String]) async throws -> [String: String] {
+        let response = try await FunctionsManager.shared.technicianWorkflow("updateCompanyUserAccess", payload: [
+            "companyId": companyId,
+            "companyUserId": companyUserId,
+            "updates": updates
+        ])
+        guard response["status"] as? Int == 200,
+              let companyUser = response["companyUser"] as? [String: String],
+              companyUser["id"] == companyUserId else {
+            throw FireBaseRead.unableToRead
+        }
+        return companyUser
+    }
+
     func updateCompanyUserRole(companyId:String,companyUserId:String,roleId:String,roleName:String) async throws{
         let ref = companyUserDoc(companyId: companyId, companyUserId: companyUserId)
         try await ref.updateData([
@@ -192,7 +206,9 @@ extension ProductionDataService {
     func uploadBodyOfWaterByServiceLocation(companyId:String,bodyOfWater:BodyOfWater) async throws{
         print("using upload Service Locations Body of Water function")
         let data = try Firestore.Encoder().encode(bodyOfWater)
-        try await bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id).setData(data)
+        // Preserve any fill date recorded since a survey loaded this body of water without one.
+        try await bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id)
+            .setData(data, merge: bodyOfWater.lastFilled == nil)
     }
  
     func addNewEquipmentWithParts(companyId: String, equipment: Equipment) async throws {
@@ -526,95 +542,95 @@ extension ProductionDataService {
             .setData(from:chat, merge: false)
     }
     func sendMessage(message: Message) async throws {
-        let chatRef = chatDocument(chatId: message.chatId)
-        var outboundMessage = message
-        var enrichedLink:ConversationLink? = nil
-
-        if let chat = try? await chatRef.getDocument(as: Chat.self) {
-            if let link = message.conversationLink ?? message.messageLinks.first {
-                enrichedLink = link.enriched(
-                    companyId: link.companyId ?? chat.companyId ?? chat.senderCompanyId ?? chat.receiverCompanyId,
-                    audience: link.audience ?? (message.senderCompanyId?.isEmpty == false ? "company" : "client"),
-                    chatId: message.chatId
-                )
-                outboundMessage.conversationLink = enrichedLink
-                outboundMessage.attachments = enrichedLink.map { [$0] }
-            }
-
-            let targets = chat.unreadTargets(
-                senderId: outboundMessage.senderId,
-                senderCompanyId: outboundMessage.senderCompanyId
-            )
-            outboundMessage.receiverId = targets.userIds.first
-            outboundMessage.receiverCompanyId = targets.companyIds.first
-
-            try messageDocument(messageId: outboundMessage.id)
-                .setData(from:outboundMessage, merge: false)
-
-            var updatePayload:[String:Any] = [
-                "lastMessage": outboundMessage.previewText,
-                "lastMessageKind": outboundMessage.kind?.rawValue ?? ChatMessageKind.text.rawValue,
-                "mostRecentChat": outboundMessage.dateSent,
-                "userWhoHaveNotRead": targets.userIds,
-                "companyIdsWhoHaveNotRead": targets.companyIds,
-                "readByUserIds": [outboundMessage.senderId],
-                "updatedAt": Date()
-            ]
-            if let enrichedLink {
-                updatePayload["lastConversationLink"] = try Firestore.Encoder().encode(enrichedLink)
-            } else {
-                updatePayload["lastConversationLink"] = FieldValue.delete()
-            }
-
-            try await chatRef.updateData(updatePayload)
-            try await createMessageNotifications(
-                chat: chat,
-                message: outboundMessage,
-                link: enrichedLink,
-                userTargets: targets.userIds,
-                companyTargets: targets.companyIds
-            )
-        } else {
-            try messageDocument(messageId: outboundMessage.id)
-                .setData(from:outboundMessage, merge: false)
-        }
+        let chat = try await chatDocument(chatId: message.chatId).getDocument(as: Chat.self)
+        try await commitMessage(message, chat: chat, isFirstMessage: false)
     }
 
-    private func createMessageNotifications(
-        chat:Chat,
-        message:Message,
-        link:ConversationLink?,
-        userTargets:[String],
-        companyTargets:[String]
-    ) async throws {
-        for recipientUserId in Set(userTargets) {
-            let recipientAudience = dripDropRecipientAudience(chat: chat, recipientUserId: recipientUserId)
+    func sendFirstMessage(message: Message, chat: Chat) async throws {
+        try await commitMessage(message, chat: chat, isFirstMessage: true)
+    }
+
+    private func commitMessage(_ message: Message, chat: Chat, isFirstMessage: Bool) async throws {
+        var outboundMessage = message
+        let originalLink = message.conversationLink ?? message.messageLinks.first
+        let link = originalLink?.enriched(
+            companyId: originalLink?.companyId ?? chat.companyId ?? chat.senderCompanyId ?? chat.receiverCompanyId,
+            audience: originalLink?.audience ?? (message.senderCompanyId?.isEmpty == false ? "company" : "client"),
+            chatId: message.chatId
+        )
+        if let link {
+            outboundMessage.conversationLink = link
+            outboundMessage.attachments = [link]
+        }
+
+        let targets = chat.unreadTargets(senderId: message.senderId, senderCompanyId: message.senderCompanyId)
+        outboundMessage.receiverId = targets.userIds.first
+        outboundMessage.receiverCompanyId = targets.companyIds.first
+        var messageData = try Firestore.Encoder().encode(outboundMessage)
+        messageData["dateSent"] = FieldValue.serverTimestamp()
+
+        let batch = db.batch()
+        let chatRef = chatDocument(chatId: chat.id)
+        var preview: [String: Any] = [
+            "lastMessage": outboundMessage.previewText,
+            "lastMessageId": outboundMessage.id,
+            "lastMessageKind": outboundMessage.kind?.rawValue ?? ChatMessageKind.text.rawValue,
+            "mostRecentChat": FieldValue.serverTimestamp(),
+            "userWhoHaveNotRead": targets.userIds,
+            "unreadMessages": [],
+            "companyIdsWhoHaveNotRead": targets.companyIds,
+            "readByUserIds": [outboundMessage.senderId],
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if let link {
+            preview["lastConversationLink"] = try Firestore.Encoder().encode(link)
+        } else {
+            preview["lastConversationLink"] = NSNull()
+        }
+        if isFirstMessage {
+            var chatData = try Firestore.Encoder().encode(chat)
+            chatData.merge(preview) { _, latest in latest }
+            batch.setData(chatData, forDocument: chatRef)
+        } else {
+            batch.updateData(preview, forDocument: chatRef)
+        }
+        batch.setData(messageData, forDocument: messageDocument(messageId: outboundMessage.id))
+
+        for recipientUserId in targets.userIds {
             let alertId = "alert_\(message.id)_\(recipientUserId)"
             let payload = dripDropChatNotificationPayload(
                 alertId: alertId,
                 chat: chat,
-                message: message,
-                preview: message.previewText,
+                message: outboundMessage,
+                preview: outboundMessage.previewText,
                 link: link,
                 recipientUserId: recipientUserId,
-                recipientAudience: recipientAudience
+                recipientAudience: dripDropRecipientAudience(chat: chat, recipientUserId: recipientUserId)
             )
-            try await personalAlertDocument(userId: recipientUserId, alertId: alertId).setData(payload, merge: false)
+            batch.setData(payload, forDocument: personalAlertDocument(userId: recipientUserId, alertId: alertId))
         }
 
-        for recipientCompanyId in Set(companyTargets) {
+        for recipientCompanyId in targets.companyIds {
             let alertId = "alert_\(message.id)_\(recipientCompanyId)"
-            let payload = dripDropChatNotificationPayload(
+            var payload = dripDropChatNotificationPayload(
                 alertId: alertId,
                 chat: chat,
-                message: message,
-                preview: message.previewText,
-                link: link,
+                message: outboundMessage,
+                preview: "Open Messages to read this conversation.",
+                link: nil,
                 recipientCompanyId: recipientCompanyId,
                 recipientAudience: "company"
             )
-            try await alertDocument(companyId: recipientCompanyId, alertId: alertId).setData(payload, merge: false)
+            payload["title"] = "New company message"
+            payload["name"] = "New company message"
+            payload["createdByName"] = ""
+            if var related = payload["relatedEntity"] as? [String: Any] {
+                related["label"] = "Conversation"
+                payload["relatedEntity"] = related
+            }
+            batch.setData(payload, forDocument: alertDocument(companyId: recipientCompanyId, alertId: alertId))
         }
+        try await batch.commit()
     }
 
     func uploadGenericItem(companyId:String,workOrderTemplate : GenericItem) async throws {
