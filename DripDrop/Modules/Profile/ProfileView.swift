@@ -8,6 +8,7 @@
 import SwiftUI
 import PhotosUI
 struct ProfileView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var masterDataManager : MasterDataManager
     private let dataService: any ProductionDataServiceProtocol
     
@@ -161,101 +162,91 @@ struct CompanyUserProfileHistoryView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    summaryTile(
-                        title: "Miles",
-                        value: Measurement(value: viewModel.totalMiles, unit: UnitLength.miles)
-                            .formatted(.measurement(width: .abbreviated, usage: .road)),
-                        systemImage: "road.lanes"
-                    )
-                    summaryTile(
-                        title: "Stops",
-                        value: "\(viewModel.totalStops)",
-                        systemImage: "checklist.checked"
-                    )
-                    summaryTile(
-                        title: "Work Items",
-                        value: "\(viewModel.lineItems.count)",
-                        systemImage: "wrench.and.screwdriver"
-                    )
-                    summaryTile(
-                        title: "Unpaid",
-                        value: centsCurrency(viewModel.unpaidPayCents),
-                        systemImage: "dollarsign.circle"
-                    )
-                }
-                .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-            } header: {
-                Text(viewModel.company.name)
-            }
-
-            Section("Paysheet") {
-                NavigationLink {
-                    TechnicianPayrollInfoView(
-                        companyId: viewModel.company.id,
-                        companyUser: viewModel.companyUser,
-                        dataService: viewModel.dataService
-                    )
-                } label: {
-                    HStack {
-                        Label("Open Paysheet", systemImage: "doc.text.magnifyingglass")
-                        Spacer()
-                        Text(centsCurrency(viewModel.totalPayCents))
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "My Work History", systemImage: "clock.arrow.circlepath", subtitle: viewModel.company.name)
+                WorkspacePanel(title: "Work Summary", systemImage: "chart.bar.xaxis") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        summaryTile(
+                            title: "Miles",
+                            value: Measurement(value: viewModel.totalMiles, unit: UnitLength.miles)
+                                .formatted(.measurement(width: .abbreviated, usage: .road)),
+                            systemImage: "road.lanes"
+                        )
+                        summaryTile(
+                            title: "Stops",
+                            value: "\(viewModel.totalStops)",
+                            systemImage: "checklist.checked"
+                        )
+                        summaryTile(
+                            title: "Work Items",
+                            value: "\(viewModel.lineItems.count)",
+                            systemImage: "wrench.and.screwdriver"
+                        )
+                        summaryTile(
+                            title: "Unpaid",
+                            value: centsCurrency(viewModel.unpaidPayCents),
+                            systemImage: "dollarsign.circle"
+                        )
                     }
                 }
-            }
-
-            Section("Recent Routes") {
-                if viewModel.isLoading && viewModel.routes.isEmpty {
-                    ProgressView()
-                } else if viewModel.routes.isEmpty {
-                    Text("No recent routes found.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(viewModel.routes) { route in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(route.name)
-                                    .font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text(route.status.rawValue)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            HStack(spacing: 12) {
-                                Label(route.date.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
-                                Label("\(route.finishedStops)/\(route.totalStops)", systemImage: "checkmark.circle")
-                                Label(
-                                    Measurement(value: route.distanceMiles, unit: UnitLength.miles)
-                                        .formatted(.measurement(width: .abbreviated, usage: .road)),
-                                    systemImage: "road.lanes"
-                                )
-                            }
-                            .font(.caption)
+                NavigationLink {
+                    TechnicianPayrollInfoView(companyId: viewModel.company.id, companyUser: viewModel.companyUser,
+                                              dataService: viewModel.dataService)
+                } label: {
+                    WorkspaceSettingsRow(title: "Open Paysheet", systemImage: "doc.text.magnifyingglass",
+                                         accessory: centsCurrency(viewModel.totalPayCents))
+                }
+                .buttonStyle(.plain)
+                WorkspacePanel(title: "Recent Routes", systemImage: "road.lanes") {
+                    if viewModel.isLoading && viewModel.routes.isEmpty {
+                        ProgressView()
+                    } else if viewModel.routes.isEmpty {
+                        Text("No recent routes found.")
                             .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(viewModel.routes) { route in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(route.name)
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(route.status.rawValue)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                HStack(spacing: 12) {
+                                    Label(route.date.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
+                                    Label("\(route.finishedStops)/\(route.totalStops)", systemImage: "checkmark.circle")
+                                    Label(
+                                        Measurement(value: route.distanceMiles, unit: UnitLength.miles)
+                                            .formatted(.measurement(width: .abbreviated, usage: .road)),
+                                        systemImage: "road.lanes"
+                                    )
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(WorkspaceInputSurface())
                         }
                     }
                 }
-            }
-
-            if let errorMessage = viewModel.errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
+                if let errorMessage = viewModel.errorMessage {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .modifier(WorkspacePanelSurface())
                 }
             }
+            .padding(14)
         }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("My Work History")
-        .task {
-            await viewModel.load()
-        }
-        .refreshable {
-            await viewModel.load()
-        }
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.load() }
+        .refreshable { await viewModel.load() }
     }
 
     func summaryTile(title: String, value: String, systemImage: String) -> some View {
@@ -276,7 +267,7 @@ struct CompanyUserProfileHistoryView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
         .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func centsCurrency(_ cents: Int) -> String {
@@ -311,6 +302,7 @@ struct PersonalVehicleDetailView: View {
                 .padding(14)
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Personal Vehicle")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -357,8 +349,7 @@ private extension PersonalVehicleDetailView {
                 )
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     var accessCard: some View {
@@ -387,8 +378,7 @@ private extension PersonalVehicleDetailView {
                 }
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     func detailsCard(_ personalVehicle: PersonalVehicle) -> some View {
@@ -406,8 +396,7 @@ private extension PersonalVehicleDetailView {
                 detailRow(title: "Mileage", value: mileageLabel(personalVehicle.miles), systemImage: "gauge.with.dots.needle.bottom.50percent")
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     var vehicleAccessBadge: some View {
@@ -540,6 +529,12 @@ private extension ProfileView {
         let savedPhotoURL = profileVM.imageUrlString
         let currentUserPhotoURL = masterDataManager.user?.photoUrl
         let photoURL = URL(string: savedPhotoURL ?? currentUserPhotoURL ?? "")
+        let titleColor: Color = colorScheme == .dark ? .primary : .white
+        let detailColor: Color = colorScheme == .dark ? .secondary : .white.opacity(0.85)
+        let photoBackground: Color = colorScheme == .dark ? WorkspaceTone.blue.background(in: colorScheme) : .white
+        let photoTint: Color = colorScheme == .dark ? WorkspaceTone.blue.foreground(in: colorScheme) : .poolBlue
+        let lightHeader = Color(red: 14/255, green: 36/255, blue: 92/255)
+
         return HStack(alignment: .center, spacing: 16) {
             PhotosPicker(selection: $selectedPhoto, matching: .images) {
                 ZStack(alignment: .bottomTrailing) {
@@ -547,33 +542,33 @@ private extension ProfileView {
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
                         } else {
-                            Text(initials).font(.title2.weight(.bold)).foregroundStyle(Color.poolBlue)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.white)
+                            Text(initials).font(.title2.weight(.bold)).foregroundStyle(photoTint)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(photoBackground)
                         }
                     }
                     .frame(width: 72, height: 72).clipShape(Circle())
-                    .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 3))
+                    .overlay(Circle().strokeBorder(titleColor.opacity(colorScheme == .dark ? 0.14 : 0.7), lineWidth: 3))
                     Image(systemName: "camera.fill").font(.caption2).padding(6)
-                        .background(Color.white, in: Circle()).foregroundStyle(Color.poolBlue)
+                        .background(photoBackground, in: Circle()).foregroundStyle(photoTint)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change profile photo")
             VStack(alignment: .leading, spacing: 5) {
-                Text("MY PROFILE").font(.caption2.weight(.bold)).tracking(1.5).foregroundStyle(.white.opacity(0.75))
+                Text("MY PROFILE").font(.caption2.weight(.bold)).tracking(1.5).foregroundStyle(detailColor)
                 Text("\(masterDataManager.user?.firstName ?? "") \(masterDataManager.user?.lastName ?? "")")
-                    .font(.title2.weight(.bold)).foregroundStyle(.white)
-                Text(masterDataManager.user?.email ?? "").font(.caption).foregroundStyle(.white.opacity(0.85))
+                    .font(.title2.weight(.bold)).foregroundStyle(titleColor)
+                Text(masterDataManager.user?.email ?? "").font(.caption).foregroundStyle(detailColor)
                     .textSelection(.enabled)
                 if let user = masterDataManager.user {
                     Label("Level \(calculateLevel(exp: user.exp).level)", systemImage: "sparkles")
-                        .font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                        .font(.caption2.weight(.semibold)).foregroundStyle(detailColor)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(20)
-        .background(Color(red: 14/255, green: 36/255, blue: 92/255), in: RoundedRectangle(cornerRadius: 8))
+        .background(WorkspaceCardBackground(light: lightHeader), in: RoundedRectangle(cornerRadius: 8))
     }
 
     var initials: String {
@@ -710,7 +705,7 @@ private func profileHeading(_ title: String, systemImage: String) -> some View {
 private extension View {
     func profileCard() -> some View {
         self.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 }

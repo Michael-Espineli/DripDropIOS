@@ -212,48 +212,7 @@ extension AddNewRepairRequest {
     }
 
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            WorkspaceIdentityHeader(title: "New Repair Request", eyebrow: "Company operations", subtitle: "Capture the issue, location, and any helpful photos.", systemImage: "wrench.and.screwdriver")
-
-            HStack(alignment: .top) {
-
-
-                Spacer()
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 8) {
-                Label("Repair", systemImage: "wrench.and.screwdriver")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                if VM.selectedDripDropPhotos.count > 0 {
-                    Label("\(VM.selectedDripDropPhotos.count) Photos", systemImage: "photo")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        WorkspaceCreateHeader(title: "New Repair Request", systemImage: "wrench.and.screwdriver")
     }
 
     var customerCard: some View {

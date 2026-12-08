@@ -154,7 +154,10 @@
         @State var isLoading: Bool = false
 
         var activeEquipment: Equipment {
-            masterDataManager.selectedEquipment ?? equipment
+            if let selected = masterDataManager.selectedEquipment, selected.id == equipment.id {
+                return selected
+            }
+            return equipment
         }
 
         var body: some View {
@@ -168,7 +171,24 @@
                         }
                 }
             }
-            .sheet(isPresented: $showEditSheet) {
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !embeddedInCustomerDetail, masterDataManager.hasCompanyPermission("64") {
+                        WorkspaceEditButton { showEditSheet = true }
+                    }
+                }
+            }
+            .sheet(isPresented: $showEditSheet, onDismiss: {
+                guard let companyID = masterDataManager.currentCompany?.id else { return }
+                let equipmentID = activeEquipment.id
+                Task {
+                    if let updated = try? await dataService.getSinglePieceOfEquipment(companyId: companyID, equipmentId: equipmentID),
+                       masterDataManager.currentCompany?.id == companyID, activeEquipment.id == equipmentID {
+                        equipment = updated
+                        if masterDataManager.selectedEquipment?.id == equipmentID { masterDataManager.selectedEquipment = updated }
+                    }
+                }
+            }) {
                 EditEquipmentView(
                     dataService: dataService,
                     equipment: activeEquipment
@@ -417,18 +437,9 @@
 
                     Spacer()
 
-                    if let role = masterDataManager.role, role.permissionIdList.contains("64") {
-                        Button {
-                            showEditSheet = true
-                        } label: {
-                            Label("Edit", systemImage: "square.and.pencil")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.poolBlue)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(Color.poolBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
+                    if embeddedInCustomerDetail, masterDataManager.hasCompanyPermission("64") {
+                        WorkspaceEditButton { showEditSheet = true }
+                            .buttonStyle(WorkspaceOutlinedButtonStyle())
                     }
                 }
 
@@ -496,7 +507,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -518,18 +529,7 @@
 
                     Spacer()
 
-                    if let role = masterDataManager.role, role.permissionIdList.contains("64") {
-                        Button {
-                            showEditSheet = true
-                        } label: {
-                            Label("Edit", systemImage: "square.and.pencil")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(Color.accentColor.opacity(0.14), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+
                 }
 
                 HStack(spacing: 8) {
@@ -572,7 +572,7 @@
             }
             .padding(equipmentSectionPadding)
             
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -613,7 +613,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -654,7 +654,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -718,7 +718,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -759,7 +759,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -794,7 +794,7 @@
                 }
             }
             .padding(equipmentSectionPadding)
-            .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -1617,7 +1617,7 @@ extension EquipmentDetailView {
             }
         }
         .padding(equipmentSectionPadding)
-        .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -1662,7 +1662,7 @@ extension EquipmentDetailView {
             }
         }
         .padding(equipmentSectionPadding)
-        .background(.background, in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: equipmentSectionCornerRadius, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)

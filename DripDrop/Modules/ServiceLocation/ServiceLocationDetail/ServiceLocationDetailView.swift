@@ -764,7 +764,7 @@ private extension View {
     func ddCard() -> some View {
         self
             .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)

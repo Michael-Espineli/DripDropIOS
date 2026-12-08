@@ -98,7 +98,8 @@ struct DetailView: View {
                     case .serviceStops:
                         if let serviceStop = masterDataManager.selectedServiceStops {
                             //                    ServiceStopDetails(serviceStop: serviceStop, showDetailsView: $showSignInView)
-                            ServiceStopInfoView(dataService: dataService,serviceStopId: serviceStop.id)
+                            ServiceStopInfoView(dataService: dataService, serviceStopId: serviceStop.id, initialStop: serviceStop)
+                                .id(serviceStop.id)
                             //                    ServiceStopDetailView(serviceStop: serviceStop)
                         } else {
                             if masterDataManager.selectedID != nil {
@@ -112,7 +113,8 @@ struct DetailView: View {
                         }
                     case .databaseItems:
                         if let dataBaseItem = masterDataManager.selectedDataBaseItem {
-                            DataBaseItemView(dataService: dataService, dataBaseItem:dataBaseItem)
+                            DataBaseItemView(dataService: dataService, dataBaseItem: dataBaseItem)
+                                .id(dataBaseItem.id)
                         } else {
                             if masterDataManager.selectedID != nil {
                                 VStack{
@@ -320,6 +322,7 @@ struct DetailView: View {
                     case .equipment:
                         if let equipment = masterDataManager.selectedEquipment {
                             EquipmentDetailView(dataService: dataService, equipment: equipment)
+                                .id(equipment.id)
                         } else {
                             Text("Please Select An Equipment")
                         }

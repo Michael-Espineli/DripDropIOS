@@ -25,51 +25,24 @@ struct FleetListView: View {
         ZStack {
             Color.listColor.ignoresSafeArea()
             list
-            Text("")
-                .sheet(isPresented: $showAddVehical, onDismiss: {
-                    Task{
-                        if let company = masterDataManager.currentCompany {
-                            do {
-                                try await fleetVM.getFleetList(companyId: company.id)
-                            } catch {
-                                print("Fleet Error")
-                                print(error)
-                            }
-                        }
-                    }
-                }, content: {
-                    AddNewVehical(dataService: dataService)
-                })
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Fleet")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    withAnimation(.snappy) {
-                        showFilters.toggle()
+        .sheet(isPresented: $showFilters) { fleetFilterSheet }
+        .sheet(isPresented: $showAddVehical, onDismiss: {
+            Task {
+                if let company = masterDataManager.currentCompany {
+                    do {
+                        try await fleetVM.getFleetList(companyId: company.id)
+                    } catch {
+                        print("Fleet Error")
+                        print(error)
                     }
-                } label: {
-                    ListActionIcon(.filter, isSelected: showFilters)
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    showAddVehical.toggle()
-                } label: {
-                    ListActionIcon(.add, title: "Add Vehicle")
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    withAnimation(.snappy) {
-                        showSearch.toggle()
-                    }
-                } label: {
-                    ListActionIcon(.search, isSelected: showSearch)
-                }
-                .buttonStyle(.plain)
             }
+        }) {
+            AddNewVehical(dataService: dataService)
         }
         .onAppear(perform: {
             fleetVM.onLoadVehicalList(companyId: masterDataManager.currentCompany?.id)
@@ -103,14 +76,6 @@ extension FleetListView {
             VStack(alignment: .leading, spacing: 14) {
                 fleetHeader
 
-                if showSearch {
-                    searchField
-                }
-
-                if showFilters {
-                    filterControls
-                }
-
                 if fleetVM.listOfVehicals.isEmpty {
                     emptyState(
                         title: "No vehicles yet",
@@ -131,10 +96,29 @@ extension FleetListView {
                         }
                     }
                 }
-
-                Color.clear.frame(height: 18)
             }
             .padding(14)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search nickname, plate, make, model", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
+            }
+        }
+        .listActionDock {
+            Button { showFilters = true } label: {
+                ListActionIcon(.filter, isSelected: showFilters || hasVehicleFilters, title: "Filter Fleet")
+            }
+            Button { showAddVehical.toggle() } label: {
+                ListActionIcon(.add, title: "Add Vehicle")
+            }
+            Button {
+                withAnimation(.snappy) { showSearch.toggle() }
+            } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty)
+            }
         }
     }
 
@@ -171,84 +155,54 @@ extension FleetListView {
     }
 
     var fleetHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Fleet")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(.primary)
-
-                    Text("Vehicles, mileage, and recent trip history.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button {
-                    showAddVehical.toggle()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.headline.weight(.semibold))
-                        .frame(width: 42, height: 42)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel("Add Vehicle")
-            }
-
+        WorkspacePanel(title: "Vehicles", systemImage: "car.2.fill") {
             HStack(spacing: 8) {
-                summaryPill("Total", "\(fleetVM.listOfVehicals.count)", "car.2.fill")
-                summaryPill("Active", "\(fleetVM.listOfVehicals.filter { $0.status == .active }.count)", "checkmark.circle")
-                summaryPill("Retired", "\(fleetVM.listOfVehicals.filter { $0.status == .retired }.count)", "archivebox")
+                summaryMetric("Showing", count: filteredVehicals.count, tint: .poolBlue)
+                summaryMetric("Active", count: fleetVM.listOfVehicals.filter { $0.status == .active }.count, tint: .poolGreen)
+                summaryMetric("Retired", count: fleetVM.listOfVehicals.filter { $0.status == .retired }.count, tint: .orange)
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+    private var fleetFilterSheet: some View {
+        DripDropFilterSheet(
+            title: "Fleet Filters",
+            isPresented: $showFilters,
+            isResetDisabled: !hasVehicleFilters,
+            onReset: resetVehicleFilters
+        ) {
+            DripDropFilterSummaryCard(
+                title: "\(filteredVehicals.count) vehicles showing",
+                subtitle: "\(selectedType?.rawValue ?? "All types") • \(selectedStatus?.rawValue ?? "All statuses")",
+                systemImage: "car.2.fill",
+                tint: .orange
+            )
 
-            TextField("Search nickname, plate, make, model", text: $searchTerm)
-                .textInputAutocapitalization(.never)
-
-            if !searchTerm.isEmpty {
-                Button {
-                    searchTerm = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+            DripDropFilterSection(title: "Vehicle", systemImage: "car", tint: .orange) {
+                DripDropFilterMenuRow(title: "Type", selectionTitle: selectedType?.rawValue ?? "All types", systemImage: "tag") {
+                    Picker("Vehicle Type", selection: $selectedType) {
+                        Text("All types").tag(VehicalType?.none)
+                        ForEach(VehicalType.allCases, id: \.self) { type in
+                            Text(type.rawValue).tag(VehicalType?.some(type))
+                        }
+                    }
+                    .pickerStyle(.inline)
                 }
-                .accessibilityLabel("Clear Search")
+
+                DripDropFilterMenuRow(title: "Status", selectionTitle: selectedStatus?.rawValue ?? "All statuses", systemImage: "checklist", tint: .orange) {
+                    Picker("Status", selection: $selectedStatus) {
+                        Text("All statuses").tag(VehicalStatus?.none)
+                        ForEach(VehicalStatus.allCases, id: \.self) { status in
+                            Text(status.rawValue).tag(VehicalStatus?.some(status))
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
             }
         }
-        .padding(13)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    var filterControls: some View {
-        VStack(spacing: 12) {
-            Picker("Vehicle Type", selection: $selectedType) {
-                Text("All Types").tag(VehicalType?.none)
-                ForEach(VehicalType.allCases, id: \.self) { type in
-                    Text(type.rawValue).tag(VehicalType?.some(type))
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Picker("Status", selection: $selectedStatus) {
-                Text("All").tag(VehicalStatus?.none)
-                ForEach(VehicalStatus.allCases, id: \.self) { status in
-                    Text(status.rawValue).tag(VehicalStatus?.some(status))
-                }
-            }
-            .pickerStyle(.segmented)
-        }
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
+    private var hasVehicleFilters: Bool { selectedType != nil || selectedStatus != nil }
 
     func vehicleRow(_ vehical: Vehical) -> some View {
         Group {
@@ -268,23 +222,19 @@ extension FleetListView {
         .buttonStyle(.plain)
     }
 
-    func summaryPill(_ title: String, _ value: String, _ systemImage: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.caption.weight(.semibold))
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text(value)
-                    .font(.caption.weight(.bold))
-            }
+    func summaryMetric(_ title: String, count: Int, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(count.formatted())
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     func emptyState(
@@ -318,12 +268,15 @@ extension FleetListView {
             .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     func clearFilters() {
         searchTerm = ""
+        resetVehicleFilters()
+    }
+
+    private func resetVehicleFilters() {
         selectedType = nil
         selectedStatus = nil
     }

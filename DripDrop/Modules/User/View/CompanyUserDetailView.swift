@@ -462,7 +462,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder
@@ -540,7 +540,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var companyInfoCard: some View {
@@ -577,7 +577,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var accessSnapshotCard: some View {
@@ -600,7 +600,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var routeVehicleAccessCard: some View {
@@ -638,7 +638,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder
@@ -724,7 +724,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -798,7 +798,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var rolePermissionsCard: some View {
@@ -841,7 +841,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var activePermissionIds: [String] {
@@ -1021,7 +1021,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
     var recentActivityCard: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1062,7 +1062,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var activityTimelineCard: some View {
@@ -1084,7 +1084,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var activityItems: [CompanyUserProfileActivityItem] {
@@ -1261,7 +1261,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var onboardingChecklistCard: some View {
@@ -1287,7 +1287,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var completedOnboardingItems: [CompanyUserProfileOnboardingItem] {
@@ -1370,7 +1370,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var savedFilesCard: some View {
@@ -1396,7 +1396,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var photoFileCount: Int {
@@ -1468,7 +1468,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     func moneyRow(title: String, value: String, systemImage: String) -> some View {
@@ -1510,7 +1510,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
     
     //Hourly
@@ -1523,7 +1523,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -1596,7 +1596,7 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @MainActor
@@ -1890,6 +1890,6 @@ extension CompanyUserDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

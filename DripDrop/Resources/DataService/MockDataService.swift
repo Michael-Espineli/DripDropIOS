@@ -1359,6 +1359,17 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
 //
 //    }
     
+    func saveTaskGroupEdits(companyId: String, group: JobTaskGroup, name: String, description: String,
+                            originalTasks: [JobTaskGroupItem], tasks: [JobTaskGroupItem]) async throws -> JobTaskGroup {
+        var updated = group
+        updated.name = name
+        updated.description = description
+        updated.numberOfTasks = tasks.count
+        return updated
+    }
+
+    func updateCatalogProduct(companyId: String, productID: String, changes: [String: Any]) async throws {}
+
     func uploadNewTaskGroup(companyId:String,taskGroup:JobTaskGroup) async throws {
     }
     func getAllTaskGroupById(companyId:String,taskGroupId:String) async throws -> JobTaskGroup {
@@ -1626,6 +1637,8 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         return []
     }
     
+    func updateServiceStopDetails(companyId: String, serviceStopID: String, description: String?, estimatedDuration: Int?) async throws {}
+
     func updateServiceStopAddress(companyId: String, serviceStopId: String, address: Address) async throws {
     }
     func updateServiceStopServiceNotes(companyId: String, serviceStopId: String, serviceNotes: String) async throws {

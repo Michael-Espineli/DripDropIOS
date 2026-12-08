@@ -86,13 +86,12 @@ extension ServiceStopListView {
 
             ListActionDock {
                 Button { showFilters.toggle() } label: {
-                    ListActionIcon(.filter, isSelected: showFilters)
+                    ListActionIcon(.filter, isSelected: showFilters || hasCustomStopFilters, title: "Filter Service Stops")
                 }
                 .sheet(isPresented: $showFilters, onDismiss: {
                     Task { await reloadFilteredStops() }
                 }) {
                     stopFilters
-                        .presentationDetents([.fraction(0.4)])
                 }
 
                 Button { showAddNew.toggle() } label: {
@@ -117,18 +116,46 @@ extension ServiceStopListView {
     }
 
     private var stopFilters: some View {
-        VStack {
-            DatePicker("Start Date", selection: $startDate, displayedComponents: .date)
-            DatePicker("End Date", selection: $endDate, displayedComponents: .date)
-            Picker("Work Order Type", selection: $workOrderType) {
-                Text("All").tag("All")
-                ForEach(settingsVM.jobTemplates) { template in
-                    Text(template.name).tag(template.name)
+        let typeTitle = workOrderType == "All" ? "All types" : workOrderType
+
+        return DripDropFilterSheet(
+            title: "Service Stop Filters",
+            isPresented: $showFilters,
+            isResetDisabled: !hasCustomStopFilters,
+            onReset: resetStopFilters
+        ) {
+            DripDropFilterSummaryCard(
+                title: typeTitle == "All types" ? "All service stop types" : typeTitle,
+                subtitle: "\(shortDate(date: startDate)) – \(shortDate(date: endDate))",
+                systemImage: "calendar.badge.checkmark",
+                tint: .orange
+            )
+
+            DripDropFilterDateRange(startDate: $startDate, endDate: $endDate)
+
+            DripDropFilterSection(title: "Service Stop", systemImage: "checklist", tint: .orange) {
+                DripDropFilterMenuRow(title: "Work Order Type", selectionTitle: typeTitle, systemImage: "tag", tint: .orange) {
+                    Picker("Work Order Type", selection: $workOrderType) {
+                        Text("All types").tag("All")
+                        ForEach(settingsVM.jobTemplates) { template in
+                            Text(template.name).tag(template.name)
+                        }
+                    }
+                    .pickerStyle(.inline)
                 }
             }
-            Spacer()
         }
-        .padding(8)
+    }
+
+    private var hasCustomStopFilters: Bool {
+        workOrderType != "All" || !Calendar.current.isDateInToday(startDate) || !Calendar.current.isDateInToday(endDate)
+    }
+
+    private func resetStopFilters() {
+        let today = Date()
+        startDate = today
+        endDate = today
+        workOrderType = "All"
     }
 
     private func reloadFilteredStops() async {

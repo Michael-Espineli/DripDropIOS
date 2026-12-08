@@ -65,7 +65,7 @@ struct ToDoCardView: View {
                 .padding(.top, 3)
         }
         .padding(13)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)

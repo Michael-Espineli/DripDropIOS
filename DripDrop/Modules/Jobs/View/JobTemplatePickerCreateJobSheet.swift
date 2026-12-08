@@ -57,10 +57,9 @@ struct JobTemplatePickerCreateJobSheet: View {
                             templatesCard
                         }
 
-                        Color.clear.frame(height: 80)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, 12)
+                    .padding(.vertical, 12)
                 }
             }
             .navigationTitle("Choose Template")
@@ -95,27 +94,7 @@ struct JobTemplatePickerCreateJobSheet: View {
     }
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Create From Template")
-                        .font(.title3.weight(.semibold))
-
-                    Text(isTechnicianCreateFlow ? "Choose a template, then assign the job and schedule its first visit." : "Choose a reusable template to start a new job.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "square.stack.3d.up")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(.thinMaterial, in: Circle())
-            }
-        }
-        .jobTemplatePickerCard()
+        WorkspaceCreateHeader(title: "Choose Job Template", systemImage: "square.stack.3d.up")
     }
 
     private var loadingCard: some View {
@@ -243,6 +222,6 @@ private extension View {
     func jobTemplatePickerCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

@@ -105,35 +105,26 @@ struct ShoppingListView: View {
                 loadingOverlay
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Shopping Center")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detailItem) { item in
             ShoppingListItemDetailView(item: item, dataService: dataService)
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Menu {
-                    ForEach(ShoppingCenterTab.allCases) { tab in
-                        Button {
-                            selectedTab = tab
-                        } label: {
-                            Label(
-                                tab.rawValue,
-                                systemImage: selectedTab == tab ? "checkmark" : tab.systemImage
-                            )
-                        }
+        .listActionDock {
+            Menu {
+                ForEach(ShoppingCenterTab.allCases) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        Label(tab.rawValue, systemImage: selectedTab == tab ? "checkmark" : tab.systemImage)
                     }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.body.weight(.semibold))
                 }
-
-                Button {
-                    showAddNewShoppingListItem.toggle()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                }
+            } label: {
+                ListActionIcon(.filter, title: "Shopping Center Sections")
+            }
+            Button { showAddNewShoppingListItem = true } label: {
+                ListActionIcon(.add, title: "Add Shopping List Item")
             }
         }
         .sheet(isPresented: $showAddNewShoppingListItem, onDismiss: {
@@ -141,10 +132,8 @@ struct ShoppingListView: View {
                 await reloadShoppingCenter()
             }
         }) {
-            NavigationStack {
-                AddNewItemToShoppingList(dataService: dataService)
-            }
-            .presentationDetents([.medium, .large])
+            AddNewItemToShoppingList(dataService: dataService)
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $statusItem, onDismiss: {
             Task {
@@ -834,6 +823,8 @@ struct CompanyShoppingListView: View {
     @StateObject private var shoppingVM: ShoppingListViewModel
     @State private var searchTerm = ""
     @State private var selectedStatus: ShoppingListStatus?
+    @State private var showFilters = false
+    @State private var showSearch = false
     @State private var showAddNewShoppingListItem = false
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -850,52 +841,56 @@ struct CompanyShoppingListView: View {
             Color.listColor.ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                LazyVStack(spacing: 14) {
                     headerCard
-                    filterCard
                     itemsSection
-
-                    Color.clear.frame(height: 90)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
+                .padding(.vertical, 12)
+            }
+            .refreshable {
+                await reloadCompanyShoppingList()
             }
 
             if isLoading {
                 loadingOverlay
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Company Shopping List")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    Task { await reloadCompanyShoppingList() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.body.weight(.semibold))
-                }
-
-                Button {
-                    showAddNewShoppingListItem.toggle()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search company shopping list", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
             }
         }
+        .listActionDock {
+            Button { showFilters = true } label: {
+                ListActionIcon(.filter, isSelected: showFilters || selectedStatus != nil, title: "Filter Shopping List")
+            }
+            Button {
+                Task { await reloadCompanyShoppingList() }
+            } label: {
+                ListActionIcon(.refresh, title: "Refresh Shopping List")
+            }
+            Button { showAddNewShoppingListItem = true } label: {
+                ListActionIcon(.add, title: "Add Shopping List Item")
+            }
+            Button { showSearch.toggle() } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Shopping List")
+            }
+        }
+        .sheet(isPresented: $showFilters) { filterSheet }
         .sheet(isPresented: $showAddNewShoppingListItem, onDismiss: {
             Task { await reloadCompanyShoppingList() }
         }) {
-            NavigationStack {
-                AddNewItemToShoppingList(dataService: dataService)
-            }
-            .presentationDetents([.medium, .large])
+            AddNewItemToShoppingList(dataService: dataService)
+                .presentationDragIndicator(.visible)
         }
         .task {
-            await reloadCompanyShoppingList()
-        }
-        .refreshable {
             await reloadCompanyShoppingList()
         }
     }
@@ -931,86 +926,83 @@ private extension CompanyShoppingListView {
                 Spacer()
             }
         }
-        .companyShoppingListSurface(material: true)
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    var filterCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+    var filterSheet: some View {
+        DripDropFilterSheet(
+            title: "Shopping List Filters",
+            isPresented: $showFilters,
+            isResetDisabled: selectedStatus == nil,
+            onReset: { selectedStatus = nil }
+        ) {
+            DripDropFilterSummaryCard(
+                title: "\(filteredItems.count) items showing",
+                subtitle: selectedStatus?.rawValue ?? "All statuses",
+                systemImage: "cart.fill",
+                tint: .orange
+            )
 
-                TextField("Search company shopping list", text: $searchTerm)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-            }
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    statusFilterButton(
-                        title: "All",
-                        count: companyItems.count,
-                        isSelected: selectedStatus == nil
-                    ) {
+            DripDropFilterSection(title: "Status", systemImage: "checklist", tint: .orange) {
+                DripDropFilterMenuRow(
+                    title: "Status",
+                    selectionTitle: selectedStatus?.rawValue ?? "All statuses",
+                    systemImage: "checklist",
+                    tint: .orange
+                ) {
+                    Button {
                         selectedStatus = nil
+                    } label: {
+                        Label("All statuses (\(companyItems.count))", systemImage: selectedStatus == nil ? "checkmark" : "circle")
                     }
 
                     ForEach(ShoppingListStatus.allCases) { status in
-                        statusFilterButton(
-                            title: status.rawValue,
-                            count: companyItems.filter { $0.status == status }.count,
-                            isSelected: selectedStatus == status
-                        ) {
+                        let count = companyItems.filter { $0.status == status }.count
+                        Button {
                             selectedStatus = status
+                        } label: {
+                            Label("\(status.rawValue) (\(count))", systemImage: selectedStatus == status ? "checkmark" : "circle")
                         }
                     }
                 }
-                .padding(.vertical, 1)
             }
         }
-        .companyShoppingListSurface()
     }
 
+    @ViewBuilder
     var itemsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader(
-                title: selectedStatus?.rawValue ?? "All Items",
-                subtitle: "Company-wide shopping list items, separate from Shopping Center route prep.",
-                systemImage: selectedStatus == nil ? "list.bullet" : "line.3.horizontal.decrease.circle",
-                count: filteredItems.count
-            )
+        let items = filteredItems
 
-            if let errorMessage {
-                emptyState(
-                    title: "Could not load shopping list.",
-                    message: errorMessage,
-                    systemImage: "exclamationmark.triangle"
-                )
-            } else if filteredItems.isEmpty {
-                emptyState(
-                    title: "No shopping items found.",
-                    message: "Try another search or status filter.",
-                    systemImage: "cart"
-                )
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(filteredItems) { item in
-                        NavigationLink(value: Route.shoppingListDetail(item: item, dataService: dataService)) {
-                            ShoppingListItemCardView(
-                                dataService: dataService,
-                                shoppingListItem: item,
-                                compact: true
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
+        HStack {
+            WorkspaceSectionHeading(title: selectedStatus?.rawValue ?? "All Items", systemImage: "list.bullet")
+            Spacer()
+            Text(items.count.formatted())
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .modifier(WorkspacePanelSurface())
+
+        if let errorMessage {
+            emptyState(
+                title: "Could not load shopping list.",
+                message: errorMessage,
+                systemImage: "exclamationmark.triangle"
+            )
+        } else if items.isEmpty {
+            emptyState(
+                title: "No shopping items found.",
+                message: "Try another search or status filter.",
+                systemImage: "cart"
+            )
+        } else {
+            ForEach(items) { item in
+                NavigationLink(value: Route.shoppingListDetail(item: item, dataService: dataService)) {
+                    ShoppingListItemCardView(dataService: dataService, shoppingListItem: item, compact: true)
                 }
+                .buttonStyle(.plain)
             }
         }
-        .companyShoppingListSurface()
     }
 
     var companyItems: [ShoppingListItem] {
@@ -1065,69 +1057,6 @@ private extension CompanyShoppingListView {
         item.actionDate ?? item.datePurchased ?? .distantPast
     }
 
-    func statusFilterButton(
-        title: String,
-        count: Int,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                Text("\(count)")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.thinMaterial, in: Capsule())
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? .white : .primary)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
-            .background(
-                isSelected ? AnyShapeStyle(Color.poolBlue) : AnyShapeStyle(.thinMaterial),
-                in: Capsule()
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    func sectionHeader(
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        count: Int
-    ) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 34, height: 34)
-                .background(.thinMaterial, in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline.weight(.semibold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
-
-            Text("\(count)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(.thinMaterial, in: Capsule())
-        }
-    }
-
     func emptyState(
         title: String,
         message: String,
@@ -1148,7 +1077,7 @@ private extension CompanyShoppingListView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(WorkspaceCardBackground(light: .thinMaterial), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func headerPill(
@@ -1208,16 +1137,7 @@ private extension View {
         self
             .padding(padding)
             .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-            )
-    }
-
-    func companyShoppingListSurface(material: Bool = false) -> some View {
-        self
-            .padding(16)
-            .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
+                WorkspaceCardBackground(light: material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background)),
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
     }

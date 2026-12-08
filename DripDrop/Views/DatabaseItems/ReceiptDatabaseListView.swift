@@ -266,7 +266,7 @@ extension ReceiptDatabaseListView {
 extension ReceiptDatabaseListView {
     private var filterSheet: some View {
         DripDropFilterSheet(
-            title: "Database Filters",
+            title: "Vendor Item Filters",
             isPresented: $showFilter,
             isResetDisabled: !hasActiveFilters,
             onReset: resetFilters
@@ -275,33 +275,31 @@ extension ReceiptDatabaseListView {
                 title: "\(dataBaseItemList.count) of \(viewModel.dataBaseItems.count) items",
                 subtitle: activeFilterCount == 0 ? "No filters applied." : "\(activeFilterCount) active filter\(activeFilterCount == 1 ? "" : "s").",
                 systemImage: "shippingbox.fill",
-                tint: .accentColor
+                tint: .orange
             )
 
             DripDropFilterSection(
-                title: "Billable",
-                systemImage: "checkmark.seal",
-                tint: .poolGreen
-            ) {
-                Picker("Billable", selection: $billableFilter) {
-                    ForEach(DatabaseBillableFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            DripDropFilterSection(
-                title: "Price",
+                title: "Billing & Pricing",
                 systemImage: "dollarsign.circle",
                 tint: .poolGreen
             ) {
-                Picker("Price", selection: $priceFilter) {
-                    ForEach(DatabasePriceFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
+                DripDropFilterMenuRow(title: "Billable", selectionTitle: billableFilter.rawValue, systemImage: "checkmark.seal", tint: .poolGreen) {
+                    Picker("Billable", selection: $billableFilter) {
+                        ForEach(DatabaseBillableFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
                     }
+                    .pickerStyle(.inline)
                 }
-                .pickerStyle(.segmented)
+
+                DripDropFilterMenuRow(title: "Price", selectionTitle: priceFilter.rawValue, systemImage: "tag", tint: .poolGreen) {
+                    Picker("Price", selection: $priceFilter) {
+                        ForEach(DatabasePriceFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
             }
 
             DripDropFilterSection(
@@ -309,11 +307,10 @@ extension ReceiptDatabaseListView {
                 systemImage: "square.grid.2x2",
                 tint: .poolBlue
             ) {
-                DripDropFilterRow(
+                DripDropFilterMenuRow(
                     title: "Category",
-                    subtitle: categoryFilter?.rawValue ?? "All categories",
-                    systemImage: "tag",
-                    tint: .poolBlue
+                    selectionTitle: categoryFilter?.rawValue ?? "All categories",
+                    systemImage: "tag"
                 ) {
                     Picker("Category", selection: $categoryFilter) {
                         Text("All categories").tag(nil as DataBaseItemCategory?)
@@ -321,15 +318,13 @@ extension ReceiptDatabaseListView {
                             Text(category.rawValue).tag(category as DataBaseItemCategory?)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
 
-                DripDropFilterRow(
+                DripDropFilterMenuRow(
                     title: "Subcategory",
-                    subtitle: subCategoryFilter?.rawValue ?? "All subcategories",
-                    systemImage: "tag.circle",
-                    tint: .poolBlue
+                    selectionTitle: subCategoryFilter?.rawValue ?? "All subcategories",
+                    systemImage: "tag.circle"
                 ) {
                     Picker("Subcategory", selection: $subCategoryFilter) {
                         Text("All subcategories").tag(nil as DataBaseItemSubCategory?)
@@ -337,8 +332,7 @@ extension ReceiptDatabaseListView {
                             Text(subCategory.rawValue).tag(subCategory as DataBaseItemSubCategory?)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
 
@@ -347,9 +341,9 @@ extension ReceiptDatabaseListView {
                 systemImage: "storefront",
                 tint: .orange
             ) {
-                DripDropFilterRow(
+                DripDropFilterMenuRow(
                     title: "Vendor",
-                    subtitle: storeFilter ?? "All stores",
+                    selectionTitle: storeFilter ?? "All stores",
                     systemImage: "building.2",
                     tint: .orange
                 ) {
@@ -359,8 +353,7 @@ extension ReceiptDatabaseListView {
                             Text(storeName).tag(storeName as String?)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
 
@@ -369,23 +362,20 @@ extension ReceiptDatabaseListView {
                 systemImage: "arrow.up.arrow.down",
                 tint: .poolBlue
             ) {
-                DripDropFilterRow(
+                DripDropFilterMenuRow(
                     title: "Order",
-                    subtitle: sortOption.rawValue,
-                    systemImage: "arrow.up.arrow.down",
-                    tint: .poolBlue
+                    selectionTitle: sortOption.rawValue,
+                    systemImage: "arrow.up.arrow.down"
                 ) {
                     Picker("Sort", selection: $sortOption) {
                         ForEach(DatabaseSortOption.allCases) { option in
                             Text(option.rawValue).tag(option)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
 

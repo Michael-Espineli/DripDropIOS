@@ -28,10 +28,10 @@ struct SignInView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGray6).ignoresSafeArea()
+            Color.listColor.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(spacing: 14) {
                     header
                     signInCard
                     footerLinks
@@ -41,7 +41,9 @@ struct SignInView: View {
                 .padding(.vertical, 28)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationBarTitleDisplayMode(.inline)
         .alert(showAlertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
@@ -61,107 +63,64 @@ struct SignInView: View {
 
 private extension SignInView {
     var header: some View {
-        HStack {
-            Text("Drip Drop")
-                .font(.title2)
-                .fontWeight(.bold)
-                .foregroundStyle(Color.blue)
-            Spacer()
-        }
+        WorkspaceCreateHeader(title: "Drip Drop", systemImage: "drop.fill")
     }
 
     var signInCard: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Company Sign In")
-                    .font(.title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Color(.label))
-                    .multilineTextAlignment(.center)
-
-                Text("Access your company dashboard.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color(.secondaryLabel))
-                    .multilineTextAlignment(.center)
-            }
-
-            VStack(spacing: 16) {
-                TextField("Email address", text: $email)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .focused($focusedField, equals: .userName)
-                    .modifier(CompanySignInInputModifier())
-
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                    .submitLabel(.go)
-                    .focused($focusedField, equals: .password)
-                    .modifier(CompanySignInInputModifier())
-
-                HStack {
-                    Spacer()
-                    Button {
-                        Task { await sendPasswordReset() }
-                    } label: {
-                        Text(isSendingPasswordReset ? "Sending reset email..." : "Forgot your password?")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.blue)
-                    }
-                    .disabled(isSendingPasswordReset)
+        VStack(spacing: 14) {
+            WorkspacePanel(title: "Company Sign In", systemImage: "person.crop.circle") {
+                WorkspaceEditField(title: "Email") {
+                    TextField("Email address", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .focused($focusedField, equals: .userName)
                 }
+                WorkspaceEditField(title: "Password") {
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .focused($focusedField, equals: .password)
+                }
+
+                Button {
+                    Task { await sendPasswordReset() }
+                } label: {
+                    Text(isSendingPasswordReset ? "Sending reset email…" : "Forgot your password?")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(isSendingPasswordReset)
+
+                Button { Task { await signIn() } } label: {
+                    if isSigningIn {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Signing In…")
+                        }
+                    } else {
+                        Label("Sign In", systemImage: "arrow.right.circle")
+                    }
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(isSigningIn)
             }
 
-            Button {
-                Task { await signIn() }
+            NavigationLink {
+                IndustryTypePicker(dataService: dataService)
             } label: {
-                Text(isSigningIn ? "Signing In..." : "Sign In")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
-                    .background(Color.blue, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                WorkspaceSettingsRow(title: "Sign Up", systemImage: "person.badge.plus")
             }
-            .disabled(isSigningIn)
-            .opacity(isSigningIn ? 0.6 : 1)
+            .buttonStyle(.plain)
 
-            VStack(spacing: 12) {
-                VStack(spacing: 4) {
-                    Text("Don't have a company account?")
-                        .foregroundStyle(Color(.secondaryLabel))
-
-                    NavigationLink {
-                        IndustryTypePicker(dataService: dataService)
-                    } label: {
-                        Text("Sign up")
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.blue)
-                    }
-                }
-
-                VStack(spacing: 4) {
-                    Text("Have an invite code?")
-                        .foregroundStyle(Color(.secondaryLabel))
-
-                    NavigationLink {
-                        RedeemInviteCode(dataService:dataService)
-                    } label: {
-                        Text("Redeem it here")
-                            .fontWeight(.medium)
-                            .foregroundStyle(Color.blue)
-                    }
-                }
+            NavigationLink {
+                RedeemInviteCode(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Redeem Invite Code", systemImage: "ticket")
             }
-            .font(.footnote)
-            .multilineTextAlignment(.center)
+            .buttonStyle(.plain)
         }
-        .padding(28)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color.black.opacity(0.12), radius: 18, x: 0, y: 10)
     }
 
     var footerLinks: some View {
@@ -171,6 +130,7 @@ private extension SignInView {
     }
 
     func signIn() async {
+        guard !isSigningIn else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !trimmedEmail.isEmpty, !password.isEmpty else {
@@ -200,6 +160,7 @@ private extension SignInView {
     }
 
     func sendPasswordReset() async {
+        guard !isSendingPasswordReset else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !trimmedEmail.isEmpty else {
@@ -220,21 +181,6 @@ private extension SignInView {
             showAlert = true
             print("Password reset error >> \(error)")
         }
-    }
-}
-
-private struct CompanySignInInputModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.body)
-            .foregroundStyle(Color(.label))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color(.separator), lineWidth: 1)
-            )
     }
 }
 

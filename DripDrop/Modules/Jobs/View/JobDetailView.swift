@@ -196,6 +196,18 @@ struct JobDetailView: View {
     @State var partToDelete:WODBItem = WODBItem(id: "", name: "", quantity: 0, cost: 0, genericItemId: "")
     @State var categoryToDeleteFrom:String = ""
     @State var showInfoOptions:Bool = false
+    @State private var isSavingJobInfo = false
+
+    private var isEditingJobInfo: Bool {
+        VM.isEdit && (view == "Plans" || view == "Overview")
+    }
+
+    private func beginEditingJobInfo() {
+        guard masterDataManager.hasCompanyPermission("24") else { return }
+        resetEditInfoFields()
+        VM.isEdit = true
+    }
+
     var body: some View {
         ZStack{
             Color.listColor.ignoresSafeArea()
@@ -207,8 +219,8 @@ struct JobDetailView: View {
                         .padding(.bottom, 8)
 
                     jobDetailTabs
-                } else {
-                // same semantics, just prettier
+                } else if !isEditingJobInfo {
+                // Other tabs keep their own editing controls.
                 HStack {
                     Spacer()
                     Text("Editing")
@@ -231,14 +243,6 @@ struct JobDetailView: View {
                         editInfo
                     } else {
                         info
-                    }
-
-                    if VM.isEdit {
-                        Button(action: {
-                            VM.isEdit.toggle()
-                        }, label: {
-                            Text("Cancel")
-                        })
                     }
 
                 case "Planned":
@@ -271,13 +275,22 @@ struct JobDetailView: View {
             }
         }
 
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Job Id: \(job.internalId)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                commentsToolbarButton
+                if !isEditingJobInfo {
+                    commentsToolbarButton
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !VM.isEdit, (view == "Plans" || view == "Overview"), masterDataManager.hasCompanyPermission("24") {
+                    WorkspaceEditButton(action: beginEditingJobInfo)
+                }
             }
         }
+        .navigationBarBackButtonHidden(isSavingJobInfo)
         .sheet(isPresented: $VM.isPresentServiceStop,
                onDismiss: {
             Task {
@@ -570,32 +583,31 @@ struct JobDetailView: View {
 extension JobDetailView {
     private var jobDetailSummaryHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
-            WorkspaceIdentityHeader(title: job.type.isEmpty ? "Job \(job.internalId)" : job.type,
-                eyebrow: "Job details", subtitle: job.customerName.isEmpty ? job.internalId : "\(job.customerName) · \(job.internalId)",
-                systemImage: "briefcase", compact: true)
+            WorkspaceSectionHeading(
+                title: job.type.isEmpty ? "Job \(job.internalId)" : job.type,
+                systemImage: "briefcase"
+            )
+            if !job.customerName.isEmpty {
+                Text(job.customerName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     compactJobDetailChip(title: job.operationStatus.rawValue, systemImage: operationStatusIcon(job.operationStatus), tint: jobDetailOperationTint(job.operationStatus))
                     compactJobDetailChip(title: job.billingStatus.rawValue, systemImage: billingStatusIcon(job.billingStatus), tint: jobDetailBillingTint(job.billingStatus))
                 }
-                .padding(.horizontal, 12)
             }
         }
-        .padding(.bottom, 10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     private var jobDetailTabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(VM.viewOptionList, id: \.self) { option in
-                    jobDetailTabButton(option)
-                }
+        WorkspaceDetailTabBar {
+            ForEach(VM.viewOptionList, id: \.self) { option in
+                jobDetailTabButton(option)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
         }
-        .background(.regularMaterial)
     }
 
     private func jobDetailTabButton(_ option: String) -> some View {
@@ -608,13 +620,9 @@ extension JobDetailView {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: jobDetailTabIcon(option))
-                    .font(.caption.weight(.semibold))
-
                 Text(jobDetailTabTitle(option))
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
             }
-            .modifier(WorkspaceControlModifier(tone: isSelected ? .blue : .slate))
+            .modifier(WorkspaceDetailTabStyle(isSelected: isSelected))
         }
         .buttonStyle(.plain)
     }
@@ -755,9 +763,7 @@ extension JobDetailView {
             onGoToBilling: {
                 view = "Billing"
             },
-            onEditInfo: {
-                VM.isEdit = true
-            },
+            onEditInfo: beginEditingJobInfo,
             onSendEstimate: {
                 Task {
                     do {
@@ -1055,7 +1061,7 @@ extension JobDetailView {
             
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    editInfoHeaderCard
+                    WorkspaceCreateHeader(title: "Edit Job", systemImage: "briefcase", subtitle: job.customerName.isEmpty ? job.internalId : job.customerName)
                     editInfoDetailsCard
                     editInfoStatusCard
                     editInfoPricingCard
@@ -1065,57 +1071,17 @@ extension JobDetailView {
                         editInfoExternalCompanyCard
                     }
                     
-                    Color.clear.frame(height: 96)
+
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
+                .padding(.vertical, 12)
+                .disabled(isSavingJobInfo)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             editInfoBottomBar
         }
-    }
-    
-    private var editInfoHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Edit Job Info")
-                        .font(.title3.weight(.semibold))
-                    
-                    Text("\(job.internalId) • \(job.customerName)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    
-                    if !job.type.isEmpty {
-                        Text(job.type)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.thinMaterial, in: Capsule())
-                    }
-                }
-                
-                Spacer()
-                
-                Button {
-                    resetEditInfoFields()
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.body.weight(.semibold))
-                        .padding(9)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            
-            Text("Update the job owner, statuses, customer-facing price, planned labor snapshot, and description.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .basicCard()
     }
     
     private var editInfoDetailsCard: some View {
@@ -1370,35 +1336,10 @@ extension JobDetailView {
     }
     
     private var editInfoBottomBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                Task {
-                    await saveEditInfoChanges()
-                }
-            } label: {
-                Label("Save Changes", systemImage: "checkmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            
-            Button {
-                resetEditInfoFields()
-                VM.isEdit = false
-            } label: {
-                Label("Cancel", systemImage: "xmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
+        WorkspaceEditActions(isSaving: isSavingJobInfo, cancel: {
+            resetEditInfoFields()
+            VM.isEdit = false
+        }) { Task { await saveEditInfoChanges() } }
     }
 
     private func selectedAdminId(_ companyUser: CompanyUser) -> String {
@@ -1412,12 +1353,15 @@ extension JobDetailView {
     }
     
     private func saveEditInfoChanges() async {
+        guard !isSavingJobInfo, masterDataManager.hasCompanyPermission("24") else { return }
         guard let company = masterDataManager.currentCompany else {
             VM.alertMessage = "Missing Company"
             VM.showAlert = true
             return
         }
         
+        isSavingJobInfo = true
+        defer { isSavingJobInfo = false }
         do {
             let adminId = selectedAdminId(admin)
             let hasChanges =
@@ -1566,7 +1510,7 @@ extension JobDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     
     var addTaskActionsCard: some View {
@@ -1596,7 +1540,7 @@ extension JobDetailView {
             .buttonStyle(.plain)
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     
     func addTaskActionLabel(
@@ -2368,9 +2312,10 @@ extension JobDetailView {
                 
                 VStack(alignment: .leading, spacing: 10) {
                     TextEditor(text: $VM.newComment)
+                        .scrollContentBackground(.hidden)
                         .frame(minHeight: 92)
                         .padding(8)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(WorkspaceCardBackground(light: Color(.secondarySystemGroupedBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .stroke(Color.primary.opacity(0.10), lineWidth: 1)
@@ -2485,7 +2430,7 @@ extension JobDetailView {
             .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: Color(.secondarySystemGroupedBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
@@ -3031,7 +2976,7 @@ private extension View {
     func ddCard() -> some View {
         self
             .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -3400,7 +3345,7 @@ private extension View {
     func basicCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -3491,7 +3436,7 @@ extension JobDetailView {
             .buttonStyle(.plain)
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     func plannedServiceStopRow(_ plannedStop: JobPlannedServiceStop) -> some View {
         HStack(alignment: .top, spacing: 12) {

@@ -138,13 +138,34 @@ struct AddNewServiceStop: View {
     var body: some View {
         ZStack {
             Color.listColor.ignoresSafeArea()
-            ScrollView(showsIndicators: false) { form }
-                .padding(8)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    WorkspaceCreateHeader(title: "New Service Stop", systemImage: "calendar.badge.plus")
+                    form
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+
             if VM.isLoading {
-                ProgressView().padding(8)
+                ProgressView()
+                    .padding(16)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .navigationTitle("Add New Service Stop")
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                Button(action: createServiceStop) {
+                    Label("Create Stop", systemImage: "checkmark")
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(VM.isLoading)
+            }
+        }
+        .navigationTitle("New Service Stop")
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             if let currentCompany = masterDataManager.currentCompany {
                 do { try await VM.onLoad(companyId: currentCompany.id) } catch { print(error) }
@@ -156,64 +177,65 @@ struct AddNewServiceStop: View {
     }
 }
 extension AddNewServiceStop {
-    var form: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Group {
-                HStack {
-                    Text("Employee").bold(true)
-                    Picker("Employee", selection: $VM.selectedUser) {
-                        Text("Select User").tag(CompanyUser(
-                            id: "",
-                            userId: "",
-                            userName: "",
-                            roleId: "",
-                            roleName: "",
-                            dateCreated: Date(),
-                            status: .active,
-                            workerType: .notAssigned
-                        ))
-                        ForEach(VM.companyUserList) { user in
-                            Text(user.userName).tag(user)
-                        }
+    private var form: some View {
+        VStack(spacing: 14) {
+            WorkspacePanel(title: "Schedule", systemImage: "calendar") {
+                Picker("Employee", selection: $VM.selectedUser) {
+                    Text("Select User").tag(CompanyUser(
+                        id: "",
+                        userId: "",
+                        userName: "",
+                        roleId: "",
+                        roleName: "",
+                        dateCreated: Date(),
+                        status: .active,
+                        workerType: .notAssigned
+                    ))
+                    ForEach(VM.companyUserList) { user in
+                        Text(user.userName).tag(user)
                     }
                 }
-                DatePicker("Service Date", selection: $VM.serviceDate, in: Date()..., displayedComponents: .date)
-                    .bold()
-                Button(action: {
-                    VM.showPicker.toggle()
-                }, label: {
-                    if VM.selectedCustomer.id == "" {
-                        HStack{
-                            Spacer()
-                            Text("Pick Customer")
-                            Spacer()
-                        }
-                        .modifier(AddButtonModifier())
-                    } else {
-                        HStack{
-                            Spacer()
-                            Text("\(VM.selectedCustomer.firstName) \(VM.selectedCustomer.lastName) \(VM.selectedLocation.address.streetAddress)")
-                            Spacer()
-                        }
-                        .modifier(AddButtonModifier())
-                        
-                    }
-                })
-                .sheet(isPresented: $VM.showPicker,
-                   onDismiss: {
-                    
-                },
-                   content: {
-                    CustomerAndLocationPicker(dataService: dataService, customer: $VM.selectedCustomer, location: $VM.selectedLocation)
-                })
-                HStack {
-                    Text("Description").bold(true)
-                    TextField("Description", text: $VM.description).modifier(PlainTextFieldModifier())
-                }
+                .pickerStyle(.menu)
 
-                if let currentCompany = masterDataManager.currentCompany {
+                DatePicker("Service Date", selection: $VM.serviceDate, in: Date()..., displayedComponents: .date)
+            }
+
+            WorkspacePanel(title: "Customer & Location", systemImage: "mappin.and.ellipse") {
+                Button {
+                    VM.showPicker = true
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(VM.selectedCustomer.id.isEmpty ? "Select Customer" : "\(VM.selectedCustomer.firstName) \(VM.selectedCustomer.lastName)")
+                                .font(.subheadline.weight(.semibold))
+                            if !VM.selectedLocation.id.isEmpty {
+                                Text(VM.selectedLocation.address.streetAddress)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(WorkspaceInputSurface())
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $VM.showPicker) {
+                    CustomerAndLocationPicker(dataService: dataService, customer: $VM.selectedCustomer, location: $VM.selectedLocation)
+                }
+            }
+
+            WorkspacePanel(title: "Stop Details", systemImage: "text.alignleft") {
+                TextField("Description", text: $VM.description, axis: .vertical)
+                    .lineLimit(3...6)
+                    .modifier(WorkspaceInputSurface())
+
+                if let company = masterDataManager.currentCompany {
                     CompanyServiceStopTypePickerView(
-                        companyId: currentCompany.id,
+                        companyId: company.id,
                         dataService: dataService,
                         selectedType: $VM.selectedCompanyServiceStopType,
                         useCase: .customerRelationship,
@@ -221,18 +243,18 @@ extension AddNewServiceStop {
                     )
                 }
             }
-            Button(action: {
-                Task {
-                    if let currentCompany = masterDataManager.currentCompany {
-                        do { try await VM.createServiceStop(companyId: currentCompany.id) } catch { VM.alertMessage = error.userFacingMessage; VM.showAlert = true }
-                    }
-                }
-            }) {
-                HStack { Spacer(); Text("Create Service Stop"); Spacer() }
-                    .modifier(SubmitButtonModifier())
+        }
+    }
+
+    private func createServiceStop() {
+        guard let company = masterDataManager.currentCompany else { return }
+        Task {
+            do {
+                try await VM.createServiceStop(companyId: company.id)
+            } catch {
+                VM.alertMessage = error.userFacingMessage
+                VM.showAlert = true
             }
-            .disabled(VM.isLoading)
-            .opacity(VM.isLoading ? 0.7 : 1)
         }
     }
 }

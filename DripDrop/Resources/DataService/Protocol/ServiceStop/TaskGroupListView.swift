@@ -43,17 +43,14 @@ struct TaskGroupListView: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Task Groups")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showNewTaskGroup = true
-                } label: {
-                    Label("New Task Group", systemImage: "plus")
-                }
-                .disabled(masterDataManager.currentCompany == nil)
+        .listActionDock {
+            Button { showNewTaskGroup = true } label: {
+                ListActionIcon(.add, title: "New Task Group")
             }
+            .disabled(masterDataManager.currentCompany == nil)
         }
         .sheet(isPresented: $showNewTaskGroup, onDismiss: {
             Task { await loadGroups() }

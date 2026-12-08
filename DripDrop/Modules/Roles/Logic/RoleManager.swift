@@ -116,8 +116,8 @@ final class RoleManager {
     // CRUD           CREATE
     //----------------------------------------------------
     func uploadRole(companyId:String,role : Role) async throws {
-        try roleDoc(companyId: companyId, roleId: role.id)
-            .setData(from:role, merge: true)
+        try await roleDoc(companyId: companyId, roleId: role.id)
+            .updateData(["name": role.name, "description": role.description, "permissionIdList": role.permissionIdList])
     }
     //----------------------------------------------------
     // CRUD           READ

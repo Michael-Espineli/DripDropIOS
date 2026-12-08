@@ -12,9 +12,6 @@ final class ReceiptViewModel:ObservableObject{
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //                             Variables
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    @Published private(set) var receiptItems: [Receipt] = []
-    @Published private(set) var filteredReceipts: [Receipt] = []
-
     @Published private(set) var receipt: Receipt? = nil
     
     @Published private(set) var purchaseSummary: [PurchasedItemSummary] = []
@@ -183,11 +180,6 @@ final class ReceiptViewModel:ObservableObject{
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //                             READ
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    func getAllReceipts(companyId: String) async throws{
-//        self.receiptItems = try await ReceiptManager.shared.getAllReceiptItems()
-        self.receiptItems = try await ReceiptManager.shared.getAllReceipts(companyId: companyId)
-
-    }
     func getAllBillableReceipts(startDate:Date,endDate:Date,viewBillable:Bool) async throws{
 //        self.receiptItems = try await ReceiptManager.shared.getAllReceiptItems()
 //        self.receiptItems = try await PurchasedItemsManager.shared.getAllBillableReceipts(startDate: startDate, endDate: endDate,viewBillable: viewBillable)
@@ -245,15 +237,12 @@ final class ReceiptViewModel:ObservableObject{
     //                             Functions
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-    func filterReceipts(filter:String,purchases:[Receipt]){
+    static func filterReceipts(filter: String, receipts: [Receipt]) -> [Receipt] {
         let cleanFilter = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        guard !cleanFilter.isEmpty else {
-            self.filteredReceipts = purchases
-            return
-        }
+        guard !cleanFilter.isEmpty else { return receipts }
 
-        self.filteredReceipts = purchases.filter { receipt in
+        return receipts.filter { receipt in
             let searchableValues = [
                 receipt.invoiceNum ?? "",
                 receipt.storeName ?? "",

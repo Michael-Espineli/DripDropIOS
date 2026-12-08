@@ -14,6 +14,10 @@ import CoreLocation
 import MapKit
 import FirebaseStorage
 extension ProductionDataService {
+    func updateCatalogProduct(companyId: String, productID: String, changes: [String: Any]) async throws {
+        try await GenericItemDocument(companyId: companyId, genericItemId: productID).updateData(changes)
+    }
+
     //----------------------------------------------------
     //                    Update Functions
     //----------------------------------------------------
@@ -543,21 +547,23 @@ extension ProductionDataService {
         ])
     }
     
-    func editBodyOfWater(companyId:String,bodyOfWater:BodyOfWater,updatedBodyOfWater:BodyOfWater) async throws{
-        let bodyOfWaterRef = bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id)
-        
-        
-        try await bodyOfWaterRef.updateData([
-            "gallons":updatedBodyOfWater.gallons,
-            "material":updatedBodyOfWater.material,
-            "name":updatedBodyOfWater.name
-        ])
+    func editBodyOfWater(companyId: String, bodyOfWater: BodyOfWater, updatedBodyOfWater: BodyOfWater) async throws {
+        var changes: [String: Any] = [:]
+        func change<Value: Equatable>(_ key: String, _ before: Value?, _ after: Value?) {
+            if before != after { changes[key] = after.map { $0 as Any } ?? FieldValue.delete() }
+        }
+        change("name", bodyOfWater.name, updatedBodyOfWater.name)
+        change("gallons", bodyOfWater.gallons, updatedBodyOfWater.gallons)
+        change("material", bodyOfWater.material, updatedBodyOfWater.material)
+        change("notes", bodyOfWater.notes, updatedBodyOfWater.notes)
+        change("shape", bodyOfWater.shape, updatedBodyOfWater.shape)
+        change("length", bodyOfWater.length, updatedBodyOfWater.length)
+        change("depth", bodyOfWater.depth, updatedBodyOfWater.depth)
+        change("width", bodyOfWater.width, updatedBodyOfWater.width)
+        guard !changes.isEmpty else { return }
+        try await bodyOfWaterDoc(companyId: companyId, bodyOfWaterId: bodyOfWater.id).updateData(changes)
     }
-    
- 
- 
-    
-    
+
     func updatePurchaseItem(purchaseItem:PurchasedItem,companyId: String) async throws {
         
         // Add a new document in collection "cities"

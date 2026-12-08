@@ -21,7 +21,7 @@ struct JobView: View{
     var body: some View{
         ZStack{
             VStack{
-                JobListView(dataService: dataService)
+                JobListView(dataService: dataService, initialMode: .operations)
             }
         }
         #if os(iOS)

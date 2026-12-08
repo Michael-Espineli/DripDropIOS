@@ -375,65 +375,62 @@ struct AddNewReceipt: View {
         _VM = StateObject(wrappedValue: AddNewReceiptViewModel(dataService: dataService))
     }
     
+    @State private var isSaving = false
+
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack{
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "New Receipt", systemImage: "doc.richtext")
+
                 if UIDevice.isIPhone {
-                    HStack{
-                        Picker("Type", selection: $VM.receiptScreen) {
-                            Text("Receipt").tag("receipt")
-                            Text("List Of Items").tag("listOfItems")
-                        }
-                        .pickerStyle(.segmented)
+                    Picker("Receipt Section", selection: $VM.receiptScreen) {
+                        Text("Receipt").tag("receipt")
+                        Text("Purchased Items").tag("listOfItems")
                     }
-                    .padding(.bottom,16)
-                    ScrollView{
-                        VStack{
-                            switch VM.receiptScreen {
-                            case "listOfItems":
-                                listOfItems
-                            case "receipt":
-                                receipt
-                            default:
-                                receipt
-                            }
-                        }
+                    .pickerStyle(.segmented)
+
+                    if VM.receiptScreen == "listOfItems" {
+                        listOfItems
+                    } else {
+                        receipt
                     }
                 } else {
-                    HStack{
-                        Button(action: {
-                            dismiss()
-                        }, label: {
-                            Image(systemName: "xmark")
-                                .modifier(DismissButtonModifier())
-                        })
-                        Spacer()
-                        button
-                    }
-                    .padding(8)
-                    .sheet(isPresented: $VM.addItemToReceipt,
-                           content: {
-                        ChooseLineItemView(
-                            dataService: dataService,
-                            lineItems: $VM.lineItems,
-                            addNewItem: $VM.addItemToReceipt,
-                            store: VM.store,
-                            companyUser: VM.companyUser
-                        )
-                        .presentationDetents([.medium])
-                    })
-                    ScrollView{
-                        receipt
-                            .padding(5)
-                        listOfItems
-                    }
-                    Spacer()
+                    receipt
+                    listOfItems
                 }
             }
-            .padding(5)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
-        
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                Button(action: saveReceipt) {
+                    if isSaving {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(.white)
+                            Text("Saving…")
+                        }
+                    } else {
+                        Label("Save Receipt", systemImage: "checkmark")
+                    }
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(isSaving)
+            }
+        }
+        .sheet(isPresented: $VM.addItemToReceipt) {
+            ChooseLineItemView(
+                dataService: dataService,
+                lineItems: $VM.lineItems,
+                addNewItem: $VM.addItemToReceipt,
+                store: VM.store,
+                companyUser: VM.companyUser
+            )
+            .presentationDetents([.medium])
+        }
         .task{
             if let company = masterDataManager.currentCompany{
                 do {
@@ -450,10 +447,6 @@ struct AddNewReceipt: View {
         }
         .navigationTitle("New Receipt")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackground()
-        .toolbar{
-            button
-        }
         .onChange(of: VM.lineItems, perform: { items in
             VM.getLineItemTotal(items)
         })
@@ -505,220 +498,143 @@ struct AddNewReceipt: View {
 }
 
 extension AddNewReceipt {
-    var button: some View{
-        Button(action: {
-            Task{
-                if let currentCompany = masterDataManager.currentCompany {
-                    do {
-                        try await VM.addNewReceipt(companyId: currentCompany.id)
-                    } catch {
-                        VM.alertMessage = "Failure to upload Receipt"
-                        print(VM.alertMessage)
-                        VM.showingAlert = true
-                        return
-                    }
-                }
-            }
-        },
-               label: {
-            Text("Save")
-                .modifier(SubmitButtonModifier())
-            
-        })
-    }
-    var receipt: some View {
-        VStack{
-            DatePicker("Purchase Date: ", selection: $VM.date, in: ...Date(),displayedComponents: .date)
-            
-            HStack{
-                Text("Refrence: ")
-                TextField(
-                    "Refrence",
-                    text: $VM.invoiceNum
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                
-                Spacer()
-            }
-            HStack{
-                Text("Vender: ")
-                Spacer()
-                Picker("", selection: $VM.store) {
-                    Text("Pick store").tag(Vender(id: "", address: Address(streetAddress: "", city: "", state: "", zip: "", latitude: 0, longitude: 0)))
-                    ForEach(VM.stores) {
-                        Text($0.name ?? "no Name").tag($0)
-                    }
-                }
-                Spacer()
-            }
-            HStack{
-                Text("Tech: ")
-                Spacer()
-                Picker("", selection: $VM.companyUser) {
-                    Text("Pick Tech").tag(CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active, workerType: .contractor))
-                    ForEach(VM.companyUsers) {
-                        Text(($0.userName)).tag($0)
-                    }
-                }
-                Spacer()
-            }
-            HStack{
-                Button(action: {
-                    VM.showAddFileLogic.toggle()
-                }, label: {
-                    HStack{
-                        Text("Add File")
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .modifier(UploadButtonModifier())
-                })
-                .confirmationDialog("Select Type", isPresented: self.$VM.showAddFileLogic, actions: {
-                    Button(action: {
-                        VM.pickerType = .photo
-                        VM.selectedPickerType = .photo
-                        
-                    }, label: {
-                        Text("Photo")
-                    })
-                    Button(action: {
-                        VM.pickerType = .file
-                        VM.selectedPickerType = .file
-                        
-                    }, label: {
-                        Text("File")
-                    })
-                })
-                Spacer()
-            }
-            .sheet(item: self.$VM.pickerType,onDismiss: {print("dismiss")}){ item in
-                switch item {
-                case .photo:
-                    NavigationView{
-                        ImagePicker(image: self.$VM.selectedImage)
-                    }
-                case .file:
-                    NavigationView{
-                        DocumentPicker(filePath: self.$VM.selectedDocumentUrl)
-                    }
-                default:
-                    ZStack{
-                        Text("Document Picker")
-                        NavigationView{
-                            DocumentPicker(filePath: self.$VM.selectedDocumentUrl)
-                        }
-                    }
-                }
-            }
-            ScrollView(.horizontal, showsIndicators: false, content: {
-                HStack{
-                    ForEach(VM.pdfUrlStringList,id: \.self){ receiptUrl in
-                        VStack{
-                            ImageDisplayPopUp(urlString: receiptUrl)
-                            HStack{
-                                Spacer()
-                                Button(action: {
-                                    VM.pdfUrlStringList.removeAll(where: {$0 == receiptUrl})
-                                }, label: {
-                                    Image(systemName: "trash.fill")
-                                        .modifier(DismissButtonModifier())
-                                })
-                            }
-                        }
-                        .frame(maxWidth: 150)
-                        
-                    }
-                }
-            })
-            HStack{
-                Text("SubTotal: \(PurchaseMoneyFormatter.string(fromStoredCents: VM.subTotal))")
-                Text("Tax: \(PurchaseMoneyFormatter.string(fromStoredCents: VM.tax))")
-                Text("Total: \(PurchaseMoneyFormatter.string(fromStoredCents: VM.total))")
+    private func saveReceipt() {
+        guard !isSaving, let company = masterDataManager.currentCompany else { return }
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                try await VM.addNewReceipt(companyId: company.id)
+            } catch {
+                VM.alertMessage = "Failure to upload Receipt"
+                print(VM.alertMessage)
+                VM.showingAlert = true
             }
         }
-        .background(Color.listColor)
     }
-    
-    var listOfItems : some View{
-        VStack{
-            HStack{
-                Text("Items")
-                    .font(.headline)
+
+    private var receipt: some View {
+        VStack(spacing: 14) {
+            WorkspacePanel(title: "Receipt Details", systemImage: "doc.text") {
+                DatePicker("Purchase Date", selection: $VM.date, in: ...Date(), displayedComponents: .date)
+
+                TextField("Reference", text: $VM.invoiceNum)
+                    .modifier(WorkspaceInputSurface())
+
+                Picker("Vendor", selection: $VM.store) {
+                    Text("Select Vendor").tag(Vender(
+                        id: "",
+                        address: Address(streetAddress: "", city: "", state: "", zip: "", latitude: 0, longitude: 0)
+                    ))
+                    ForEach(VM.stores) { store in
+                        Text(store.name ?? "Unnamed Vendor").tag(store)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Picker("Technician", selection: $VM.companyUser) {
+                    Text("Select Technician").tag(CompanyUser(
+                        id: "", userId: "", userName: "", roleId: "", roleName: "",
+                        dateCreated: Date(), status: .active, workerType: .contractor
+                    ))
+                    ForEach(VM.companyUsers) { user in
+                        Text(user.userName).tag(user)
+                    }
+                }
+                .pickerStyle(.menu)
             }
-            .padding(5)
-            
-            if VM.lineItems.count == 0 {
-                HStack{
-                    
-                    Spacer()
-                    Button(action: {
-                        if VM.store.id == "" {
-                            VM.alertMessage = "Please Select Store"
-                            print(VM.alertMessage)
-                            VM.showingAlert = true
-                            return
-                        }
-                        VM.addItemToReceipt = true
-                    }, label: {
-                        Text("Add First Item To Receipt")
-                            .foregroundColor(Color.basicFontText)
-                            .padding(8)
-                            .background(Color.poolBlue)
-                            .cornerRadius(8)
-                    })
-                    Spacer()
+
+            attachmentsCard
+
+            WorkspacePanel(title: "Totals", systemImage: "sum") {
+                LabeledContent("Subtotal", value: PurchaseMoneyFormatter.string(fromStoredCents: VM.subTotal))
+                LabeledContent("Tax", value: PurchaseMoneyFormatter.string(fromStoredCents: VM.tax))
+                LabeledContent("Total", value: PurchaseMoneyFormatter.string(fromStoredCents: VM.total))
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    private var attachmentsCard: some View {
+        WorkspacePanel(title: "Attachments", systemImage: "paperclip") {
+            Button {
+                VM.showAddFileLogic = true
+            } label: {
+                Label("Add File", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .confirmationDialog("Select Type", isPresented: $VM.showAddFileLogic) {
+                Button("Photo") {
+                    VM.pickerType = .photo
+                    VM.selectedPickerType = .photo
                 }
-                Spacer()
-            } else {
-                HStack{
-                    
-                    Spacer()
-                    Button(action: {
-                        if VM.store.id == "" {
-                            VM.alertMessage = "Please Select Store"
-                            print(VM.alertMessage)
-                            VM.showingAlert = true
-                            return
-                        }
-                        VM.addItemToReceipt = true
-                    }, label: {
-                        Text("Add Another")
-                            .foregroundColor(Color.basicFontText)
-                            .padding(5)
-                            .background(Color.poolBlue)
-                            .cornerRadius(5)
-                    })
-                    Spacer()
+                Button("File") {
+                    VM.pickerType = .file
+                    VM.selectedPickerType = .file
                 }
-                
-                ForEach($VM.lineItems){ line in
-                    HStack{
-                        ReceiptLineItemView(line: line)
-                        Button(action: {
-                            VM.lineItems.removeAll(where: {$0.id == line.id})
-                        }, label: {
-                            ZStack{
-                                if UIDevice.isIPhone {
-                                    Image(systemName: "circlebadge.fill")
-                                        .foregroundColor(Color.white)
-                                        .font(.title)
-                                        .overlay(
-                                            Image(systemName: "trash.fill")
-                                                .foregroundColor(Color.red)
-                                        )
-                                } else {
-                                    Image(systemName: "trash.fill")
-                                        .foregroundColor(Color.red)
+            }
+            .sheet(item: $VM.pickerType) { item in
+                switch item {
+                case .photo:
+                    NavigationView {
+                        ImagePicker(image: $VM.selectedImage)
+                    }
+                default:
+                    NavigationView {
+                        DocumentPicker(filePath: $VM.selectedDocumentUrl)
+                    }
+                }
+            }
+
+            if !VM.pdfUrlStringList.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(VM.pdfUrlStringList, id: \.self) { receiptUrl in
+                            VStack {
+                                ImageDisplayPopUp(urlString: receiptUrl)
+                                Button(role: .destructive) {
+                                    VM.pdfUrlStringList.removeAll { $0 == receiptUrl }
+                                } label: {
+                                    Label("Remove File", systemImage: "trash")
+                                        .font(.caption)
                                 }
                             }
-                        })
+                            .frame(maxWidth: 150)
+                        }
                     }
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    Divider()
                 }
-                Spacer()
+            }
+        }
+    }
+
+    private var listOfItems: some View {
+        WorkspacePanel(title: "Purchased Items", systemImage: "cart") {
+            Button {
+                guard !VM.store.id.isEmpty else {
+                    VM.alertMessage = "Please Select Store"
+                    VM.showingAlert = true
+                    return
+                }
+                VM.addItemToReceipt = true
+            } label: {
+                Label(VM.lineItems.isEmpty ? "Add First Item" : "Add Item", systemImage: "plus")
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+
+            ForEach($VM.lineItems) { line in
+                HStack {
+                    ReceiptLineItemView(line: line)
+                    Button(role: .destructive) {
+                        VM.lineItems.removeAll { $0.id == line.id }
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.red)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove item")
+                }
+                .modifier(WorkspaceInputSurface())
             }
         }
     }

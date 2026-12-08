@@ -204,7 +204,7 @@ extension Finance {
             .frame(height: 220)
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -1400,7 +1400,7 @@ extension Finance {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     func sectionHeader(_ title: String, systemImage: String) -> some View {

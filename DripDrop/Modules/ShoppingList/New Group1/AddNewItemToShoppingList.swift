@@ -127,36 +127,31 @@ struct AddNewItemToShoppingList: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    headerCard
+                    WorkspaceCreateHeader(title: "Add Shopping List Item", systemImage: "cart.badge.plus")
                     categoryCard
                     ownerCard
                     itemCard
                     notesCard
-                    submitButton
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
+                .disabled(isSubmitting)
             }
+            .scrollDismissesKeyboard(.interactively)
 
             if isLoading {
                 loadingOverlay
             }
         }
-        .navigationTitle("Add Item")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    submit()
-                    
-                } label: {
-                    Text(isSubmitting ? "Saving..." : "Submit")
-                        .font(.caption.weight(.semibold))
-                }
-                .disabled(isSubmitting)
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: isSubmitting ? nil : { dismiss() }) {
+                submitButton
             }
         }
+        .interactiveDismissDisabled(isSubmitting)
         .alert("Shopping List", isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -232,94 +227,38 @@ struct AddNewItemToShoppingList: View {
 
 extension AddNewItemToShoppingList {
 
-    private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                        .frame(width: 58, height: 58)
-
-                    Image(systemName: "cart.badge.plus")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Add Shopping Item")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Create a personal, customer, or job shopping item.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(Date(), style: .date)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                headerPill(title: type.rawValue, systemImage: categoryIcon(type))
-                headerPill(title: itemType.rawValue, systemImage: "shippingbox")
-                headerPill(title: "Qty \(quantity.isEmpty ? "-" : quantity)", systemImage: "number")
-                Spacer()
-            }
-        }
-        .addShoppingCard(material: true)
-    }
-
     private var categoryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-                title: "Category",
-                subtitle: "Choose where this item belongs.",
-                systemImage: "square.grid.2x2"
-            )
-
+        WorkspacePanel(title: "Category", systemImage: "square.grid.2x2") {
             Picker("Category", selection: $type) {
                 ForEach(ShoppingListCategory.allCases, id: \.self) { category in
                     Text(category.rawValue).tag(category)
-                }            }
+                }
+            }
             .pickerStyle(.segmented)
         }
-        .addShoppingCard()
     }
 
     private var ownerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-                title: ownerTitle,
-                subtitle: ownerSubtitle,
-                systemImage: categoryIcon(type)
-            )
-
+        WorkspacePanel(title: ownerTitle, systemImage: categoryIcon(type)) {
             switch type {
             case .customer:
                 customerPickerRow
-
             case .personal:
                 personalPickerRow
-
             case .job:
                 jobPickerRow
+
+                if !job.id.isEmpty, !job.activatesShoppingListMaterials {
+                    Text("This item stays on the job plan until the estimate is accepted.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
-        .addShoppingCard()
     }
 
     private var itemCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-                title: "Item",
-                subtitle: "Pick a product or create a custom item.",
-                systemImage: "shippingbox"
-            )
-
+        WorkspacePanel(title: "Item", systemImage: "shippingbox") {
             CreateShoppingListItemView(
                 itemType: $itemType,
                 name: $name,
@@ -329,27 +268,14 @@ extension AddNewItemToShoppingList {
                 productItem: $productItem
             )
         }
-        .addShoppingCard()
     }
 
     private var notesCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-                title: "Notes",
-                subtitle: "Optional details for the shopping item.",
-                systemImage: "note.text"
-            )
-
-            TextField(
-                "Description / notes...",
-                text: $description,
-                axis: .vertical
-            )
-            .lineLimit(3...6)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        WorkspacePanel(title: "Notes", systemImage: "note.text") {
+            TextField("Optional notes", text: $description, axis: .vertical)
+                .lineLimit(3...6)
+                .modifier(WorkspaceInputSurface())
         }
-        .addShoppingCard()
     }
 
     private var customerPickerRow: some View {
@@ -404,28 +330,18 @@ extension AddNewItemToShoppingList {
     }
 
     private var submitButton: some View {
-        Button {
-            submit()
-        } label: {
-            HStack {
-                if isSubmitting {
-                    ProgressView()
+        Button(action: submit) {
+            if isSubmitting {
+                HStack {
+                    ProgressView().tint(.white)
+                    Text("Adding Item…")
                 }
-
-                Text(isSubmitting ? "Saving Item..." : "Submit Item")
-                    .font(.subheadline.weight(.semibold))
+            } else {
+                Label("Add Item", systemImage: "checkmark")
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 13)
-            .background(
-                canSubmit
-                ? Color.accentColor.opacity(0.18)
-                : Color.primary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
         }
-        .buttonStyle(.plain)
-        .disabled(!canSubmit || isSubmitting)
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+        .disabled(isLoading || isSubmitting)
     }
 }
 
@@ -500,17 +416,16 @@ extension AddNewItemToShoppingList {
     }
 
     private func submit() {
-        guard validateBeforeSubmit() else { return }
+        guard !isLoading, !isSubmitting, validateBeforeSubmit() else { return }
+        guard let company = masterDataManager.currentCompany,
+              let user = masterDataManager.user else {
+            alertMessage = "Missing company or user."
+            showAlert = true
+            return
+        }
 
+        isSubmitting = true
         Task {
-            guard let company = masterDataManager.currentCompany,
-                  let user = masterDataManager.user else {
-                alertMessage = "Missing company or user."
-                showAlert = true
-                return
-            }
-
-            isSubmitting = true
             defer { isSubmitting = false }
 
             do {
@@ -618,37 +533,6 @@ extension AddNewItemToShoppingList {
 
 extension AddNewItemToShoppingList {
 
-    private var canSubmit: Bool {
-        if quantity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return false
-        }
-
-        switch type {
-        case .customer:
-            if customer.id == "" { return false }
-
-        case .personal:
-            if companyUser.id == "" { return false }
-
-        case .job:
-            if job.id == "" { return false }
-        }
-
-        switch itemType {
-        case .product:
-            return productItem.id != ""
-
-        case .dataBase:
-            return dataBaseItem.id != ""
-
-        case .custom:
-            return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-
-        case .chemical, .part:
-            return dataBaseItem.id != "" || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-    }
-
     private var customerDisplayName: String {
         let fullName = "\(customer.firstName) \(customer.lastName)"
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -727,21 +611,6 @@ extension AddNewItemToShoppingList {
         }
     }
 
-    private var ownerSubtitle: String {
-        switch type {
-        case .customer:
-            return "Attach this item to a customer."
-
-        case .personal:
-            return "Assign this item to a company user."
-
-        case .job:
-            return job.activatesShoppingListMaterials
-                ? "Attach this item to active job shopping work."
-                : "Attach this item to the job plan until the estimate is accepted."
-        }
-    }
-
     private func categoryIcon(_ category: ShoppingListCategory) -> String {
         switch category {
         case .customer:
@@ -759,33 +628,6 @@ extension AddNewItemToShoppingList {
 // MARK: - UI Helpers
 
 extension AddNewItemToShoppingList {
-
-    private func sectionHeader(
-        title: String,
-        subtitle: String,
-        systemImage: String
-    ) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 34, height: 34)
-                .background(.thinMaterial, in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-
-            Spacer()
-        }
-    }
 
     private func pickerButtonRow(
         title: String,
@@ -819,20 +661,9 @@ extension AddNewItemToShoppingList {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .modifier(WorkspaceInputSurface())
         }
         .buttonStyle(.plain)
-    }
-
-    private func headerPill(title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.thinMaterial, in: Capsule())
     }
 
     private var loadingOverlay: some View {
@@ -850,16 +681,5 @@ extension AddNewItemToShoppingList {
             .padding(22)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-    }
-}
-
-private extension View {
-    func addShoppingCard(material: Bool = false) -> some View {
-        self
-            .padding(16)
-            .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-            )
     }
 }

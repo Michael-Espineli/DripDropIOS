@@ -2880,11 +2880,11 @@ extension MyCompany{
 
 struct CompanyLeadSummary: Identifiable {
     let id: String
-    let serviceName: String
-    let serviceDescription: String
-    let homeownerName: String
-    let homeownerEmail: String
-    let homeownerPhone: String
+    var serviceName: String
+    var serviceDescription: String
+    var homeownerName: String
+    var homeownerEmail: String
+    var homeownerPhone: String
     let customerId: String
     let customerName: String
     let customerUserId: String
@@ -2893,12 +2893,12 @@ struct CompanyLeadSummary: Identifiable {
     let homeownerServiceLocationId: String
     let relationshipId: String
     let customerCompanyRelationshipId: String
-    let streetAddress: String
-    let city: String
-    let state: String
-    let zip: String
-    let latitude: Double?
-    let longitude: Double?
+    var streetAddress: String
+    var city: String
+    var state: String
+    var zip: String
+    var latitude: Double?
+    var longitude: Double?
     let status: String
     let source: String
     let sourceType: String
@@ -3016,10 +3016,14 @@ struct CompanyLeadsView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var searchTerm = ""
-    @State private var statusFilter = "Pending"
+    @State private var statusFilter = CompanyLeadsView.defaultStatus
     @State private var sourceFilter = "All"
+    @State private var showSearch = false
+    @State private var showFilters = false
+    @State private var showAddLead = false
     @State private var listener: ListenerRegistration?
     
+    private static let defaultStatus = "Pending"
     private let statusOptions = ["All", "Pending", "In Progress", "Completed", "Cancelled"]
     private let sourceOptions = ["All", "Customer", "Public", "Manual"]
     
@@ -3076,26 +3080,41 @@ struct CompanyLeadsView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    headerCard
                     statsGrid
-                    filtersCard
+                    resultsHeader
                     leadContent
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 16)
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Leads")
-        .searchable(text: $searchTerm, prompt: "Search leads")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    CompanyLeadEditorView(dataService: dataService)
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Add Lead")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search leads", text: $searchTerm)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
             }
+        }
+        .listActionDock {
+            Button { showFilters = true } label: {
+                ListActionIcon(.filter, isSelected: showFilters || filtersChanged, title: "Filter Leads")
+            }
+            Button { showAddLead = true } label: {
+                ListActionIcon(.add, title: "Add Lead")
+            }
+            Button { showSearch.toggle() } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Leads")
+            }
+        }
+        .sheet(isPresented: $showFilters) {
+            filterSheet
+        }
+        .sheet(isPresented: $showAddLead) {
+            CompanyLeadEditorView(dataService: dataService)
         }
         .onAppear {
             startListening()
@@ -3109,37 +3128,6 @@ struct CompanyLeadsView: View {
         })
     }
 
-    private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Leads")
-                        .font(.title2.weight(.bold))
-
-                    Text("Manage and track incoming homeowner service requests.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-
-                NavigationLink {
-                    CompanyLeadEditorView(dataService: dataService)
-                } label: {
-                    Label("Add Lead", systemImage: "person.crop.circle.badge.plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .leadCardStyle()
-    }
-
     private var statsGrid: some View {
         LazyVGrid(columns: statColumns, spacing: 10) {
             leadStat(title: "Pending", value: pendingCount, status: "Pending", systemImage: "clock", tint: .poolBlue)
@@ -3149,31 +3137,70 @@ struct CompanyLeadsView: View {
         }
     }
 
-    private var filtersCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                LeadFilterMenu(
-                    title: "Status",
-                    systemImage: "line.3.horizontal.decrease.circle",
-                    selection: $statusFilter,
-                    options: statusOptions,
-                    tintForOption: { $0 == "All" ? .poolBlue : leadStatusColor($0) }
-                )
-
-                LeadFilterMenu(
-                    title: "Source",
-                    systemImage: "square.and.arrow.down.on.square",
-                    selection: $sourceFilter,
-                    options: sourceOptions,
-                    tintForOption: { $0 == "All" ? .poolBlue : leadSourceColor($0) }
-                )
+    private var resultsHeader: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                WorkspaceSectionHeading(title: statusFilter == "All" ? "All Leads" : "\(statusFilter) Leads", systemImage: "list.bullet")
+                if sourceFilter != "All" {
+                    Text("Source: \(sourceFilter)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            Text("\(filteredLeads.count) visible lead\(filteredLeads.count == 1 ? "" : "s")")
-                .font(.caption.weight(.medium))
-                .foregroundColor(.secondary)
+            Spacer(minLength: 0)
+
+            Text(filteredLeads.count.formatted())
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("\(filteredLeads.count) leads")
         }
-        .leadCardStyle()
+        .modifier(WorkspacePanelSurface())
+    }
+
+    private var filtersChanged: Bool {
+        statusFilter != Self.defaultStatus || sourceFilter != "All"
+    }
+
+    private var filterSheet: some View {
+        DripDropFilterSheet(
+            title: "Lead Filters",
+            isPresented: $showFilters,
+            isResetDisabled: !filtersChanged,
+            onReset: {
+                statusFilter = Self.defaultStatus
+                sourceFilter = "All"
+            }
+        ) {
+            DripDropFilterSummaryCard(
+                title: "\(filteredLeads.count) leads showing",
+                subtitle: statusFilter == "All" ? "All statuses" : statusFilter,
+                systemImage: "person.crop.circle",
+                tint: .orange
+            )
+
+            DripDropFilterSection(title: "Status & Source", systemImage: "line.3.horizontal.decrease", tint: .orange) {
+                filterMenu(title: "Status", systemImage: "checklist", selection: $statusFilter, options: statusOptions)
+                filterMenu(title: "Source", systemImage: "square.and.arrow.down.on.square", selection: $sourceFilter, options: sourceOptions)
+            }
+        }
+    }
+
+    private func filterMenu(title: String, systemImage: String, selection: Binding<String>, options: [String]) -> some View {
+        DripDropFilterMenuRow(
+            title: title,
+            selectionTitle: selection.wrappedValue,
+            systemImage: systemImage,
+            tint: .orange
+        ) {
+            ForEach(options, id: \.self) { option in
+                Button {
+                    selection.wrappedValue = option
+                } label: {
+                    Label(option, systemImage: selection.wrappedValue == option ? "checkmark" : "circle")
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -3186,7 +3213,7 @@ struct CompanyLeadsView: View {
                     .foregroundColor(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 180)
-            .leadCardStyle()
+            .modifier(WorkspacePanelSurface())
         } else if let errorMessage {
             emptyState(
                 title: "Could not load leads",
@@ -3262,7 +3289,10 @@ struct CompanyLeadsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .background(isSelected ? tint.opacity(0.08) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                WorkspaceCardBackground(light: isSelected ? tint.opacity(0.08) : Color(.secondarySystemBackground)),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(isSelected ? tint.opacity(0.5) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.4 : 1)
@@ -3291,7 +3321,7 @@ struct CompanyLeadsView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 180)
-        .leadCardStyle()
+        .modifier(WorkspacePanelSurface())
     }
 
     private func isRecentCompletion(_ date: Date?) -> Bool {
@@ -3327,74 +3357,6 @@ struct CompanyLeadsView: View {
                     .sorted(by: { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }) ?? []
                 isLoading = false
             }
-    }
-}
-
-struct LeadFilterMenu: View {
-    let title: String
-    let systemImage: String
-    @Binding var selection: String
-    let options: [String]
-    let tintForOption: (String) -> Color
-
-    private var tint: Color {
-        tintForOption(selection)
-    }
-
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.self) { option in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        selection = option
-                    }
-                } label: {
-                    HStack {
-                        Text(option)
-
-                        if option == selection {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: systemImage)
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(tint)
-                    .frame(width: 30, height: 30)
-                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(.secondary)
-
-                    Text(selection)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundColor(.secondary)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(tint.opacity(0.22), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title) filter")
-        .accessibilityValue(selection)
     }
 }
 
@@ -3459,13 +3421,14 @@ struct CompanyLeadRowCard: View {
                 }
             }
         }
-        .leadCardStyle()
+        .modifier(WorkspacePanelSurface())
     }
 }
 
 struct CompanyLeadDetailView: View {
     let dataService: any ProductionDataServiceProtocol
-    let lead: CompanyLeadSummary
+    @State private var lead: CompanyLeadSummary
+    @State private var showEdit = false
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
 
@@ -3478,7 +3441,7 @@ struct CompanyLeadDetailView: View {
 
     init(dataService: any ProductionDataServiceProtocol, lead: CompanyLeadSummary) {
         self.dataService = dataService
-        self.lead = lead
+        _lead = State(initialValue: lead)
         _selectedStatus = State(initialValue: lead.status)
         _savedStatus = State(initialValue: lead.status)
     }
@@ -3500,15 +3463,16 @@ struct CompanyLeadDetailView: View {
                 .padding(.vertical, 16)
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Lead")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    CompanyLeadEditorView(dataService: dataService, lead: lead)
-                } label: {
-                    Label("Edit", systemImage: "pencil")
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                WorkspaceEditButton { showEdit = true }
             }
+        }
+        .sheet(isPresented: $showEdit) {
+            CompanyLeadEditorView(dataService: dataService, lead: lead) { updated in lead = updated }
         }
         .alert("Lead Update", isPresented: alertBinding) {
             Button("OK", role: .cancel) {
@@ -3551,14 +3515,11 @@ struct CompanyLeadDetailView: View {
                 }
             }
         }
-        .leadCardStyle()
+        .modifier(WorkspacePanelSurface())
     }
 
     private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Status", systemImage: "slider.horizontal.3")
-                .font(.headline.weight(.semibold))
-
+        WorkspacePanel(title: "Status", systemImage: "slider.horizontal.3") {
             Picker("Status", selection: $selectedStatus) {
                 ForEach(statusOptions, id: \.self) { status in
                     Text(status).tag(status)
@@ -3576,51 +3537,35 @@ struct CompanyLeadDetailView: View {
                 }
             }
         }
-        .leadCardStyle()
     }
 
     private var requestCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Shared Description", systemImage: "text.alignleft")
-                .font(.headline.weight(.semibold))
-
+        WorkspacePanel(title: "Shared Description", systemImage: "text.alignleft") {
             Text(lead.serviceDescription.isEmpty ? "No description provided." : lead.serviceDescription)
                 .font(.body)
                 .foregroundColor(lead.serviceDescription.isEmpty ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .leadCardStyle()
     }
 
     private var homeownerCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Homeowner", systemImage: "person.fill")
-                .font(.headline.weight(.semibold))
-
+        WorkspacePanel(title: "Homeowner", systemImage: "person.fill") {
             detailRow("Name", lead.homeownerName)
             detailRow("Phone", lead.homeownerPhone)
             detailRow("Email", lead.homeownerEmail)
         }
-        .leadCardStyle()
     }
 
     private var addressCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Service Location", systemImage: "mappin.and.ellipse")
-                .font(.headline.weight(.semibold))
-
+        WorkspacePanel(title: "Service Location", systemImage: "mappin.and.ellipse") {
             Text(lead.fullAddress.isEmpty ? "No service location saved." : lead.fullAddress)
                 .font(.subheadline)
                 .foregroundColor(lead.fullAddress.isEmpty ? .secondary : .primary)
         }
-        .leadCardStyle()
     }
 
     private var linkCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Customer Link", systemImage: "link")
-                .font(.headline.weight(.semibold))
-
+        WorkspacePanel(title: "Customer Link", systemImage: "link") {
             detailRow(lead.connectionLabel, lead.connectionDetail)
 
             if lead.hasLinkedCustomer {
@@ -3642,7 +3587,6 @@ struct CompanyLeadDetailView: View {
                 .buttonStyle(.plain)
             }
         }
-        .leadCardStyle()
     }
 
     private var alertBinding: Binding<Bool> {
@@ -3705,6 +3649,7 @@ struct CompanyLeadDetailView: View {
 struct CompanyLeadEditorView: View {
     let dataService: any ProductionDataServiceProtocol
     let lead: CompanyLeadSummary?
+    let onSaved: (CompanyLeadSummary) -> Void
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
@@ -3723,9 +3668,11 @@ struct CompanyLeadEditorView: View {
     @State private var isSubmitting = false
     @State private var alertMessage: String?
 
-    init(dataService: any ProductionDataServiceProtocol, lead: CompanyLeadSummary? = nil) {
+    init(dataService: any ProductionDataServiceProtocol, lead: CompanyLeadSummary? = nil,
+         onSaved: @escaping (CompanyLeadSummary) -> Void = { _ in }) {
         self.dataService = dataService
         self.lead = lead
+        self.onSaved = onSaved
 
         _serviceName = State(initialValue: lead?.serviceName == "Lead Request" ? "" : lead?.serviceName ?? "")
         _serviceDescription = State(initialValue: lead?.serviceDescription ?? "")
@@ -3745,18 +3692,32 @@ struct CompanyLeadEditorView: View {
             Color.listColor.ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     formHeader
                     requestSection
                     homeownerSection
                     serviceLocationSection
-                    actionSection
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
+                .disabled(isSubmitting)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if lead != nil {
+                WorkspaceEditActions(isSaving: isSubmitting, cancel: { dismiss() }) { Task { await saveLead() } }
+            } else {
+                WorkspaceCreateActionBar(cancel: isSubmitting ? nil : { dismiss() }) {
+                    submitButton
+                }
             }
         }
-        .navigationTitle(lead == nil ? "Add Lead" : "Edit Lead")
+        .interactiveDismissDisabled(isSubmitting)
+        .toolbar(.hidden, for: .navigationBar)
         .alert("Lead", isPresented: alertBinding) {
             Button("OK", role: .cancel) {
                 alertMessage = nil
@@ -3767,54 +3728,47 @@ struct CompanyLeadEditorView: View {
     }
 
     private var formHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(lead == nil ? "Add New Lead" : "Edit Lead")
-                .font(.title2.weight(.bold))
-
-            Text(lead == nil ? "Add a manual lead to your marketing list." : "Update this lead before the next sales step.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-        }
-        .leadCardStyle()
+        WorkspaceCreateHeader(
+            title: lead == nil ? "Add Lead" : "Edit Lead",
+            systemImage: lead == nil ? "person.crop.circle.badge.plus" : "pencil",
+            subtitle: lead?.homeownerName
+        )
     }
 
     private var requestSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Lead Info", systemImage: "doc.text")
-
+        WorkspacePanel(title: lead == nil ? "Lead Info" : "Shared Description", systemImage: "doc.text") {
             LeadTextField(title: "Service Name", text: $serviceName, required: true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Shared Description")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.secondary)
+                HStack(spacing: 3) {
+                    Text(lead == nil ? "Shared Description" : "Description")
+                    Text("*").foregroundStyle(Color.poolRed)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
-                TextEditor(text: $serviceDescription)
-                    .frame(minHeight: 180)
-                    .padding(8)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.primary.opacity(0.10), lineWidth: 1)
-                    )
+                TextField("Describe the requested service", text: $serviceDescription, axis: .vertical)
+                    .font(.subheadline)
+                    .lineLimit(3...6)
+                    .submitLabel(.return)
+                    .modifier(WorkspaceInputSurface())
+                    .accessibilityLabel("Shared Description")
+                    .accessibilityHint("Required")
             }
         }
-        .leadCardStyle()
     }
 
     private var homeownerSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Homeowner", systemImage: "person")
+        WorkspacePanel(title: "Homeowner", systemImage: "person") {
             LeadTextField(title: "Name", text: $homeownerName, required: true)
             LeadTextField(title: "Phone", text: $homeownerPhone, keyboardType: .phonePad)
             LeadTextField(title: "Email", text: $homeownerEmail, keyboardType: .emailAddress, textInputAutocapitalization: .never)
         }
-        .leadCardStyle()
     }
 
     private var serviceLocationSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Service Location", systemImage: "mappin.and.ellipse")
+        WorkspacePanel(title: "Service Location", systemImage: "mappin.and.ellipse") {
             LeadTextField(title: "Street Address", text: $streetAddress)
             LeadTextField(title: "City", text: $city)
 
@@ -3828,41 +3782,25 @@ struct CompanyLeadEditorView: View {
                 LeadTextField(title: "Longitude", text: $longitude, keyboardType: .decimalPad)
             }
         }
-        .leadCardStyle()
     }
 
-    private var actionSection: some View {
-        VStack(spacing: 10) {
-            Button {
-                Task {
-                    await saveLead()
-                }
-            } label: {
+    private var submitButton: some View {
+        Button {
+            Task {
+                await saveLead()
+            }
+        } label: {
+            if isSubmitting {
                 HStack {
-                    if isSubmitting {
-                        ProgressView()
-                            .tint(.white)
-                    }
-
-                    Text(isSubmitting ? "Saving Lead..." : lead == nil ? "Add Lead" : "Save Lead")
-                        .font(.subheadline.weight(.semibold))
+                    ProgressView().tint(.white)
+                    Text("Saving Lead...")
                 }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                Label(lead == nil ? "Add Lead" : "Save Lead", systemImage: "checkmark")
             }
-            .buttonStyle(.plain)
-            .disabled(isSubmitting)
-
-            Button("Cancel") {
-                dismiss()
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundColor(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
         }
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+        .disabled(isSubmitting)
     }
 
     private var alertBinding: Binding<Bool> {
@@ -3874,11 +3812,6 @@ struct CompanyLeadEditorView: View {
                 }
             }
         )
-    }
-
-    private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.headline.weight(.semibold))
     }
 
     @MainActor
@@ -3920,7 +3853,7 @@ struct CompanyLeadEditorView: View {
 
             let db = Firestore.firestore()
 
-            if let lead {
+            if var lead {
                 var updatePayload = leadPayload
                 updatePayload["updatedAt"] = FieldValue.serverTimestamp()
 
@@ -3928,6 +3861,18 @@ struct CompanyLeadEditorView: View {
                     .collection("homeownerServiceRequests")
                     .document(lead.id)
                     .updateData(updatePayload)
+                lead.serviceName = cleanServiceName
+                lead.serviceDescription = cleanDescription
+                lead.homeownerName = cleanHomeowner
+                lead.homeownerEmail = homeownerEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.homeownerPhone = homeownerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.streetAddress = streetAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.state = state.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.zip = zip.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.latitude = firestoreNumber(latitude) as? Double
+                lead.longitude = firestoreNumber(longitude) as? Double
+                onSaved(lead)
             } else {
                 let newLeadId = "hosr_\(UUID().uuidString)"
                 let user = masterDataManager.user
@@ -4009,13 +3954,7 @@ struct LeadTextField: View {
                 .keyboardType(keyboardType)
                 .textInputAutocapitalization(textInputAutocapitalization)
                 .autocorrectionDisabled(keyboardType == .emailAddress)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 1)
-                )
+                .modifier(WorkspaceInputSurface())
         }
     }
 }
@@ -4057,19 +3996,6 @@ private func leadSourceColor(_ source: String) -> Color {
         return .orange
     default:
         return .teal
-    }
-}
-
-private extension View {
-    func leadCardStyle() -> some View {
-        self
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
     }
 }
 

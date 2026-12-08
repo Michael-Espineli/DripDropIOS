@@ -1068,8 +1068,7 @@ struct ScheduleServiceStopView: View {
                     tasksCard
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
 
@@ -1077,7 +1076,8 @@ struct ScheduleServiceStopView: View {
                 loadingOverlay
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             scheduleButtonBar
         }
         .sheet(isPresented: $VM.showCompanyUserSelector) {
@@ -1260,7 +1260,7 @@ extension ScheduleServiceStopView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var serviceStopTypeCard: some View {
@@ -1294,7 +1294,7 @@ extension ScheduleServiceStopView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var resolvedCompanyId: String {
@@ -1383,70 +1383,13 @@ extension ScheduleServiceStopView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     
     
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(isEditingScheduledStop ? "Edit Service Stop" : "Schedule Service Stop")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text(customerName)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 8) {
-                VStack{
-                    Label(fullDate(date: VM.serviceDate), systemImage: "calendar")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                    
-                        if VM.selectedUser.id != "" {
-                            Label(VM.selectedUser.userName, systemImage: "person.crop.circle")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(.thinMaterial, in: Capsule())
-                        }
-                }
-                VStack{
-                    Label("\(VM.selectedJobTaskList.count) Selected", systemImage: "checklist")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(.thinMaterial, in: Capsule())
-                }
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        WorkspaceCreateHeader(title: isEditingScheduledStop ? "Edit Service Stop" : "Schedule Service Stop",
+                              systemImage: "calendar.badge.clock", subtitle: customerName)
     }
 
     var detailsCard: some View {
@@ -1489,7 +1432,7 @@ extension ScheduleServiceStopView {
             )
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var routeSnapshotCard: some View {
@@ -1538,7 +1481,7 @@ extension ScheduleServiceStopView {
 //                }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var tasksCard: some View {
@@ -1582,7 +1525,7 @@ extension ScheduleServiceStopView {
             .buttonStyle(.plain)
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -1591,42 +1534,21 @@ extension ScheduleServiceStopView {
 extension ScheduleServiceStopView {
 
     var scheduleButtonBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.35)
-
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        Group {
+            if isEditingScheduledStop {
+                WorkspaceEditActions(isSaving: VM.isLoading, cancel: { dismiss() }, save: scheduleServiceStop)
+            } else {
+                WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                    Button(action: scheduleServiceStop) {
+                        Label("Schedule", systemImage: "checkmark")
+                    }
+                    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                    .disabled(VM.isLoading)
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    scheduleServiceStop()
-                } label: {
-                    Label(isEditingScheduledStop ? "Update" : "Schedule", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(VM.isLoading)
-                .opacity(VM.isLoading ? 0.55 : 1)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            .background(.regularMaterial)
         }
     }
-    
+
     func scheduleServiceStop() {
         Task {
             if let currentCompany = masterDataManager.currentCompany {
@@ -2046,7 +1968,7 @@ extension ScheduleServiceStopView {
                         }
                     }
                     .padding(16)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 14) {
                         sectionHeader("Time & Distance", systemImage: "clock")
@@ -2084,7 +2006,7 @@ extension ScheduleServiceStopView {
                         }
                     }
                     .padding(16)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .padding(14)
             }

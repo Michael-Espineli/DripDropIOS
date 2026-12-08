@@ -56,16 +56,10 @@ struct CustomerProfileView: View {
                 CustomerProfileEditView(dataService: dataService, customer: customer)
             }
         })
-        .toolbar{
-            ToolbarItem(placement: .navigationBarTrailing){
-                if let role = masterDataManager.role {
-                    if masterDataManager.hasCompanyPermission("14") {
-                        Button(action: {
-                            showEditView.toggle()
-                        }, label: {
-                            Text("Edit")
-                        })
-                    }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if customer != nil, masterDataManager.hasCompanyPermission("14") {
+                    WorkspaceEditButton { showEditView = true }
                 }
             }
         }
@@ -301,7 +295,7 @@ extension CustomerProfileView {
             content()
         }
         .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -353,81 +347,59 @@ extension CustomerProfileView {
     }
 
     private func inviteSheet(_ customer: Customer) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Image(systemName: "paperplane.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 34, height: 34)
-                    .background(Color.poolBlue.opacity(0.13), in: Circle())
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Invite Customer", systemImage: "paperplane")
 
-                Text("Invite Customer")
-                    .font(.headline.weight(.semibold))
+                WorkspacePanel(title: "Invite Code", systemImage: "key") {
+                    HStack {
+                        Text(customer.linkedInviteId)
+                            .font(.subheadline.weight(.semibold).monospaced())
+                            .textSelection(.enabled)
 
-                Spacer()
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Invite Code")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    Text(customer.linkedInviteId)
-                        .font(.subheadline.weight(.semibold))
-                        .textSelection(.enabled)
-                }
-
-                Spacer()
+                        Spacer()
 
 #if os(iOS)
-                Button {
-                    UIPasteboard.general.setValue("\(customer.linkedInviteId)",forPasteboardType: UTType.plainText.identifier)
-                    alertMessage = "Invite Code Copied"
-                    showAlert.toggle()
-                } label: {
-                    Image(systemName: "doc.on.doc.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.poolBlue)
-                        .frame(width: 32, height: 32)
-                        .background(Color.poolBlue.opacity(0.12), in: Circle())
-                }
-                .buttonStyle(.plain)
+                        Button {
+                            UIPasteboard.general.setValue(customer.linkedInviteId, forPasteboardType: UTType.plainText.identifier)
+                            alertMessage = "Invite Code Copied"
+                            showAlert.toggle()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.poolBlue)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Copy invite code")
 #endif
-            }
-            .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            if let phone = customer.phoneNumber, !phone.isEmpty {
-                inviteToggleRow(title: "Phone: \(phone)", type: "Phone", systemImage: "phone.fill")
-            }
-
-            inviteToggleRow(title: "Email: \(customer.email)", type: "Email", systemImage: "envelope.fill")
-
-            Spacer()
-
-            Button {
-                alertMessage = "Invite Sent"
-                showAlert.toggle()
-                showInviteLinkedCustomer.toggle()
-            } label: {
-                HStack {
-                    Image(systemName: "paperplane.fill")
-                    Text("Send Invite")
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                    }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                WorkspacePanel(title: "Delivery", systemImage: "paperplane") {
+                    if let phone = customer.phoneNumber, !phone.isEmpty {
+                        inviteToggleRow(title: phone, type: "Phone", systemImage: "phone.fill")
+                    }
+                    inviteToggleRow(title: customer.email, type: "Email", systemImage: "envelope.fill")
+                }
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
-        .padding(16)
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { showInviteLinkedCustomer = false }) {
+                Button {
+                    alertMessage = "Invite Sent"
+                    showAlert.toggle()
+                    showInviteLinkedCustomer = false
+                } label: {
+                    Label("Send Invite", systemImage: "paperplane.fill")
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+            }
+        }
         .presentationDetents([.medium, .large])
     }
 
@@ -446,20 +418,24 @@ extension CustomerProfileView {
                     .frame(width: 28, height: 28)
                     .background(Color.poolBlue.opacity(0.10), in: Circle())
 
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(type)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(title.isEmpty ? "No \(type.lowercased()) on file" : title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
 
                 Spacer()
 
                 Image(systemName: selectedInviteTypes.contains(type) ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selectedInviteTypes.contains(type) ? Color.poolGreen : Color.secondary)
             }
-            .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .modifier(WorkspaceInputSurface())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedInviteTypes.contains(type) ? .isSelected : [])
     }
 
     private func customerAddressLine(_ customer: Customer) -> String {
@@ -511,68 +487,9 @@ extension CustomerProfileView {
                             })
                             .sheet(isPresented: $showInviteLinkedCustomer, onDismiss: {
                                 selectedInviteTypes = []
-                            }, content: {
-                                VStack(spacing:16){
-                                    HStack{
-                                        Text("Invite Code: ")
-                                            .font(.headline)
-#if os(iOS)
-                                        Button(action: {
-                                            UIPasteboard.general.setValue("\(customer.linkedInviteId)",forPasteboardType: UTType.plainText.identifier)
-                                            alertMessage = "Invite Code Copied"
-                                            showAlert.toggle()
-                                            
-                                        }, label: {
-                                            Image(systemName: "square.fill.on.square.fill")
-                                        })
-#endif
-                                    }
-                                    Text(customer.linkedInviteId)
-                                        .textSelection(.enabled)
-                                    if let phone = customer.phoneNumber {
-                                        HStack{
-                                            Text("Phone: \(phone)")
-                                            Button(action: {
-                                                if selectedInviteTypes.contains("Phone") {
-                                                    selectedInviteTypes.removeAll(where: {$0 == "Phone"})
-                                                } else {
-                                                    selectedInviteTypes.append("Phone")
-                                                }
-                                            }, label: {
-                                                Image(systemName: selectedInviteTypes.contains("Phone") ? "checkmark.square.fill" : "square")
-                                                    .font(.headline)
-                                            })
-                                            Spacer()
-                                        }
-                                    }
-                                    HStack{
-                                        Text("Email: \(customer.email)")
-                                        Button(action: {
-                                            if selectedInviteTypes.contains("Email") {
-                                                selectedInviteTypes.removeAll(where: {$0 == "Email"})
-                                            } else {
-                                                selectedInviteTypes.append("Email")
-                                            }
-                                        }, label: {
-                                            Image(systemName: selectedInviteTypes.contains("Email") ? "checkmark.square.fill" : "square")
-                                                .font(.headline)
-                                        })
-                                        Spacer()
-                                    }
-                                    Spacer()
-                                    Button(action: {
-                                        alertMessage = "Invite Sent"
-                                        showAlert.toggle()
-                                        showInviteLinkedCustomer.toggle()
-                                    }, label: {
-                                        Text("Send Invite")
-                                            .modifier(AddButtonModifier())
-                                    })
-                                    .padding(16)
-                                
-                                }
-                                
-                            })
+                            }) {
+                                inviteSheet(customer)
+                            }
                         }
                     }
                     Rectangle()

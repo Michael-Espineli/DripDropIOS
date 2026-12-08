@@ -128,6 +128,7 @@ struct CustomerDetailView: View {
             .clipped()
 
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle(customer.map { customerDisplayName($0) } ?? "Customer")
         .font(.system(.body , design: .rounded))
         .navigationBarTitleDisplayMode(.inline)
@@ -238,83 +239,12 @@ extension CustomerDetailView {
         .padding(.horizontal, 14)
     }
 
-    var sectionTitles:some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(customerDetailViewEnum.allCases) { screen in
-                    customerDetailTabButton(screen)
-                }
+    var sectionTitles: some View {
+        WorkspaceDetailTabBar {
+            ForEach(customerDetailViewEnum.allCases) { screen in
+                customerDetailTabButton(screen)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
         }
-        .background(.regularMaterial)
-
-        /*
-        VStack{
-            ScrollView(.vertical, showsIndicators: false){
-                HStack(spacing: 0){
-                    
-                    Button(action: {
-                        viewType = .profile
-                    }, label: {
-                        if viewType == .profile {
-                            Image(systemName: "person.circle")
-                                .modifier(BlueButtonModifier())
-                        } else {
-                            Image(systemName: "person.circle")
-                                .modifier(ListButtonModifier())
-                        }
-                    })
-                    
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack{
-                            ForEach(customerDetailViewEnum.allCases){ screen in
-                                if screen != .profile {
-                                    if screen != viewType {
-                                        Button(action: {
-                                            viewType = screen
-                                        }, label: {
-                                            HStack{
-                                                Text(screen.title)
-                                            }
-                                            .modifier(ListButtonModifier())
-                                        })
-                                    } else {
-                                        Button(action: {
-                                            viewType = screen
-                                        }, label: {
-                                            HStack{
-                                                Text(screen.title)
-                                            }
-                                            .modifier(BlueButtonModifier())
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                        .padding(EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 0))
-                    }
-                    .padding(.leading,8)
-                    .overlay(
-                        HStack{
-                            LinearGradient(colors: [
-                                Color.listColor,
-                                Color.listColor.opacity(0.5),
-                                Color.clear
-                            ],
-                                           startPoint: .leading,
-                                           endPoint: .trailing)
-                            .frame(width: 20)
-                            Spacer()
-                        }
-                    )
-                }
-            }
-            Rectangle()
-                .frame(height: 1)
-        }
-         */
     }
 
     private func customerDetailTabButton(_ screen: customerDetailViewEnum) -> some View {
@@ -342,20 +272,8 @@ extension CustomerDetailView {
                 }
 
                 Text(screen.title)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
-            )
+            .modifier(WorkspaceDetailTabStyle(isSelected: isSelected))
         }
         .buttonStyle(.plain)
     }

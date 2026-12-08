@@ -195,46 +195,8 @@ final class DatabaseManager {
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //Editing the Database Items
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    func updateDataBaseItem(
-        dataBaseItem:DataBaseItem,
-        companyId: String,
-        name:String,
-        rate:Double,
-        category:DataBaseItemCategory,
-        description:String,
-        sku:String,
-        billable:Bool,
-        color:String,
-        size:String,
-        sellPrice:Double,
-        UOM:UnitOfMeasurment,
-        subCategory:DataBaseItemSubCategory,
-        tracking:String
-    ) throws {
-        let itemRef = DataBaseDocument(dataBaseId: dataBaseItem.id, companyId: companyId)
-        // Set the "capital" field of the city 'DC'
-        itemRef.updateData([
-            "name":name,
-            "rate":rate,
-            "category":category.rawValue,
-            "description":description,
-            "dateUpdated":Date(),
-            "billable":billable,
-            "color":color,
-            "size":size,
-            "sellPrice":sellPrice,
-            "UOM":UOM.rawValue,
-            "subCategory":subCategory.rawValue,
-            "tracking":tracking,
-            "sku":sku,
-
-        ]) { err in
-            if let err = err {
-                print("Error updating document: \(err)")
-            } else {
-                print("Document successfully updated")
-            }
-        }
+    func updateDataBaseItem(companyId: String, itemID: String, changes: [String: Any]) async throws {
+        try await DataBaseDocument(dataBaseId: itemID, companyId: companyId).updateData(changes)
     }
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

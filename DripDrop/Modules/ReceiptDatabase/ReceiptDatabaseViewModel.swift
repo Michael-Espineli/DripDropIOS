@@ -372,25 +372,8 @@ final class ReceiptDatabaseViewModel:ObservableObject{
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //Data Base Item Editer
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    func updateDataBaseItem(
-        dataBaseItem:DataBaseItem,
-        companyId: String,
-        name:String,
-        rate:Double,
-        category:DataBaseItemCategory,
-        description:String,
-        sku:String,
-        billable:Bool,
-        color:String,
-        size:String,
-        sellPrice:Double,
-        UOM:UnitOfMeasurment,
-        subCategory:DataBaseItemSubCategory,
-        tracking:String
-    ) async throws {
-        //DEVELOPER MAYBE DO SOME DATA VALIDATION OR
-        try await DatabaseManager.shared.updateDataBaseItem(dataBaseItem: dataBaseItem, companyId: companyId, name: name, rate: rate, category: category, description: description, sku: sku, billable: billable, color: color, size: size,sellPrice: sellPrice,UOM: UOM,subCategory:subCategory, tracking: tracking)
-
+    func updateDataBaseItem(companyId: String, itemID: String, changes: [String: Any]) async throws {
+        try await DatabaseManager.shared.updateDataBaseItem(companyId: companyId, itemID: itemID, changes: changes)
     }
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //Export database Items

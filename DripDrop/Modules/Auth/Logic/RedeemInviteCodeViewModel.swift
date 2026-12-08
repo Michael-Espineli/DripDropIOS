@@ -24,7 +24,7 @@ final class RedeemInviteCodeViewModel:ObservableObject{
     @Published var confirmPassword:String = ""
     @Published var firstName:String = ""
     @Published var lastName:String = ""
-    @Published var inviteCode:String = "043917E4-362E-4A02-8FD9-ABD0764759E0"
+    @Published var inviteCode:String = ""
     @Published var company:String = ""
     @Published var companyId:String = ""
     @Published var loggedin:Bool = false

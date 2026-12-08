@@ -647,7 +647,7 @@
                     .foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(.background.opacity(0.45), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle().opacity(0.45)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
 
         func sectionHeader(_ title: String, systemImage: String) -> some View {

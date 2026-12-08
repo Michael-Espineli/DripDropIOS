@@ -11,27 +11,33 @@ struct ReceiptListView: View {
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
 
-    @StateObject private var receiptVM = ReceiptViewModel()
-    @StateObject private var settingsViewModel = SettingsViewModel(dataService: ProductionDataService())
+    @State private var startViewingDate = ReceiptListView.defaultStartDate
+    @State private var endViewingDate = Date()
+    @State private var useDateFilter = false
+    @State private var appliedDateRange: DateInterval?
+    @State private var selectedVendor: String?
+    @State private var showFilters = false
+    @State private var showAddNew = false
+    @State private var showSearch = false
+    @State private var searchTerm = ""
+    @State private var loadedReceipts: [Receipt] = []
+    @State private var loadedScope: ReceiptScope?
+    @State private var loadID = UUID()
+    @State private var isLoading = false
+    @State private var loadError: String?
 
-    @State var showSignInView: Bool = false
-    @State var user: DBUser = DBUser(id: "", email: "", firstName: "", lastName: "", exp: 0, recentlySelectedCompany: "")
-    @State private var showEditView: Bool = false
-    @State private var showDetailsView: Bool = false
+    private struct ReceiptScope: Hashable {
+        let companyID: String?
+        let dateRange: DateInterval?
+    }
 
-    @State var startViewingDate: Date = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
-    @State var endViewingDate: Date = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+    private var receiptScope: ReceiptScope {
+        ReceiptScope(companyID: masterDataManager.currentCompany?.id, dateRange: appliedDateRange)
+    }
 
-    @State var viewBillable = true
-    @State var viewNonBillable = true
-    @State var viewInvoiced = true
-    @State var viewNoneInvoiced = true
-    @State var showSummary = false
-    @State var showFilerOptions = false
-    @State var showAddNew = false
-    @State var showSearch = false
-    @State var searchTerm: String = ""
-    @State var receiptList: [Receipt] = []
+    private static var defaultStartDate: Date {
+        Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+    }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -47,12 +53,25 @@ struct ReceiptListView: View {
                 }
 
                 ScrollView(showsIndicators: false) {
+                    let receipts = receiptList
                     LazyVStack(spacing: 10) {
-                        if receiptList.isEmpty {
+                        if (isLoading || loadedScope != receiptScope) && receiptScope.companyID != nil {
+                            ProgressView("Loading receipts…")
+                                .padding(.top, 48)
+                        } else if let loadError {
+                            ContentUnavailableView {
+                                Label("Receipts Unavailable", systemImage: "exclamationmark.circle")
+                            } description: {
+                                Text(loadError)
+                            } actions: {
+                                Button("Try Again") { Task { await reloadReceipts() } }
+                            }
+                            .padding(.top, 24)
+                        } else if receipts.isEmpty {
                             receiptEmptyState
                                 .padding(.top, 48)
                         } else {
-                            ForEach(receiptList) { receipt in
+                            ForEach(receipts) { receipt in
                                 if UIDevice.isIPhone {
                                     NavigationLink(value: Route.receipt(receipt: receipt, dataService: dataService)) {
                                         ReceiptCardViewSmall(receipt: receipt)
@@ -68,61 +87,31 @@ struct ReceiptListView: View {
                                 }
                             }
                         }
-
-                        Color.clear.frame(height: UIDevice.isIPhone ? 96 : 24)
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
+                    .padding(.bottom, 24)
                 }
                 .refreshable {
                     await reloadReceipts()
                 }
             }
-
-            if UIDevice.isIPhone {
-                receiptActionDock
-            }
         }
+        .listActionDock { receiptActions }
         .navigationTitle("Receipts")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onChange(of: searchTerm) { _ in
-            applyReceiptSearch()
-        }
-        .task {
+        .task(id: receiptScope) {
             await reloadReceipts()
+        }
+        .sheet(isPresented: $showFilters, onDismiss: applyDateFilter) {
+            receiptFilterSheet
         }
         .sheet(isPresented: $showAddNew, onDismiss: {
             Task { await reloadReceipts() }
         }) {
             AddNewReceipt(dataService: dataService)
-        }
-        .toolbar {
-            if !UIDevice.isIPhone {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        Task { await reloadReceipts() }
-                    } label: {
-                        ListActionIcon(.refresh)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        showAddNew.toggle()
-                    } label: {
-                        ListActionIcon(.add)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        showSearch.toggle()
-                    } label: {
-                        ListActionIcon(.search, isSelected: showSearch)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
         }
     }
 }
@@ -222,11 +211,11 @@ extension ReceiptListView {
                     .background(.thinMaterial, in: Circle())
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(searchTerm.isEmpty ? "No receipts found." : "No matching receipts.")
+                    Text(searchTerm.isEmpty && !hasReceiptFilters ? "No receipts found." : "No matching receipts.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text(searchTerm.isEmpty ? "Add a receipt to start tracking purchased items." : "Try a different invoice, vendor, tech, or date.")
+                    Text(searchTerm.isEmpty && !hasReceiptFilters ? "Add a receipt to start tracking purchased items." : "Try a different search or change the filters.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -235,7 +224,7 @@ extension ReceiptListView {
                 Spacer()
             }
 
-            if searchTerm.isEmpty {
+            if searchTerm.isEmpty && !hasReceiptFilters {
                 Button {
                     showAddNew.toggle()
                 } label: {
@@ -259,28 +248,118 @@ extension ReceiptListView {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    var receiptActionDock: some View {
-        ListActionDock {
-            Button {
-                Task { await reloadReceipts() }
-            } label: {
-                ListActionIcon(.refresh)
-            }
+    @ViewBuilder
+    private var receiptActions: some View {
+        Button { showFilters = true } label: {
+            ListActionIcon(.filter, isSelected: showFilters || hasReceiptFilters, title: "Filter Receipts")
+        }
 
-            Button {
-                showAddNew.toggle()
-            } label: {
-                ListActionIcon(.add)
-            }
+        Button {
+            Task { await reloadReceipts() }
+        } label: {
+            ListActionIcon(.refresh)
+        }
 
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                    showSearch.toggle()
+        Button {
+            showAddNew.toggle()
+        } label: {
+            ListActionIcon(.add)
+        }
+
+        Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                showSearch.toggle()
+            }
+        } label: {
+            ListActionIcon(.search, isSelected: showSearch)
+        }
+    }
+
+    private var receiptFilterSheet: some View {
+        DripDropFilterSheet(
+            title: "Receipt Filters",
+            isPresented: $showFilters,
+            isResetDisabled: !hasReceiptFilters,
+            onReset: resetReceiptFilters
+        ) {
+            DripDropFilterSummaryCard(
+                title: selectedDateRange == appliedDateRange ? "\(receiptList.count) receipts showing" : "Receipts in Selected Range",
+                subtitle: "\(selectedVendor ?? "All vendors") • \(dateFilterLabel)",
+                systemImage: "doc.richtext.fill",
+                tint: .orange
+            )
+
+            DripDropFilterDateRange(startDate: $startViewingDate, endDate: $endViewingDate, isEnabled: $useDateFilter)
+                .onChange(of: startViewingDate) {
+                    if Calendar.current.compare(startViewingDate, to: endViewingDate, toGranularity: .day) == .orderedDescending {
+                        endViewingDate = startViewingDate
+                    }
                 }
-            } label: {
-                ListActionIcon(.search, isSelected: showSearch)
+                .onChange(of: endViewingDate) {
+                    if Calendar.current.compare(endViewingDate, to: startViewingDate, toGranularity: .day) == .orderedAscending {
+                        startViewingDate = endViewingDate
+                    }
+                }
+
+            DripDropFilterSection(title: "Receipt", systemImage: "doc.text", tint: .orange) {
+                DripDropFilterMenuRow(title: "Vendor", selectionTitle: selectedVendor ?? "All vendors", systemImage: "storefront", tint: .orange) {
+                    Picker("Vendor", selection: $selectedVendor) {
+                        Text("All vendors").tag(nil as String?)
+                        ForEach(receiptVendorOptions, id: \.self) { vendor in
+                            Text(vendor).tag(vendor as String?)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
             }
         }
+    }
+
+    private var hasReceiptFilters: Bool { useDateFilter || selectedVendor != nil }
+
+    private var selectedDateRange: DateInterval? {
+        guard useDateFilter else { return nil }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: startViewingDate)
+        let endDay = calendar.startOfDay(for: endViewingDate)
+        guard start <= endDay, let end = calendar.date(byAdding: .day, value: 1, to: endDay) else { return nil }
+        return DateInterval(start: start, end: end)
+    }
+
+    private var dateFilterLabel: String {
+        useDateFilter ? "\(shortDate(date: startViewingDate)) – \(shortDate(date: endViewingDate))" : "Last 30 days"
+    }
+
+    private var availableReceipts: [Receipt] {
+        loadedScope == receiptScope ? loadedReceipts : []
+    }
+
+    private var receiptVendorOptions: [String] {
+        var names = Set(availableReceipts.compactMap(vendorName))
+        if let selectedVendor { names.insert(selectedVendor) }
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var receiptList: [Receipt] {
+        let matches = ReceiptViewModel.filterReceipts(filter: searchTerm, receipts: availableReceipts)
+        guard let selectedVendor else { return matches }
+        return matches.filter { vendorName($0) == selectedVendor }
+    }
+
+    private func vendorName(_ receipt: Receipt) -> String? {
+        guard let name = receipt.storeName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return name
+    }
+
+    private func applyDateFilter() {
+        appliedDateRange = selectedDateRange
+    }
+
+    private func resetReceiptFilters() {
+        useDateFilter = false
+        selectedVendor = nil
+        startViewingDate = Self.defaultStartDate
+        endViewingDate = Date()
     }
 
     private func receiptSummaryMetric(title: String, value: String, tint: Color) -> some View {
@@ -303,7 +382,11 @@ extension ReceiptListView {
 
     private var receiptListSubtitle: String {
         if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "\(receiptVM.receiptItems.count) receipts from the last 30 days."
+            if let dateRange = appliedDateRange {
+                let lastDay = dateRange.end.addingTimeInterval(-1)
+                return "\(receiptList.count) receipts • \(shortDate(date: dateRange.start)) – \(shortDate(date: lastDay))"
+            }
+            return "\(receiptList.count) receipts • Last 30 days"
         }
 
         return "Search results for \"\(searchTerm)\"."
@@ -319,23 +402,27 @@ extension ReceiptListView {
     }
 
     @MainActor
-    func reloadReceipts() async {
-        guard let company = masterDataManager.currentCompany else { return }
+    private func reloadReceipts() async {
+        let scope = receiptScope
+        guard let companyID = scope.companyID else { return }
+        let requestID = UUID()
+        loadID = requestID
+        isLoading = true
+        loadError = nil
+        defer {
+            if loadID == requestID { isLoading = false }
+        }
 
         do {
-            try await receiptVM.getAllReceipts(companyId: company.id)
-            applyReceiptSearch()
+            let receipts = try await ReceiptManager.shared.getAllReceipts(companyId: companyID, dateRange: scope.dateRange)
+            guard !Task.isCancelled, loadID == requestID, receiptScope == scope else { return }
+            loadedReceipts = receipts
+            loadedScope = scope
         } catch {
-            print(error)
-        }
-    }
-
-    func applyReceiptSearch() {
-        if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            receiptList = receiptVM.receiptItems
-        } else {
-            receiptVM.filterReceipts(filter: searchTerm, purchases: receiptVM.receiptItems)
-            receiptList = receiptVM.filteredReceipts
+            guard !Task.isCancelled, loadID == requestID, receiptScope == scope else { return }
+            loadedScope = scope
+            loadedReceipts = []
+            loadError = error.userFacingMessage
         }
     }
 }

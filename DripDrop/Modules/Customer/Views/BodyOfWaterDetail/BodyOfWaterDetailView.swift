@@ -215,7 +215,12 @@ extension BodyOfWaterDetailView {
                 InfoRow(title: "Gallons", value: "\(bodyOfWater.gallons)")
                 InfoRow(title: "Material", value: "\(bodyOfWater.material)")
                 InfoRow(title: "Shape", value: "\(bodyOfWater.shape ?? "-")")
-                InfoRow(title: "Dimensions", value: "\(bodyOfWater.material)")
+                let dimensions = [("L", bodyOfWater.length), ("W", bodyOfWater.width), ("D", bodyOfWater.depth)]
+                    .compactMap { label, values -> String? in
+                        let entries = (values ?? []).filter { !$0.isEmpty }
+                        return entries.isEmpty ? nil : "\(label) \(entries.joined(separator: " / ")) ft"
+                    }
+                InfoRow(title: "Dimensions", value: dimensions.isEmpty ? "—" : dimensions.joined(separator: " · "))
 
                 Divider().opacity(0.15)
 
@@ -501,7 +506,7 @@ private extension View {
     func ddCard() -> some View {
         self
             .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)

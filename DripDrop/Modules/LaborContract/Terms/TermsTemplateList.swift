@@ -74,21 +74,17 @@ struct TermsTemplateList: View {
             }
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Terms Templates")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    showNewTemplate = true
-                } label: {
-                    ListActionIcon(.add, title: "New Terms Template")
-                }
-                .buttonStyle(.plain)
-                .disabled(masterDataManager.currentCompany == nil)
-                Button { showSearch.toggle() } label: {
-                    ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Terms Templates")
-                }
-                .buttonStyle(.plain)
+        .listActionDock {
+            Button { showNewTemplate = true } label: {
+                ListActionIcon(.add, title: "New Terms Template")
+            }
+            .disabled(masterDataManager.currentCompany == nil)
+
+            Button { showSearch.toggle() } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Terms Templates")
             }
         }
         .sheet(isPresented: $showNewTemplate) { AddNewTermsTemplate(dataService: dataService) }

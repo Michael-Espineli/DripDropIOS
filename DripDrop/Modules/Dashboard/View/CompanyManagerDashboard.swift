@@ -29,6 +29,7 @@ struct MobileDashboardOverview<TechnicianContent: View>: View {
 }
 
 struct MobileDashboardWorkspace<TechnicianContent: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     let companyId: String
     let userId: String
     let isOwner: Bool
@@ -64,7 +65,7 @@ struct MobileDashboardWorkspace<TechnicianContent: View>: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial)
+                    .background(colorScheme == .dark ? AnyShapeStyle(Color.listColor) : AnyShapeStyle(.regularMaterial))
                     .accessibilityIdentifier("dashboardViewPicker")
 
                     if effectiveView == "manager" {
@@ -160,6 +161,7 @@ struct CompanyManagerDashboard: View {
             .padding(.top, 14)
         }
         .background(Color.listColor)
+        .environment(\.workspaceUsesRaisedPanels, true)
         .task(id: loadIdentity) { reload() }
         .refreshable { reload() }
         .onDisappear { model.stop() }

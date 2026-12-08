@@ -47,6 +47,7 @@ struct ReceiptDetailView: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Receipt Details")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: masterDataManager.selectedReceipt) { selection in

@@ -123,6 +123,166 @@ struct WorkspaceIdentityHeader: View {
     }
 }
 
+struct WorkspaceCreateHeader: View {
+    let title: String
+    let systemImage: String
+    var subtitle: String? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            WorkspaceSectionHeading(title: title, systemImage: systemImage)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 0)
+
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct WorkspaceCreateActionBar<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var cancel: (() -> Void)? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+
+        VStack(spacing: 0) {
+            Divider().opacity(0.35)
+
+            layout {
+                if let cancel {
+                    Button(action: cancel) {
+                        Label("Cancel", systemImage: "xmark")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                content
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(.regularMaterial)
+        }
+    }
+}
+
+struct WorkspaceCreatePrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(
+                Color.blue.opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+    }
+}
+
+struct WorkspaceEditButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Edit", systemImage: "pencil")
+        }
+    }
+}
+
+struct WorkspaceEditActions: View {
+    let isSaving: Bool
+    var canSave = true
+    let cancel: () -> Void
+    let save: () -> Void
+
+    var body: some View {
+        WorkspaceCreateActionBar(cancel: isSaving ? nil : cancel) {
+            Button(action: save) {
+                if isSaving {
+                    HStack {
+                        ProgressView().tint(.white)
+                        Text("Saving…")
+                    }
+                } else {
+                    Label("Save Changes", systemImage: "checkmark")
+                }
+            }
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+            .disabled(isSaving || !canSave)
+        }
+    }
+}
+
+struct WorkspaceEditField<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content
+                .modifier(WorkspaceInputSurface())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct WorkspaceDetailTabBar<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) { content }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+        }
+        .background(.regularMaterial)
+    }
+}
+
+struct WorkspaceDetailTabStyle: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let surface = isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.background)
+        let border = isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08)
+
+        content
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(surface, in: shape)
+            .overlay { shape.strokeBorder(border, lineWidth: 1) }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 struct WorkspaceSectionHeading: View {
     let title: String
     let systemImage: String
@@ -639,6 +799,7 @@ struct DripDropFilterSheet<Content: View>: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -795,6 +956,52 @@ struct DripDropFilterMenuLabel: View {
         .padding(.vertical, 7)
         .frame(maxWidth: 190, alignment: .trailing)
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct DripDropFilterMenuRow<Content: View>: View {
+    let title: String
+    let selectionTitle: String
+    let systemImage: String
+    var tint: Color = .poolBlue
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        DripDropFilterRow(title: title, systemImage: systemImage, tint: tint) {
+            Menu {
+                content
+            } label: {
+                DripDropFilterMenuLabel(title: selectionTitle, tint: tint)
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(selectionTitle)
+        }
+    }
+}
+
+struct DripDropFilterDateRange: View {
+    @Binding var startDate: Date
+    @Binding var endDate: Date
+    var isEnabled: Binding<Bool>? = nil
+
+    var body: some View {
+        DripDropFilterSection(title: "Date Range", systemImage: "calendar", tint: .poolBlue) {
+            if let isEnabled {
+                Toggle("Filter by date", isOn: isEnabled)
+            }
+
+            DripDropFilterRow(title: "Start", systemImage: "calendar.badge.minus", tint: .poolBlue) {
+                DatePicker("Start Date", selection: $startDate, displayedComponents: .date)
+                    .labelsHidden()
+                    .disabled(isEnabled?.wrappedValue == false)
+            }
+
+            DripDropFilterRow(title: "End", systemImage: "calendar.badge.plus", tint: .poolBlue) {
+                DatePicker("End Date", selection: $endDate, displayedComponents: .date)
+                    .labelsHidden()
+                    .disabled(isEnabled?.wrappedValue == false)
+            }
+        }
     }
 }
 

@@ -86,12 +86,13 @@ struct CompanyRoleDetailView: View {
                 .padding(.bottom, 24)
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle(activeRole.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
                 if canEditRole {
-                    editButton
+                    WorkspaceEditButton { showSheet = true }
                 }
             }
         }
@@ -100,7 +101,7 @@ struct CompanyRoleDetailView: View {
                 VM.getUpdatedRole(companyId: currentCompany.id, roleId: role.id)
             }
         }) {
-            CompanyRoleEditView(dataService: dataService, role: role)
+            CompanyRoleEditView(dataService: dataService, role: activeRole)
         }
         .onAppear {
             print("")
@@ -117,36 +118,9 @@ struct CompanyRoleDetailView: View {
 extension CompanyRoleDetailView {
 
     var canEditRole: Bool {
-        if let currentUserRole = masterDataManager.role {
-            return masterDataManager.hasCompanyPermission("864") && (masterDataManager.currentCompany?.ownerId == masterDataManager.user?.id || currentUserRole.canDelegate(activeRole))
-        }
-
-        return false
-    }
-
-    @ViewBuilder
-    var editButton: some View {
-        if UIDevice.isIPhone {
-            NavigationLink(value: Route.editRole(dataService: dataService, role: role)) {
-                Text("Edit")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button {
-                showSheet.toggle()
-            } label: {
-                Text("Edit")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-            }
-            .buttonStyle(.plain)
-        }
+        guard let company = masterDataManager.currentCompany else { return false }
+        return masterDataManager.hasCompanyPermission("864")
+            && (company.ownerId == masterDataManager.user?.id || masterDataManager.role?.canDelegate(activeRole) == true)
     }
 
     var headerCard: some View {

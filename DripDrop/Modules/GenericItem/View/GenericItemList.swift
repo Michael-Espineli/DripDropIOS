@@ -62,20 +62,15 @@ struct GenericItemList: View {
             }
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Product Catalog")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    showFilter = true
-                } label: {
-                    ListActionIcon(.filter, isSelected: showFilter || selectedCategory != nil, title: "Filter Products")
-                }
-                .buttonStyle(.plain)
-                Button { showSearch.toggle() } label: {
-                    ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Products")
-                }
-                .buttonStyle(.plain)
+        .listActionDock {
+            Button { showFilter = true } label: {
+                ListActionIcon(.filter, isSelected: showFilter || selectedCategory != nil, title: "Filter Products")
+            }
+            Button { showSearch.toggle() } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchTerm.isEmpty, title: "Search Products")
             }
         }
         .sheet(isPresented: $showFilter) { genericItemFilterSheet }
@@ -110,7 +105,7 @@ struct GenericItemList: View {
 
     private var genericItemFilterSheet: some View {
         DripDropFilterSheet(
-            title: "Product Filters",
+            title: "Product Catalog Filters",
             isPresented: $showFilter,
             isResetDisabled: selectedCategory == nil,
             onReset: resetGenericFilters
@@ -119,7 +114,7 @@ struct GenericItemList: View {
                 title: "\(displayedGenericItems.count) products",
                 subtitle: selectedCategory ?? "All categories",
                 systemImage: "shippingbox.fill",
-                tint: .accentColor
+                tint: .orange
             )
 
             DripDropFilterSection(
@@ -127,11 +122,10 @@ struct GenericItemList: View {
                 systemImage: "square.grid.2x2",
                 tint: .poolBlue
             ) {
-                DripDropFilterRow(
+                DripDropFilterMenuRow(
                     title: "Category",
-                    subtitle: selectedCategory ?? "All categories",
-                    systemImage: "tag",
-                    tint: .poolBlue
+                    selectionTitle: selectedCategory ?? "All categories",
+                    systemImage: "tag"
                 ) {
                     Picker("Category", selection: $selectedCategory) {
                         Text("All categories").tag(nil as String?)
@@ -140,12 +134,10 @@ struct GenericItemList: View {
                             Text(category).tag(category as String?)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
         }
-        .presentationDetents([.medium])
     }
 
     private var displayedGenericItems: [GenericItem] {

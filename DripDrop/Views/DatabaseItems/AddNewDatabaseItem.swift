@@ -44,7 +44,7 @@ struct AddNewDatabaseItem: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    headerCard
+                    WorkspaceCreateHeader(title: "New Vendor Item", systemImage: "shippingbox")
                     basicsCard
                     pricingCard
                     classificationCard
@@ -58,17 +58,20 @@ struct AddNewDatabaseItem: View {
         }
         .navigationTitle("Add Vendor Item")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
-                    dismiss()
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                Button(action: submit) {
+                    if isSubmitting {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(.white)
+                            Text("Saving…")
+                        }
+                    } else {
+                        Label("Save Item", systemImage: "checkmark")
+                    }
                 }
-            }
-
-            ToolbarItem(placement: .confirmationAction) {
-                Button(isSubmitting ? "Saving..." : "Save") {
-                    submit()
-                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
                 .disabled(!canSubmit)
             }
         }
@@ -95,34 +98,6 @@ struct AddNewDatabaseItem: View {
 }
 
 extension AddNewDatabaseItem {
-    private var headerCard: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "shippingbox.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 54, height: 54)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Vendor Item")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(Date(), style: .date)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-        }
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-        }
-    }
-
     private var basicsCard: some View {
         formCard(title: "Basics", systemImage: "tag") {
             databaseTextField(title: "Name", placeholder: "Item name", text: $name, systemImage: "textformat")
@@ -218,20 +193,9 @@ extension AddNewDatabaseItem {
         systemImage: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-
+        WorkspacePanel(title: title, systemImage: systemImage) {
             content()
         }
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-        }
-        .shadow(color: Color.black.opacity(0.03), radius: 8, x: 0, y: 4)
     }
 
     private func databaseTextField(

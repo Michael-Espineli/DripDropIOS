@@ -247,14 +247,20 @@ struct NewSingleRecurringServiceStop: View {
             Color.listColor.ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
-                    form
+                    WorkspaceCreateHeader(title: "New Recurring Service Stop", systemImage: "calendar.badge.plus")
+                    detailsCard
+                    serviceStopTypeCard
                     snapshot
-                    Color.clear.frame(height: 12)
                 }
-                .padding(12)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
-
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                submitButton
+            }
         }
         .task{
             if let currentCompany = masterDataManager.currentCompany {
@@ -297,42 +303,26 @@ struct NewSingleRecurringServiceStop: View {
     NewSingleRecurringServiceStop(dataService: MockDataService(),customerId: "")
 }
 extension NewSingleRecurringServiceStop {
-    var form : some View {
-        VStack(alignment: .leading, spacing: 12) {
-            
-            Text("Add New Recurring Service Stop")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-
-            detailsCard
-            serviceStopTypeCard
-            Button(
-                action: {
-                    if let currentCompany = masterDataManager.currentCompany {
-                        
-                        let typeFields = ServiceStopTypeResolver.serviceStopTypeFields(
-                            selectedType: selectedCompanyServiceStopType,
-                            useCase: serviceStopTypeUseCase
-                        )
-                        
-                        VM.submit(
-                            companyId: currentCompany.id,
-                            customerId: customerId,
-                            serviceStopTypeFields: typeFields
-                        )
-                        dismiss()
-                    }
-                },
-                label: {
-                    HStack{
-                        Spacer()
-                        Text("Add")
-                        Spacer()
-                    }
-                    .modifier(AddButtonModifier())
-                })
+    private var submitButton: some View {
+        Button {
+            if let currentCompany = masterDataManager.currentCompany {
+                let typeFields = ServiceStopTypeResolver.serviceStopTypeFields(
+                    selectedType: selectedCompanyServiceStopType,
+                    useCase: serviceStopTypeUseCase
+                )
+                VM.submit(
+                    companyId: currentCompany.id,
+                    customerId: customerId,
+                    serviceStopTypeFields: typeFields
+                )
+                dismiss()
+            }
+        } label: {
+            Label("Add Recurring Stop", systemImage: "checkmark")
         }
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
     }
+
     var snapshot : some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack{
@@ -353,7 +343,7 @@ extension NewSingleRecurringServiceStop {
                         .foregroundStyle(.secondary)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
                     LazyVStack(spacing: 8) {
                         ForEach(VM.RSSList){ rss in
@@ -368,8 +358,7 @@ extension NewSingleRecurringServiceStop {
                     .lineLimit(2)
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 }
 
@@ -412,7 +401,7 @@ extension NewSingleRecurringServiceStop {
                 .font(.subheadline.weight(.semibold))
             }
             .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             
             HStack(spacing: 12) {
                 Image(systemName: "calendar")
@@ -430,7 +419,7 @@ extension NewSingleRecurringServiceStop {
                 .font(.subheadline.weight(.semibold))
             }
             .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             HStack(spacing: 12) {
                 Image(systemName: "calendar")
@@ -448,11 +437,10 @@ extension NewSingleRecurringServiceStop {
                 .font(.subheadline.weight(.semibold))
             }
             .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     var serviceStopTypeCard: some View {
@@ -480,20 +468,17 @@ extension NewSingleRecurringServiceStop {
                         .foregroundStyle(.secondary)
                 }
                 .padding(12)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
     
 }
 extension NewSingleRecurringServiceStop {
     
     func sectionHeader(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.headline.weight(.semibold))
-            .foregroundStyle(.primary)
+        WorkspaceSectionHeading(title: title, systemImage: systemImage)
     }
     
     func pickerButtonRow(
@@ -529,7 +514,7 @@ extension NewSingleRecurringServiceStop {
                     .foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -556,7 +541,7 @@ extension NewSingleRecurringServiceStop {
             Spacer()
         }
         .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func snapshotRow(_ rss: RecurringServiceStop) -> some View {
@@ -594,6 +579,6 @@ extension NewSingleRecurringServiceStop {
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
         }
         .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

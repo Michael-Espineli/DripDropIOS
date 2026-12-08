@@ -674,7 +674,7 @@ var body: some View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
         } else if VM.jobDetailType == "Complex" {
@@ -702,7 +702,7 @@ var body: some View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
         } else {
@@ -713,7 +713,7 @@ var body: some View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -761,14 +761,7 @@ var body: some View {
     }
     .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
-            if VM.canSubmitJob {
-                Button {
-                    submitCurrentJob()
-                } label: {
-                    Text(VM.isTechnicianCreateFlow ? "Create and Schedule" : "Create Job")
-                        .font(.caption.weight(.semibold))
-                }
-            } else if !UIDevice.isIPhone && !VM.isTechnicianCreateFlow {
+            if !UIDevice.isIPhone && !VM.isTechnicianCreateFlow && !VM.canSubmitJob {
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                         VM.jobDetailType = VM.jobDetailType == "Simple" ? "Complex" : "Simple"
@@ -861,85 +854,11 @@ var body: some View {
 extension AddNewJobView {
 
 var headerCard: some View {
-    VStack(alignment: .leading, spacing: 14) {
-        WorkspaceIdentityHeader(title: "Create Job", eyebrow: "Company operations",
-            subtitle: VM.startingTemplate.map { "Started from template: \($0.name)" } ?? "Build the job scope, shopping list, schedule, and review before submitting.", systemImage: "briefcase.badge.plus")
-
-        HStack(alignment: .top) {
-
-            if let template = VM.startingTemplate {
-                Label(template.name, systemImage: "square.stack.3d.up")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-            }
-            Spacer()
-
-            if VM.canSubmitJob {
-                Button {
-                    submitCurrentJob()
-                } label: {
-                    Text(VM.isTechnicianCreateFlow ? "Create and Schedule" : "Create Job")
-                        .modifier(WorkspaceControlModifier())
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-
-        HStack(spacing: 8) {
-            Label(VM.jobInternalId.isEmpty ? "New Job" : VM.jobInternalId, systemImage: "number")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(.thinMaterial, in: Capsule())
-
-            if VM.customer.id != "" {
-                Label("\(VM.customer.firstName) \(VM.customer.lastName)", systemImage: "person.crop.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-            }
-
-            Label("\(VM.jobTaskList.count) Tasks", systemImage: "checklist")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(.thinMaterial, in: Capsule())
-
-            if let issuePriority = VM.issuePriority {
-                Label("Priority \(issuePriority.displayName)", systemImage: "flag")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-            }
-
-            Spacer()
-        }
-    }
-    .padding(16)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    WorkspaceCreateHeader(
+        title: "New Job",
+        systemImage: "briefcase",
+        subtitle: VM.startingTemplate?.name ?? VM.jobInternalId
+    )
 }
 
 var viewPickerCard: some View {
@@ -986,7 +905,7 @@ var viewPickerCard: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var info: some View {
@@ -1061,7 +980,7 @@ var info: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var technicianCreateInfo: some View {
@@ -1124,7 +1043,7 @@ var technicianCreateInfo: some View {
         descriptionInputCard
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var technicianSchedule: some View {
@@ -1202,7 +1121,7 @@ var technicianSchedule: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var taskView: some View {
@@ -1282,7 +1201,7 @@ var taskView: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var shoppingListView: some View {
@@ -1358,7 +1277,7 @@ var shoppingListView: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var schedule: some View {
@@ -1484,7 +1403,7 @@ var schedule: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 var customerView: some View {
@@ -1527,7 +1446,7 @@ var customerView: some View {
         }
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
     var review: some View {
@@ -1665,7 +1584,7 @@ var customerView: some View {
             submitButton
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 var simpleJobView: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -1728,53 +1647,37 @@ var simpleJobView: some View {
         submitButtonSimple
     }
     .padding(16)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 }
 extension AddNewJobView {
 
 var bottomActionBar: some View {
-    VStack(spacing: 0) {
-        Divider()
-            .opacity(0.35)
-
-        HStack(spacing: 12) {
-            Button {
-                dismiss()
-            } label: {
-                Label("Cancel", systemImage: "xmark")
-                    .font(.subheadline.weight(.semibold))
+    WorkspaceCreateActionBar(cancel: { dismiss() }) {
+        if VM.isTechnicianCreateFlow || VM.chosenView == "Review" {
+            createJobButton
+        } else if VM.canSubmitJob {
+            Button(action: goToNextView) {
+                Label("Next", systemImage: "chevron.right")
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
 
-            let isSubmitAction = VM.isTechnicianCreateFlow || VM.chosenView == "Review"
-
-            Button {
-                if isSubmitAction {
-                    submitCurrentJob()
-                } else {
-                    goToNextView()
-                }
-            } label: {
-                Label(
-                    isSubmitAction ? (VM.isTechnicianCreateFlow ? "Create and Schedule" : "Create Job") : "Next",
-                    systemImage: isSubmitAction ? "checkmark" : "chevron.right"
-                )
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            createJobButton
+        } else {
+            Button(action: goToNextView) {
+                Label("Next", systemImage: "chevron.right")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 12)
-        .background(.regularMaterial)
     }
+}
+
+private var createJobButton: some View {
+    Button(action: submitCurrentJob) {
+        Label(VM.isTechnicianCreateFlow ? "Create and Schedule" : "Create Job", systemImage: "checkmark")
+    }
+    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
 }
 
 func goToNextView() {
@@ -2187,7 +2090,7 @@ func reviewRow(title: String, value: String, action: @escaping () -> Void) -> so
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     
  

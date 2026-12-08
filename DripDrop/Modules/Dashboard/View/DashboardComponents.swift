@@ -3,12 +3,21 @@ import SwiftUI
 // Both dashboard perspectives use the same cards and type hierarchy.
 extension View {
     func mobileMainCard(material: Bool = false) -> some View {
-        self
+        modifier(MobileMainCardSurface(material: material))
+    }
+}
+
+private struct MobileMainCardSurface: ViewModifier {
+    @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
+    let material: Bool
+
+    func body(content: Content) -> some View {
+        let light = material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background)
+        let surface = usesRaisedPanels ? AnyShapeStyle(WorkspaceCardBackground(light: light)) : light
+
+        content
             .padding(16)
-            .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
+            .background(surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -99,7 +108,7 @@ struct MobileDashboardSummaryMetric: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -131,7 +140,7 @@ struct MobileDashboardQuickActionLabel: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 72)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)

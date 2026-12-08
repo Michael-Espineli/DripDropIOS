@@ -42,9 +42,10 @@ final class ServiceStopInfoViewModel: ObservableObject {
 }
 
 struct ServiceStopInfoView: View {
-    init(dataService: any ProductionDataServiceProtocol, serviceStopId: String) {
+    init(dataService: any ProductionDataServiceProtocol, serviceStopId: String, initialStop: ServiceStop? = nil) {
         _viewModel = StateObject(wrappedValue: ServiceStopInfoViewModel(dataService: dataService))
         self.serviceStopId = serviceStopId
+        _fallbackStop = State(initialValue: initialStop)
     }
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
@@ -53,10 +54,13 @@ struct ServiceStopInfoView: View {
 
     @StateObject private var viewModel: ServiceStopInfoViewModel
 
+    @State private var showEdit = false
+    @State private var fallbackStop: ServiceStop?
+
     private let serviceStopId: String
 
     private var serviceStop: ServiceStop? {
-        routeViewModel.serviceStopList.first { $0.id == serviceStopId }
+        routeViewModel.serviceStopList.first { $0.id == serviceStopId } ?? fallbackStop
     }
 
     private var canOpenCustomerPage: Bool {
@@ -92,6 +96,25 @@ struct ServiceStopInfoView: View {
                     description: Text("The selected service stop could not be found in the current route.")
                 )
                 .padding()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if serviceStop != nil, masterDataManager.hasCompanyPermission("244") {
+                    WorkspaceEditButton { showEdit = true }
+                }
+            }
+        }
+        .sheet(isPresented: $showEdit) {
+            if let stop = serviceStop, let companyID = masterDataManager.currentCompany?.id {
+                EditServiceStopDetailsView(stop: stop, companyID: companyID, dataService: dataService) { description, minutes in
+                    if let index = routeViewModel.serviceStopList.firstIndex(where: { $0.id == stop.id }) {
+                        if let description { routeViewModel.serviceStopList[index].description = description }
+                        if let minutes { routeViewModel.serviceStopList[index].estimatedDuration = minutes }
+                    }
+                    if let description { fallbackStop?.description = description }
+                    if let minutes { fallbackStop?.estimatedDuration = minutes }
+                }
             }
         }
         .textSelection(.enabled)
@@ -751,6 +774,84 @@ struct ServiceLocationContactInfo: View {
         }
         .task(id: locationId) {
             await viewModel.onLoad(companyId: masterDataManager.currentCompany?.id)
+        }
+    }
+}
+
+private struct EditServiceStopDetailsView: View {
+    let stop: ServiceStop
+    let companyID: String
+    let dataService: any ProductionDataServiceProtocol
+    let onSaved: (String?, Int?) -> Void
+
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var description: String
+    @State private var minutes: String
+    @State private var isSaving = false
+    @State private var showError = false
+    @State private var errorMessage = ""
+
+    init(stop: ServiceStop, companyID: String, dataService: any ProductionDataServiceProtocol,
+         onSaved: @escaping (String?, Int?) -> Void) {
+        self.stop = stop
+        self.companyID = companyID
+        self.dataService = dataService
+        self.onSaved = onSaved
+        _description = State(initialValue: stop.description)
+        _minutes = State(initialValue: String(stop.estimatedDuration))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Edit Service Stop", systemImage: "calendar.badge.clock", subtitle: stop.customerName)
+                WorkspacePanel(title: "Timing", systemImage: "clock") {
+                    WorkspaceDetailField(title: "Service Date", value: fullDateAndDay(date: stop.serviceDate))
+                    WorkspaceEditField(title: "Estimated Minutes") { TextField("0", text: $minutes).keyboardType(.numberPad) }
+                }
+                WorkspacePanel(title: "Work Details", systemImage: "doc.text") {
+                    WorkspaceDetailField(title: "Service Stop ID", value: stop.internalId)
+                    WorkspaceDetailField(title: "Tech", value: stop.tech)
+                    WorkspaceDetailField(title: "Type", value: stop.type)
+                }
+                WorkspacePanel(title: "Description", systemImage: "text.alignleft") {
+                    TextField("Description", text: $description, axis: .vertical)
+                        .lineLimit(3...6)
+                        .modifier(WorkspaceInputSurface())
+                }
+            }
+            .padding(14)
+            .disabled(isSaving)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: isSaving, canSave: (Int(minutes) ?? -1) >= 0,
+                                 cancel: { dismiss() }) { Task { await save() } }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .alert("Could Not Save Service Stop", isPresented: $showError) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(errorMessage) }
+    }
+
+    private func save() async {
+        guard !isSaving, let duration = Int(minutes), duration >= 0, masterDataManager.currentCompany?.id == companyID,
+              masterDataManager.hasCompanyPermission("244") else { return }
+        let changedDescription = description == stop.description ? nil : description
+        let changedDuration = duration == stop.estimatedDuration ? nil : duration
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await dataService.updateServiceStopDetails(companyId: companyID, serviceStopID: stop.id,
+                description: changedDescription, estimatedDuration: changedDuration)
+            onSaved(changedDescription, changedDuration)
+            dismiss()
+        } catch {
+            errorMessage = error.userFacingMessage
+            showError = true
         }
     }
 }

@@ -950,7 +950,7 @@ extension CustomerListView {
 
     private var customerFilterSheet: some View {
         DripDropFilterSheet(
-            title: "Sort & Filter",
+            title: "Customer Filters",
             isPresented: $VM.showFilters,
             isResetDisabled: customerActiveFilterCount == 0,
             onReset: resetCustomerFilters
@@ -967,24 +967,22 @@ extension CustomerListView {
                 systemImage: "person.text.rectangle",
                 tint: .orange
             ) {
-                DripDropFilterRow(
-                    title: "Sort",
-                    subtitle: "List order",
-                    systemImage: "arrow.up.arrow.down",
-                    tint: .poolBlue
+                DripDropFilterMenuRow(
+                    title: "Sort by",
+                    selectionTitle: VM.customerSortOption.display(),
+                    systemImage: "arrow.up.arrow.down"
                 ) {
                     Picker("Sort", selection: $VM.customerSortOption) {
                         ForEach(CustomerSortOptions.allCases, id: \.self) { option in
                             Text(option.display()).tag(option)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
 
-                DripDropFilterRow(
-                    title: "Filter",
-                    subtitle: "Account status",
+                DripDropFilterMenuRow(
+                    title: "Account Status",
+                    selectionTitle: VM.customerFilterOption.display(),
                     systemImage: "line.3.horizontal.decrease.circle",
                     tint: .orange
                 ) {
@@ -993,12 +991,10 @@ extension CustomerListView {
                             Text(option.display()).tag(option)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
         }
-        .presentationDetents([.fraction(0.35), .medium])
     }
 
     private var customerActiveFilterCount: Int {

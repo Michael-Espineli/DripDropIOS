@@ -375,58 +375,32 @@ extension PurchaseListView {
                 title: "\(purchasedItems.count) purchased items",
                 subtitle: "\(purchaseFilterOption.display()) from \(shortDate(date: startViewingDate)) to \(shortDate(date: endViewingDate)).",
                 systemImage: "cart.fill",
-                tint: .poolGreen
+                tint: .orange
             )
 
-            DripDropFilterSection(
-                title: "Date Range",
-                systemImage: "calendar",
-                tint: .poolBlue
-            ) {
-                DripDropFilterRow(
-                    title: "Start",
-                    subtitle: shortDate(date: startViewingDate),
-                    systemImage: "calendar.badge.minus",
-                    tint: .poolBlue
-                ) {
-                    DatePicker("Start Date", selection: $startViewingDate, displayedComponents: .date)
-                        .labelsHidden()
-                }
-
-                DripDropFilterRow(
-                    title: "End",
-                    subtitle: shortDate(date: endViewingDate),
-                    systemImage: "calendar.badge.plus",
-                    tint: .poolBlue
-                ) {
-                    DatePicker("End Date", selection: $endViewingDate, displayedComponents: .date)
-                        .labelsHidden()
-                }
-            }
+            DripDropFilterDateRange(startDate: $startViewingDate, endDate: $endViewingDate)
 
             DripDropFilterSection(
                 title: "Purchased Items",
                 systemImage: "line.3.horizontal.decrease.circle",
                 tint: .orange
             ) {
-                DripDropFilterRow(
-                    title: "Sort",
-                    subtitle: "List order",
-                    systemImage: "arrow.up.arrow.down",
-                    tint: .poolBlue
+                DripDropFilterMenuRow(
+                    title: "Sort by",
+                    selectionTitle: purchaseSortOption.display(),
+                    systemImage: "arrow.up.arrow.down"
                 ) {
                     Picker("Sort", selection: $purchaseSortOption) {
                         ForEach(PurchaseSortOptions.allCases, id: \.self) { option in
                             Text(option.display()).tag(option)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
 
-                DripDropFilterRow(
-                    title: "Filter",
-                    subtitle: "Billing state",
+                DripDropFilterMenuRow(
+                    title: "Billing Status",
+                    selectionTitle: purchaseFilterOption.display(),
                     systemImage: "checkmark.seal",
                     tint: .orange
                 ) {
@@ -435,8 +409,7 @@ extension PurchaseListView {
                             Text(option.display()).tag(option)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
                 }
             }
 
@@ -477,7 +450,6 @@ extension PurchaseListView {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     var defaultPurchaseStartDate: Date {

@@ -17,8 +17,8 @@ struct VehicleCardView: View {
             Image(systemName: vehicleIconName)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Color.poolBlue)
-                .frame(width: 48, height: 48)
-                .background(Color.poolBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(width: 42, height: 42)
+                .background(Color.poolBlue.opacity(0.14), in: Circle())
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 8) {
@@ -51,8 +51,12 @@ struct VehicleCardView: View {
                 }
             }
         }
-        .modifier(ListButtonModifier())
-
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        }
     }
 }
 
@@ -112,7 +116,7 @@ private extension VehicleCardView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 

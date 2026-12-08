@@ -1294,6 +1294,9 @@ protocol ProductionDataServiceProtocol: Equatable {
     func updateRecurringServiceStopTaskStatus(companyId:String,recurringServiceStopId:String,taskId:String,status:JobTaskStatus)
     func getAllTaskGroupById(companyId:String,taskGroupId:String) async throws -> JobTaskGroup 
     func getAllTaskGroups(companyId:String) async throws ->[JobTaskGroup]
+    func saveTaskGroupEdits(companyId: String, group: JobTaskGroup, name: String, description: String,
+                            originalTasks: [JobTaskGroupItem], tasks: [JobTaskGroupItem]) async throws -> JobTaskGroup
+    func updateCatalogProduct(companyId: String, productID: String, changes: [String: Any]) async throws
     func uploadNewTaskGroup(companyId:String,taskGroup:JobTaskGroup) async throws 
     func uploadNewTaskGroupItem(companyId:String,taskGroupId:String,taskGroupItem:JobTaskGroupItem) async throws 
     //READ
@@ -1305,6 +1308,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     func moveServiceStops(companyId:String,serviceStops:[ServiceStop],serviceDate:Date,companyUser:CompanyUser) async throws
     func updateScheduledJobServiceStop(companyId:String,serviceStop:ServiceStop,serviceDate:Date,companyUser:CompanyUser,description:String,estimatedDuration:Int,manualPayOverrideCents:Int?,manualPayOverrideNotes:String?,serviceStopTypeFields:ServiceStopTypeFields) async throws
     func updateServiceStop(companyId:String,user:DBUser,originalServiceStop:ServiceStop,newServiceStop:ServiceStop) async throws // Developer Break Out into Induvidual and Delete
+    func updateServiceStopDetails(companyId: String, serviceStopID: String, description: String?, estimatedDuration: Int?) async throws
     func updateServiceStopAddress(companyId:String,serviceStopId:String,address:Address) async throws
     func updateServiceStopServiceNotes(companyId:String,serviceStopId:String,serviceNotes:String) async throws
     func getFieldSurveyDetails(companyId: String, stopId: String) async throws -> FieldSurveyDetails?

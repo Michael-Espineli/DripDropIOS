@@ -168,7 +168,7 @@ private extension ToDoListView {
             }
         }
         .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var filterPicker: some View {
@@ -208,7 +208,7 @@ private extension ToDoListView {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func loadTodos() async {

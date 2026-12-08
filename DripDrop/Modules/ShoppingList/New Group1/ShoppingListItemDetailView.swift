@@ -63,6 +63,7 @@ struct ShoppingListItemDetailView: View {
                 .padding(.bottom, 24)
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Shopping Item")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showStatusSheet) {
@@ -130,7 +131,7 @@ extension ShoppingListItemDetailView {
             }
             Spacer(minLength: 0)
         }
-        .shoppingDetailCard(material: true)
+        .modifier(WorkspacePanelSurface())
     }
 
     private func statusCard(_ item: ShoppingListItem) -> some View {
@@ -153,7 +154,7 @@ extension ShoppingListItemDetailView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .shoppingDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     @ViewBuilder
@@ -161,14 +162,14 @@ extension ShoppingListItemDetailView {
         let rows = detailRows(item)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                sectionHeader(title: "Details", systemImage: "info.circle")
+                WorkspaceSectionHeading(title: "Details", systemImage: "info.circle")
 
                 ForEach(rows.indices, id: \.self) { index in
                     let row = rows[index]
                     detailRow(title: row.title, value: row.value, systemImage: row.systemImage)
                 }
             }
-            .shoppingDetailCard()
+            .modifier(WorkspacePanelSurface())
         }
     }
 
@@ -197,10 +198,7 @@ extension ShoppingListItemDetailView {
     private func moneyCard(_ item: ShoppingListItem) -> some View {
         if hasPlannedMoney(item) || hasCustomerPrice(item) || productItemId(for: item) != nil || databaseItemId(for: item) != nil {
             VStack(alignment: .leading, spacing: 10) {
-                sectionHeader(
-                    title: "Customer Price",
-                    systemImage: "dollarsign.circle"
-                )
+                WorkspaceSectionHeading(title: "Customer Price", systemImage: "dollarsign.circle")
 
                 if hasCustomerPrice(item) {
                     LazyVGrid(
@@ -233,16 +231,13 @@ extension ShoppingListItemDetailView {
                         .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
-            .shoppingDetailCard()
+            .modifier(WorkspacePanelSurface())
         }
     }
 
     private var descriptionCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(
-                title: "Description",
-                systemImage: "note.text"
-            )
+            WorkspaceSectionHeading(title: "Description", systemImage: "note.text")
 
             TextField(
                 "Description",
@@ -251,8 +246,7 @@ extension ShoppingListItemDetailView {
             )
             .lineLimit(1...4)
             .font(.subheadline)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .modifier(WorkspaceInputSurface())
 
             if description != shoppingListItem?.description {
                 Button {
@@ -273,7 +267,7 @@ extension ShoppingListItemDetailView {
                 .disabled(isSavingDescription)
             }
         }
-        .shoppingDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     private var dangerZone: some View {
@@ -303,7 +297,7 @@ extension ShoppingListItemDetailView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
-        .shoppingDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 }
 extension ShoppingListItemDetailView {
@@ -438,15 +432,6 @@ extension ShoppingListItemDetailView {
 
 extension ShoppingListItemDetailView {
 
-    private func sectionHeader(
-        title: String,
-        systemImage: String
-    ) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-    }
-
     private func detailRow(
         title: String,
         value: String,
@@ -487,8 +472,7 @@ extension ShoppingListItemDetailView {
                 .foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .modifier(WorkspaceInputSurface())
     }
 
     private func categoryBadge(_ item: ShoppingListItem) -> some View {
@@ -615,17 +599,6 @@ extension ShoppingListItemDetailView {
 
     private func statusTint(_ item: ShoppingListItem) -> Color {
         item.status.shoppingTint
-    }
-}
-
-private extension View {
-    func shoppingDetailCard(material: Bool = false) -> some View {
-        self
-            .padding(12)
-            .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
     }
 }
 

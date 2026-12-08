@@ -160,7 +160,7 @@ extension VehicalDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     func recentTripsSection(_ vehical: Vehical) -> some View {
@@ -207,7 +207,7 @@ extension VehicalDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     var emptyVehicleState: some View {

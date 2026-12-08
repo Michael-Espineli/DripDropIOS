@@ -66,6 +66,7 @@ struct TermsTemplateDetailView: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Terms Template")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -925,7 +925,8 @@ extension View {
     func workOfferSurface(tint: Color = .poolBlue) -> some View {
         self
             .background {
-                Color.workOfferCardSurface
+                Rectangle()
+                    .fill(WorkspaceCardBackground(light: Color.workOfferCardSurface))
                     .overlay {
                         LinearGradient(colors: [tint.opacity(0.12), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
                     }
@@ -941,7 +942,7 @@ extension View {
         self
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Color.workOfferCardSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: Color.workOfferCardSurface), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -1290,7 +1291,7 @@ private struct TechnicianOfferSwipeDeck: View {
         .disabled(isBusy)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(Color.workOfferCardSurface)
+        .background(WorkspaceCardBackground(light: Color.workOfferCardSurface))
     }
 
     private var rejectDialogBinding: Binding<Bool> {
@@ -1982,7 +1983,7 @@ struct TechnicianWorkOfferDetailView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(Color.workOfferCardSurface)
+        .background(WorkspaceCardBackground(light: Color.workOfferCardSurface))
     }
 
 }
@@ -2333,6 +2334,8 @@ struct CompanyOfferedWorkView: View {
     @State private var schedulingFilter: CompanyOfferedWorkSchedulingFilter = .all
     @State private var workerFilter: String = "All"
     @State private var searchText: String = ""
+    @State private var showSearch = false
+    @State private var showFilters = false
     @State private var exactStatus = ""
     @State private var canCreateOffer = false
     @State private var showCreateOffer = false
@@ -2386,36 +2389,49 @@ struct CompanyOfferedWorkView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            LazyVStack(spacing: 14) {
                 summarySection
-                statusTabs
-                filtersSection
                 offersSection
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Work Offers")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "Search work offers")
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showSearch {
+                ListActionSearchField(prompt: "Search work offers", text: $searchText)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.listColor)
+            }
+        }
+        .listActionDock {
+            Button { showFilters = true } label: {
+                ListActionIcon(.filter, isSelected: showFilters || hasOfferFilters, title: "Filter Work Offers")
+            }
+
+            if canCreateOffer {
+                Menu {
+                    Button("Job work offer", systemImage: "briefcase") { showCreateOffer = true }
+                    NavigationLink(value: Route.companyRouteOverView(dataService: viewModel.dataService)) {
+                        Label("Route coverage", systemImage: "map")
+                    }
+                } label: {
+                    ListActionIcon(.add, title: "Create Work Offer")
+                }
+            }
+
+            Button { showSearch.toggle() } label: {
+                ListActionIcon(.search, isSelected: showSearch || !searchText.isEmpty, title: "Search Work Offers")
+            }
+        }
         .onChange(of: exactStatus) { value in
             if !value.isEmpty { statusFilter = .all }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if canCreateOffer {
-                    Menu {
-                        Button("Job work offer", systemImage: "briefcase") { showCreateOffer = true }
-                        NavigationLink(value: Route.companyRouteOverView(dataService: viewModel.dataService)) {
-                            Label("Route coverage", systemImage: "map")
-                        }
-                    } label: {
-                        Label("Create", systemImage: "plus")
-                    }
-                }
-            }
-        }
+        .sheet(isPresented: $showFilters) { filterSheet }
         .sheet(isPresented: $showCreateOffer) {
             if let company = masterDataManager.currentCompany {
                 CreateCompanyWorkOfferView(
@@ -2460,7 +2476,7 @@ struct CompanyOfferedWorkView: View {
     }
 
     private var summarySection: some View {
-        TechnicianWorkPanel(title: "Work Offers", systemImage: "tray.full") {
+        WorkspacePanel(title: "Work Offers", systemImage: "tray.full") {
             LazyVGrid(columns: [
                 GridItem(.flexible()),
                 GridItem(.flexible())
@@ -2471,91 +2487,153 @@ struct CompanyOfferedWorkView: View {
                 TechnicianWorkSummaryChip(title: "Est. Pay", value: TechnicianWorkMoneyFormatter.money(viewModel.summary.estimatedPayCents), systemImage: "dollarsign.circle")
             }
             .padding(.vertical, 4)
-            Text("\(viewModel.summary.total) total offers · Review active work or open Previous for offer history.")
+            Text("\(viewModel.summary.total) total offers")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
-    private var statusTabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(CompanyOfferedWorkStatusFilter.allCases) { filter in
-                    Button { withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) { exactStatus = ""; statusFilter = filter } } label: {
-                        Text(filter.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(statusFilter == filter ? Color.white : Color.primary)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(statusFilter == filter ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.background), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(statusFilter == filter ? .isSelected : [])
-                }
-            }
-        }
+    private var hasOfferFilters: Bool {
+        statusFilter != .outstanding || !exactStatus.isEmpty || typeFilter != .all ||
+            schedulingFilter != .all || workerFilter != "All"
     }
 
-    private var filtersSection: some View {
-        TechnicianWorkPanel(title: "Filters", systemImage: "line.3.horizontal.decrease") {
-            LabeledContent("Status") {
-                Picker("Status", selection: $exactStatus) {
-                    Text("Any status").tag("")
-                    ForEach(WorkOfferStatus.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                }.labelsHidden()
-            }
-            LabeledContent("Type") {
-                Picker("Type", selection: $typeFilter) {
-                    ForEach(CompanyOfferedWorkTypeFilter.allCases) { Text($0.rawValue).tag($0) }
-                }.labelsHidden()
-            }
-            LabeledContent("Scheduling") {
-                Picker("Scheduling", selection: $schedulingFilter) {
-                    ForEach(CompanyOfferedWorkSchedulingFilter.allCases) { Text($0.rawValue).tag($0) }
-                }.labelsHidden()
-            }
-            LabeledContent("Worker") {
-                Picker("Worker", selection: $workerFilter) {
-                    ForEach(workerOptions, id: \.self) { Text($0).tag($0) }
-                }.labelsHidden()
-            }
-        }
-        .pickerStyle(.menu)
+    private var offerStatusTitle: String {
+        if let status = WorkOfferStatus(rawValue: exactStatus) { return status.title }
+        return statusFilter.rawValue
     }
 
-    private var offersSection: some View {
-        TechnicianWorkPanel(title: statusFilter == .final ? "Previous Offers" : "\(filteredOffers.count) Offers", systemImage: statusFilter == .final ? "clock.arrow.circlepath" : "tray.full") {
-            if filteredOffers.isEmpty {
-                ContentUnavailableView(
-                    "No Offered Work",
-                    systemImage: "tray",
-                    description: Text("No offers match the current view.")
-                )
-            } else if let company = masterDataManager.currentCompany {
-                ForEach(filteredOffers) { offer in
-                    NavigationLink {
-                        CompanyOfferedWorkDetailLoader(
-                            companyId: company.id,
-                            currentUserId: currentUserId,
-                            currentUserName: currentUserName,
-                            offer: offer,
-                            dataService: viewModel.dataService,
-                            onChanged: {
-                                Task {
-                                    await viewModel.load(companyId: company.id)
-                                }
-                            }
-                        )
-                    } label: {
-                        HStack(spacing: 10) {
-                            CompanyOfferedWorkRow(offer: offer)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+    private var filterSheet: some View {
+        DripDropFilterSheet(
+            title: "Work Offer Filters",
+            isPresented: $showFilters,
+            isResetDisabled: !hasOfferFilters,
+            onReset: resetOfferFilters
+        ) {
+            DripDropFilterSummaryCard(
+                title: "\(filteredOffers.count) offers showing",
+                subtitle: "\(offerStatusTitle) • \(typeFilter.rawValue)",
+                systemImage: "tray.full",
+                tint: .orange
+            )
+
+            DripDropFilterSection(title: "Offer", systemImage: "checklist", tint: .orange) {
+                DripDropFilterMenuRow(title: "View", selectionTitle: statusFilter.rawValue, systemImage: "tray", tint: .orange) {
+                    ForEach(CompanyOfferedWorkStatusFilter.allCases) { filter in
+                        Button {
+                            exactStatus = ""
+                            statusFilter = filter
+                        } label: {
+                            Label(filter.rawValue, systemImage: statusFilter == filter ? "checkmark" : "circle")
                         }
-                        .padding(12)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
                     }
-                    .buttonStyle(.plain)
                 }
+
+                DripDropFilterMenuRow(
+                    title: "Status",
+                    selectionTitle: WorkOfferStatus(rawValue: exactStatus)?.title ?? "Any status",
+                    systemImage: "checkmark.circle",
+                    tint: .orange
+                ) {
+                    Picker("Status", selection: $exactStatus) {
+                        Text("Any status").tag("")
+                        ForEach(WorkOfferStatus.allCases, id: \.rawValue) { status in
+                            Text(status.title).tag(status.rawValue)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+
+                DripDropFilterMenuRow(title: "Type", selectionTitle: typeFilter.rawValue, systemImage: "tag") {
+                    Picker("Type", selection: $typeFilter) {
+                        ForEach(CompanyOfferedWorkTypeFilter.allCases) { type in
+                            Text(type.rawValue).tag(type)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+            }
+
+            DripDropFilterSection(title: "Assignment", systemImage: "person.2", tint: .poolGreen) {
+                DripDropFilterMenuRow(title: "Scheduling", selectionTitle: schedulingFilter.rawValue, systemImage: "calendar") {
+                    Picker("Scheduling", selection: $schedulingFilter) {
+                        ForEach(CompanyOfferedWorkSchedulingFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+
+                DripDropFilterMenuRow(
+                    title: "Worker",
+                    selectionTitle: workerFilter == "All" ? "All workers" : workerFilter,
+                    systemImage: "person",
+                    tint: .poolGreen
+                ) {
+                    Picker("Worker", selection: $workerFilter) {
+                        ForEach(workerOptions, id: \.self) { worker in
+                            Text(worker == "All" ? "All workers" : worker).tag(worker)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+            }
+        }
+    }
+
+    private func resetOfferFilters() {
+        statusFilter = .outstanding
+        exactStatus = ""
+        typeFilter = .all
+        schedulingFilter = .all
+        workerFilter = "All"
+    }
+
+    @ViewBuilder
+    private var offersSection: some View {
+        let offers = filteredOffers
+
+        HStack {
+            WorkspaceSectionHeading(
+                title: "\(offerStatusTitle) Offers",
+                systemImage: statusFilter == .final ? "clock.arrow.circlepath" : "tray"
+            )
+            Spacer()
+            Text(offers.count.formatted())
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .modifier(WorkspacePanelSurface())
+
+        if offers.isEmpty {
+            ContentUnavailableView(
+                "No Offered Work",
+                systemImage: "tray",
+                description: Text("No offers match the current view.")
+            )
+            .modifier(WorkspacePanelSurface())
+        } else if let company = masterDataManager.currentCompany {
+            ForEach(offers) { offer in
+                NavigationLink {
+                    CompanyOfferedWorkDetailLoader(
+                        companyId: company.id,
+                        currentUserId: currentUserId,
+                        currentUserName: currentUserName,
+                        offer: offer,
+                        dataService: viewModel.dataService,
+                        onChanged: {
+                            Task {
+                                await viewModel.load(companyId: company.id)
+                            }
+                        }
+                    )
+                } label: {
+                    HStack(spacing: 10) {
+                        CompanyOfferedWorkRow(offer: offer)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .modifier(WorkspacePanelSurface())
+                }
+                .buttonStyle(.plain)
             }
         }
     }

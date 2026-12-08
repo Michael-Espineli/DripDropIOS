@@ -37,6 +37,7 @@ struct StoreDetailView: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Vendor Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -590,6 +590,14 @@ extension ProductionDataService {
         try await FunctionsManager.shared.moveServiceStops(companyId:companyId,stops:serviceStops,serviceDate:serviceDate,techId:companyUser.userId)
     }
 
+    func updateServiceStopDetails(companyId: String, serviceStopID: String, description: String?, estimatedDuration: Int?) async throws {
+        var changes: [String: Any] = [:]
+        if let description { changes[ServiceStop.CodingKeys.description.rawValue] = description }
+        if let estimatedDuration { changes[ServiceStop.CodingKeys.estimatedDuration.rawValue] = estimatedDuration }
+        guard !changes.isEmpty else { return }
+        try await serviceStopDocument(serviceStopId: serviceStopID, companyId: companyId).updateData(changes)
+    }
+
     func updateScheduledJobServiceStop(
         companyId:String,
         serviceStop:ServiceStop,

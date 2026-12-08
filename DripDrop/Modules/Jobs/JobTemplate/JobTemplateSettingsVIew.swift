@@ -37,23 +37,18 @@ struct JobTemplateSettingsView: View {
                     } else {
                         templatesListCard
                     }
-
-                    Color.clear.frame(height: 70)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
+                .padding(.vertical, 12)
             }
         }
         .navigationTitle("Job Templates")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showCreateNewJobTemplate = true
-                } label: {
-                    ListActionIcon(.add, title: "New Job Template")
-                }
-                .buttonStyle(.plain)
+        .listActionDock {
+            Button {
+                showCreateNewJobTemplate = true
+            } label: {
+                ListActionIcon(.add, title: "New Job Template")
             }
         }
         .task {
@@ -249,6 +244,9 @@ private extension View {
     func jobTemplateSettingsCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(
+                WorkspaceCardBackground(light: BackgroundStyle()),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
     }
 }

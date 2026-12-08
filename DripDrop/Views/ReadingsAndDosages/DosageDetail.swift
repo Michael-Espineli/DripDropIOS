@@ -49,6 +49,7 @@ struct DosageDetail: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Dosage Details")
         .navigationBarTitleDisplayMode(.inline)
     }

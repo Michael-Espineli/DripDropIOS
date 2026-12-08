@@ -57,30 +57,24 @@ struct AddBodyOfWaterView: View {
     @State private var isSaving:Bool = false
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color.listColor.ignoresSafeArea()
+        ZStack {
+            Color.listColor.ignoresSafeArea()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        header
-                        bodyOfWater
-                        dimensions
-                        notesSection
-                        submitButton
-                    }
-                    .padding(14)
-                    .padding(.bottom, 24)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    WorkspaceCreateHeader(title: "New Body of Water", systemImage: "drop.fill", subtitle: serviceLocationName)
+                    bodyOfWater
+                    dimensions
+                    notesSection
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
-            .navigationTitle("Add Body of Water")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                submitButton
             }
         }
         .alert(alertMessage, isPresented: $showAlert) {
@@ -90,34 +84,9 @@ struct AddBodyOfWaterView: View {
 }
 
 extension AddBodyOfWaterView {
-    var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "drop.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.poolBlue)
-                .frame(width: 42, height: 42)
-                .background(Color.poolBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New Body of Water")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(serviceLocationName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .addBodyCard()
-    }
-
     var bodyOfWater: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: "Details", systemImage: "list.bullet.rectangle", tint: .poolBlue)
+            WorkspaceSectionHeading(title: "Details", systemImage: "list.bullet.rectangle")
 
             formTextField(
                 title: "Name",
@@ -144,13 +113,13 @@ extension AddBodyOfWaterView {
                 lastFilledPicker
             }
         }
-        .addBodyCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     var dimensions: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                sectionHeader(title: "Measurements", systemImage: "ruler", tint: .poolGreen)
+                WorkspaceSectionHeading(title: "Measurements", systemImage: "ruler")
 
                 Spacer()
 
@@ -185,12 +154,12 @@ extension AddBodyOfWaterView {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .addBodyCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     var notesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: "Notes", systemImage: "note.text", tint: .orange)
+            WorkspaceSectionHeading(title: "Notes", systemImage: "note.text")
 
             formTextField(
                 title: "Service Notes",
@@ -199,28 +168,21 @@ extension AddBodyOfWaterView {
                 lineLimit: 3...6
             )
         }
-        .addBodyCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     var submitButton: some View {
-        Button(action: {
-            saveBodyOfWater()
-        }, label: {
-            HStack {
-                if isSaving {
-                    ProgressView()
-                        .tint(.white)
+        Button(action: saveBodyOfWater) {
+            if isSaving {
+                HStack {
+                    ProgressView().tint(.white)
+                    Text("Saving...")
                 }
-
-                Text(isSaving ? "Saving..." : "Create Body of Water")
-                    .font(.subheadline.weight(.bold))
+            } else {
+                Label("Create Body of Water", systemImage: "checkmark")
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(isSaving ? Color.gray : Color.poolGreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        })
-        .buttonStyle(.plain)
+        }
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
         .disabled(isSaving)
     }
 
@@ -258,13 +220,8 @@ extension AddBodyOfWaterView {
 
                 Spacer(minLength: 0)
             }
-            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.poolBlue.opacity(0.24), lineWidth: 1)
-            )
+            .modifier(WorkspaceInputSurface())
         }
     }
 
@@ -336,20 +293,6 @@ extension AddBodyOfWaterView {
         }
     }
 
-    func sectionHeader(title: String, systemImage: String, tint: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background(tint.opacity(0.12), in: Circle())
-
-            Text(title)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-        }
-    }
-
     func formTextField(
         title: String,
         placeholder: String,
@@ -362,28 +305,16 @@ extension AddBodyOfWaterView {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.primary.opacity(0.72))
 
-            if let lineLimit {
-                TextField(placeholder, text: text, axis: .vertical)
-                    .lineLimit(lineLimit)
-                    .keyboardType(keyboardType)
-                    .padding(10)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.poolBlue.opacity(0.24), lineWidth: 1)
-                    )
-                    .foregroundColor(Color.basicFontText)
-            } else {
-                TextField(placeholder, text: text)
-                    .keyboardType(keyboardType)
-                    .padding(10)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.poolBlue.opacity(0.24), lineWidth: 1)
-                    )
-                    .foregroundColor(Color.basicFontText)
+            Group {
+                if let lineLimit {
+                    TextField(placeholder, text: text, axis: .vertical)
+                        .lineLimit(lineLimit)
+                } else {
+                    TextField(placeholder, text: text)
+                }
             }
+            .keyboardType(keyboardType)
+            .modifier(WorkspaceInputSurface())
         }
     }
 
@@ -414,27 +345,10 @@ extension AddBodyOfWaterView {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.poolBlue.opacity(0.24), lineWidth: 1)
-                )
+                .modifier(WorkspaceInputSurface())
             }
             .buttonStyle(.plain)
         }
-    }
-}
-
-private extension View {
-    func addBodyCard() -> some View {
-        self
-            .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.07), lineWidth: 1)
-            )
     }
 }

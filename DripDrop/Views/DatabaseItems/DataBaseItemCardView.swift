@@ -49,6 +49,20 @@ enum DataBaseItemMoneyFormatter {
         return formatter.string(from: NSNumber(value: cents / 100.0)) ?? ""
     }
 
+    static func validatedCents(fromDollarInput input: String) -> Double? {
+        var amount = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        if let grouping = formatter.groupingSeparator, !grouping.isEmpty {
+            amount = amount.replacingOccurrences(of: grouping, with: "")
+        }
+        if let separator = formatter.decimalSeparator, separator != "." {
+            amount = amount.replacingOccurrences(of: separator, with: ".")
+        }
+        guard let dollars = Double(amount), dollars.isFinite, dollars >= 0, dollars < Double(Int.max) / 100 else { return nil }
+        return (dollars * 100).rounded()
+    }
+
     static func centsFromDollarInput(_ text: String) -> Double {
         let filtered = text.filter { ".0123456789".contains($0) }
         let dollars = Double(filtered) ?? 0

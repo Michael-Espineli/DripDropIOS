@@ -103,12 +103,14 @@ final class ReceiptManager {
         return try ReceiptItemDocument(receiptItemId: receiptItem.id, companyId: companyId).setData(from:receiptItem, merge: false)
     }
     
-    func getAllReceipts(companyId: String) async throws -> [Receipt] {
-        let startDate = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
+    func getAllReceipts(companyId: String, dateRange: DateInterval? = nil) async throws -> [Receipt] {
+        let now = Date()
+        let startDate = dateRange?.start ?? Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
+        let endDate = dateRange?.end ?? now
 
         return try await ReceiptItemCollection(companyId: companyId)
-            .whereField("date", isGreaterThan: startDate)
-            .whereField("date", isLessThan: Date())
+            .whereField("date", isGreaterThanOrEqualTo: startDate)
+            .whereField("date", isLessThan: endDate)
             .order(by: "date",descending: true)
             .getDocuments(as:Receipt.self)
     }

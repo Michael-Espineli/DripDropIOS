@@ -15,9 +15,7 @@ struct TechListView: View {
     init(dataService: any ProductionDataServiceProtocol) {
     }
 
-    @State private var showInviteSheet = false
-    @State private var showInviteSheetForTechWithApp = false
-    @State private var showPick = false
+    @State private var showAddUserSheet = false
     @State private var selected = "Active"
     @State private var searchTerm = ""
     @FocusState private var searchField: Bool
@@ -51,20 +49,8 @@ struct TechListView: View {
             }
         }
         .navigationTitle("Users")
-        .confirmationDialog("Select Type", isPresented: $showPick) {
-            Button("Add tech without app") {
-                showInviteSheet.toggle()
-            }
-
-            Button("Add tech with app") {
-                showInviteSheetForTechWithApp.toggle()
-            }
-        }
-        .sheet(isPresented: $showInviteSheetForTechWithApp) {
-            InviteExistingTechView(dataService: dataService)
-        }
-        .sheet(isPresented: $showInviteSheet) {
-            InviteNewTechView()
+        .sheet(isPresented: $showAddUserSheet) {
+            AddUserSheet(dataService: dataService)
         }
         .onAppear {
             VM.onFirstLoad(companyId: masterDataManager.currentCompany?.id)
@@ -87,10 +73,8 @@ struct TechListView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button {
-                        showPick.toggle()
-                    } label: {
-                        ListActionIcon(.add)
+                    Button(action: addUser) {
+                        ListActionIcon(.add, title: "Add User")
                     }
                     .buttonStyle(.plain)
 
@@ -106,7 +90,85 @@ struct TechListView: View {
     }
 }
 
+private struct AddUserSheet: View {
+    private enum InviteMethod {
+        case withApp
+        case withoutApp
+    }
+
+    let dataService: any ProductionDataServiceProtocol
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var inviteMethod: InviteMethod?
+    @State private var detent: PresentationDetent = .medium
+
+    var body: some View {
+        Group {
+            switch inviteMethod {
+            case .withApp:
+                InviteExistingTechView(dataService: dataService)
+            case .withoutApp:
+                InviteNewTechView()
+            case nil:
+                methodChooser
+            }
+        }
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var methodChooser: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                WorkspaceCreateHeader(title: "Add User", systemImage: "person.badge.plus")
+
+                Button {
+                    select(.withApp)
+                } label: {
+                    WorkspaceSettingsRow(
+                        title: "With the app",
+                        systemImage: "person.crop.circle.badge.checkmark",
+                        subtitle: "Find their DripDrop account by email."
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    select(.withoutApp)
+                } label: {
+                    WorkspaceSettingsRow(
+                        title: "Without the app",
+                        systemImage: "envelope.badge",
+                        subtitle: "Create an invitation using their name and email.",
+                        tone: .emerald
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                EmptyView()
+            }
+        }
+    }
+
+    private func select(_ method: InviteMethod) {
+        inviteMethod = method
+        detent = .large
+    }
+}
+
 extension TechListView {
+    private func addUser() {
+        searchField = false
+        showAddUserSheet = true
+    }
+
     private var directoryHeader: some View {
         HStack(spacing: 8) {
             directoryMetric(title: "Showing", value: "\(displayedDirectoryCount)", tint: .poolBlue)
@@ -226,9 +288,7 @@ extension TechListView {
             }
 
             if searchTerm.isEmpty {
-                Button {
-                    showPick.toggle()
-                } label: {
+                Button(action: addUser) {
                     HStack {
                         Image(systemName: "plus")
                         Text("Invite User")
@@ -257,10 +317,8 @@ extension TechListView {
                 ListActionIcon(.refresh)
             }
 
-            Button {
-                showPick.toggle()
-            } label: {
-                ListActionIcon(.add)
+            Button(action: addUser) {
+                ListActionIcon(.add, title: "Add User")
             }
 
             Button {

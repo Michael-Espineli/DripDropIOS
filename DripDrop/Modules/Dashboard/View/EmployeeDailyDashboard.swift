@@ -698,7 +698,7 @@ extension EmployeeDailyDashboard {
                 .foregroundStyle(.tertiary)
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     var shoppingListIcon: some View {
@@ -1368,7 +1368,7 @@ extension EmployeeDailyDashboard {
             Spacer()
         }
         .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var routeStartMileageInputCard: some View {
@@ -2256,10 +2256,11 @@ extension EmployeeDailyDashboard {
             }
         }
         .padding(6)
-        .background(
-            stopBackgroundColor(stop, isSelected: isSelected),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            shape.fill(WorkspaceCardBackground(light: BackgroundStyle()))
+                .overlay { shape.fill(stopBackgroundColor(stop, isSelected: isSelected)) }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(
@@ -3320,7 +3321,7 @@ private extension View {
         self
             .padding(padding)
             .background(
-                material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background),
+                WorkspaceCardBackground(light: material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background)),
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
     }
@@ -3328,6 +3329,6 @@ private extension View {
     func dashboardCreateJobOptionCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

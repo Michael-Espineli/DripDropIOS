@@ -379,17 +379,13 @@ struct RepairRequestDetailView: View {
         }, content: {
             EditRepairRequest(dataService: dataService, repairRequest: VM.repairRequest)
         })
-        .toolbar{
-            Button(action: {
-                guard masterDataManager.hasCompanyPermission("34") else { return }
-                showEdit.toggle()
-//                VM.alertMessage = "Confirm Delete"
-//                print(VM.alertMessage)
-//                showDeleteConfirmation.toggle()
-            }, label: {
-                Text("Edit")
-            })
-            .disabled(!masterDataManager.hasCompanyPermission("34"))
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if masterDataManager.hasCompanyPermission("34") {
+                    WorkspaceEditButton { showEdit = true }
+                }
+            }
         }
         .task{
             VM.onLoad(companyId: masterDataManager.currentCompany?.id)
@@ -482,7 +478,7 @@ extension RepairRequestDetailView {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .confirmationDialog("Change Status", isPresented: $showStatusPicker, titleVisibility: .visible) {
@@ -532,7 +528,7 @@ extension RepairRequestDetailView {
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var siteContextCard: some View {
@@ -585,7 +581,7 @@ extension RepairRequestDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var commentsCard: some View {
@@ -685,7 +681,7 @@ extension RepairRequestDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var jobIdListView: some View {
@@ -757,7 +753,7 @@ extension RepairRequestDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var currentPhotos: some View {
@@ -788,7 +784,7 @@ extension RepairRequestDetailView {
             }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var statusChip: some View {

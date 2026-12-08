@@ -41,6 +41,8 @@ enum ListAction {
 }
 
 struct ListActionIcon: View {
+    static let size: CGFloat = 40
+
     let action: ListAction
     var isSelected: Bool
     var title: LocalizedStringKey?
@@ -55,7 +57,7 @@ struct ListActionIcon: View {
         Image(systemName: action.systemImage)
             .font(.body.weight(.semibold))
             .foregroundStyle(isSelected ? Color.white : action.tint)
-            .frame(width: 40, height: 40)
+            .frame(width: Self.size, height: Self.size)
             .background(isSelected ? action.tint : action.tint.opacity(0.13), in: Circle())
             .contentShape(Circle())
             .accessibilityLabel(title ?? action.title)
@@ -75,6 +77,19 @@ struct ListActionDock<Content: View>: View {
             .overlay { shape.stroke(Color.primary.opacity(0.08), lineWidth: 1) }
             .padding(.trailing, 14)
             .padding(.bottom, UIDevice.isIPhone ? 18 : 14)
+    }
+}
+
+extension View {
+    func listActionDock<Actions: View>(
+        isVisible: Bool = true,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+            if isVisible {
+                ListActionDock { actions() }
+            }
+        }
     }
 }
 

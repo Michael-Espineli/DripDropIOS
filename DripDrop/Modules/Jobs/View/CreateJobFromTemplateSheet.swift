@@ -120,22 +120,13 @@ struct CreateJobFromTemplateSheet: View {
                         newJobDetailsCard
                         customerLocationCard
                         templateSnapshotCard
-
-                        Color.clear.frame(height: 90)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, 12)
+                    .padding(.vertical, 12)
                 }
             }
             .navigationTitle("Create Job")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-            }
             .safeAreaInset(edge: .bottom) {
                 bottomBar
             }
@@ -148,33 +139,11 @@ struct CreateJobFromTemplateSheet: View {
     }
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Create Job From Template")
-                        .font(.title3.weight(.semibold))
-
-                    Text(template.name)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Image(systemName: template.jobTypeImage ?? "plus.rectangle.on.folder")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(.thinMaterial, in: Circle())
-            }
-
-            Text("This creates a new draft job from the reusable template plan. You choose the customer, service location, and admin for the new job.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .createJobTemplateCard()
+        WorkspaceCreateHeader(
+            title: "New Job From Template",
+            systemImage: template.jobTypeImage ?? "square.stack.3d.up",
+            subtitle: template.name
+        )
     }
 
     private var newJobDetailsCard: some View {
@@ -310,42 +279,22 @@ struct CreateJobFromTemplateSheet: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 12) {
+        WorkspaceCreateActionBar(cancel: { dismiss() }) {
             Button {
-                Task {
-                    await createJob()
-                }
+                Task { await createJob() }
             } label: {
                 if isSaving {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    HStack(spacing: 8) {
+                        ProgressView().tint(.white)
+                        Text("Creating…")
+                    }
                 } else {
-                    Label("Create Job", systemImage: "checkmark.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Label("Create Job", systemImage: "checkmark")
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
             .disabled(isSaving)
-
-            Button {
-                dismiss()
-            } label: {
-                Label("Cancel", systemImage: "xmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
     }
 
     private func createJob() async {
@@ -473,6 +422,6 @@ private extension View {
     func createJobTemplateCard() -> some View {
         self
             .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

@@ -50,6 +50,11 @@ struct UserRoleView: View {
             .refreshable {
                 await loadRoles()
             }
+            .listActionDock(isVisible: canCreateRole) {
+                Button { showSheet.toggle() } label: {
+                    ListActionIcon(.add, title: "Create Role")
+                }
+            }
         }
         .navigationTitle("User Roles")
         .navigationBarTitleDisplayMode(.inline)
@@ -69,18 +74,6 @@ struct UserRoleView: View {
         }
         .task {
             await loadRoles()
-        }
-        .toolbar {
-            ToolbarItem {
-                if canCreateRole {
-                    Button {
-                        showSheet.toggle()
-                    } label: {
-                        ListActionIcon(.add, title: "Create Role")
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
         }
     }
 }

@@ -157,11 +157,19 @@ struct CustomerStopDataDetailView: View {
     @EnvironmentObject var masterDataManager : MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
     @EnvironmentObject var customerListVM : CustomerListViewModel
+    @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
     private var customer: Customer? {
         customerListVM.customers.first { $0.id == customerId }
     }
     @State var customerId:String
     @State private var showAllWaterHistory = false
+
+    private var panelBackground: AnyShapeStyle {
+        usesRaisedPanels
+            ? AnyShapeStyle(WorkspaceCardBackground(light: BackgroundStyle()))
+            : AnyShapeStyle(.background)
+    }
+
     var body: some View {
         ZStack{
             Color.listColor.ignoresSafeArea()
@@ -310,7 +318,7 @@ extension CustomerStopDataDetailView {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(panelBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -416,7 +424,7 @@ extension CustomerStopDataDetailView {
                     .foregroundStyle(.secondary)
             }
             .padding(14)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(panelBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)

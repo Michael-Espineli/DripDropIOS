@@ -46,6 +46,7 @@ struct ReadingsDetail: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Reading Details")
         .navigationBarTitleDisplayMode(.inline)
     }

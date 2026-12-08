@@ -88,6 +88,54 @@ extension ProductionDataService {
             return group
         }
     }
+    func saveTaskGroupEdits(companyId: String, group: JobTaskGroup, name: String, description: String,
+                            originalTasks: [JobTaskGroupItem], tasks: [JobTaskGroupItem]) async throws -> JobTaskGroup {
+        let document = TaskGroupDocument(companyId: companyId, taskGroupId: group.id)
+        let collection = document.collection("taskItems")
+        let originalIDs = Set(originalTasks.map(\.id))
+        let finalIDs = Set(tasks.map(\.id))
+        let removed = originalIDs.subtracting(finalIDs)
+        let added = tasks.filter { !originalIDs.contains($0.id) }
+        guard removed.count + added.count < 500 else {
+            throw NSError(domain: "TaskGroup", code: 1, userInfo: [NSLocalizedDescriptionKey: "Save fewer than 500 task changes at a time."])
+        }
+
+        var changes: [String: Any] = [:]
+        if name != group.name { changes["name"] = name }
+        if description != group.description { changes["description"] = description }
+        if originalIDs != finalIDs { changes["numberOfTasks"] = tasks.count }
+        let addedPayloads = try added.map { ($0.id, try Firestore.Encoder().encode($0)) }
+        if !changes.isEmpty {
+            let payload = changes
+            _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+                do {
+                    let current = try transaction.getDocument(document).data(as: JobTaskGroup.self)
+                    let conflict = NSError(domain: "TaskGroup", code: 2, userInfo: [
+                        NSLocalizedDescriptionKey: "This task group changed while you were editing. Reopen it and try again."
+                    ])
+                    guard current.name == group.name, current.description == group.description,
+                          current.numberOfTasks == group.numberOfTasks else { throw conflict }
+                    for id in removed {
+                        guard try transaction.getDocument(collection.document(id)).exists else { throw conflict }
+                    }
+                    transaction.updateData(payload, forDocument: document)
+                    for id in removed { transaction.deleteDocument(collection.document(id)) }
+                    for (id, item) in addedPayloads { transaction.setData(item, forDocument: collection.document(id)) }
+                    return true
+                } catch {
+                    errorPointer?.pointee = error as NSError
+                    return nil
+                }
+            }
+        }
+
+        var updated = group
+        updated.name = name
+        updated.description = description
+        if originalIDs != finalIDs { updated.numberOfTasks = tasks.count }
+        return updated
+    }
+
     //UPDATE
     func updateTaskGroupName(companyId: String, taskGroupId: String, name: String) async throws {
         try await  TaskGroupDocument(companyId: companyId, taskGroupId: taskGroupId)

@@ -23,6 +23,7 @@ struct CompanyRoleEditView: View {
     @State var selectedPermissionList: [String] = []
     @State var name: String = ""
     @State var description: String = ""
+    @State private var isSaving = false
     @State var showAlert: Bool = false
     @State var alertMessage: String = ""
 
@@ -39,20 +40,23 @@ struct CompanyRoleEditView: View {
                     permissionsCard
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.vertical, 12)
+                .disabled(isSaving)
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .safeAreaInset(edge: .bottom) {
-            bottomActionBar
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: isSaving, canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                 cancel: { dismiss() }, save: saveRole)
         }
+        .interactiveDismissDisabled(isSaving)
         .navigationTitle("Edit Role")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             selectedPermissionList = PermissionSelectionHelper.normalizeSelection(
                 role.permissionIdList,
-                permissions: permissionVM.standrdPermissions
+                permissions: editablePermissions
             )
             name = role.name
             description = role.description
@@ -68,53 +72,7 @@ struct CompanyRoleEditView: View {
 extension CompanyRoleEditView {
 
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                        .frame(width: 54, height: 54)
-
-                    Image(systemName: "person.badge.key")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(name.isEmpty ? "Edit Role" : name)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(description.isEmpty ? "Update the role name, description, and permissions." : description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                Label("\(selectedPermissionList.count) Selected", systemImage: "checklist")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                Label("Role", systemImage: "lock.shield")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        WorkspaceCreateHeader(title: "Edit Role", systemImage: "person.badge.key", subtitle: role.name)
     }
 
     var roleDetailsCard: some View {
@@ -131,8 +89,7 @@ extension CompanyRoleEditView {
 
             descriptionInputCard
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     var permissionsCard: some View {
@@ -142,7 +99,7 @@ extension CompanyRoleEditView {
 
                 Spacer()
 
-                Text("\(selectedPermissionList.count)/\(permissionVM.standrdPermissions.count)")
+                Text("\(selectedPermissionList.count)/\(editablePermissions.count)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 9)
@@ -154,12 +111,23 @@ extension CompanyRoleEditView {
                 permissionCategorySection(categoryGroup)
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .modifier(WorkspacePanelSurface())
+    }
+
+    private var editablePermissions: [PermissionModel] {
+        let allPermissions = permissionVM.standrdPermissions
+        if let company = masterDataManager.currentCompany, company.ownerId == masterDataManager.user?.id {
+            return allPermissions
+        }
+        return allPermissions.filter { permission in
+            var candidate = role
+            candidate.permissionIdList = [permission.id]
+            return masterDataManager.role?.canDelegate(candidate) == true
+        }
     }
 
     var permissionCategoryGroups: [PermissionCategoryGroup] {
-        PermissionSelectionHelper.categoryGroups(from: permissionVM.standrdPermissions)
+        PermissionSelectionHelper.categoryGroups(from: editablePermissions)
     }
 
     func permissionCategorySection(_ categoryGroup: PermissionCategoryGroup) -> some View {
@@ -191,7 +159,7 @@ extension CompanyRoleEditView {
                     selectedPermissionList = PermissionSelectionHelper.toggleCategory(
                         categoryGroup,
                         selectedIds: selectedPermissionList,
-                        permissions: permissionVM.standrdPermissions
+                        permissions: editablePermissions
                     )
                 } label: {
                     Label(
@@ -220,7 +188,7 @@ extension CompanyRoleEditView {
                             PermissionSelectorView(
                                 permission: group.parent,
                                 listOfPermissions: $selectedPermissionList,
-                                allPermissions: permissionVM.standrdPermissions,
+                                allPermissions: editablePermissions,
                                 showsCategory: false
                             )
 
@@ -230,7 +198,7 @@ extension CompanyRoleEditView {
                                         PermissionSelectorView(
                                             permission: child,
                                             listOfPermissions: $selectedPermissionList,
-                                            allPermissions: permissionVM.standrdPermissions,
+                                            allPermissions: editablePermissions,
                                             showsCategory: false,
                                             isChild: true
                                         )
@@ -258,76 +226,30 @@ extension CompanyRoleEditView {
 
 extension CompanyRoleEditView {
 
-    var bottomActionBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.35)
-
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    saveRole()
-                } label: {
-                    Label("Save", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            .background(.regularMaterial)
-        }
-    }
-
     func saveRole() {
-        guard masterDataManager.hasCompanyPermission("864"), masterDataManager.currentCompany?.ownerId == masterDataManager.user?.id || masterDataManager.role?.canDelegate(role) == true else { return }
+        guard !isSaving, let company = masterDataManager.currentCompany,
+              masterDataManager.hasCompanyPermission("864") else { return }
+        let isOwner = company.ownerId == masterDataManager.user?.id
+        guard isOwner || masterDataManager.role?.canDelegate(role) == true else { return }
+        var updated = role
+        updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.description = description
+        guard !updated.name.isEmpty else { return }
+        updated.permissionIdList = PermissionSelectionHelper.normalizeSelection(selectedPermissionList, permissions: editablePermissions)
+        guard isOwner || masterDataManager.role?.canDelegate(updated) == true else {
+            alertMessage = "You don’t have permission to assign this role name or its selected permissions."
+            showAlert = true
+            return
+        }
+        isSaving = true
         Task {
-            if let currentCompany = masterDataManager.currentCompany {
-                let pushDescription = description
-                let pushName = name
-                let pushSelectedPermissionList = PermissionSelectionHelper.normalizeSelection(
-                    selectedPermissionList,
-                    permissions: permissionVM.standrdPermissions
-                )
-
-                print(pushSelectedPermissionList)
-
-                do {
-                    try await roleVM.updateRole(
-                        companyId: currentCompany.id,
-                        role: Role(
-                            id: role.id,
-                            name: pushName,
-                            permissionIdList: pushSelectedPermissionList,
-                            listOfUserIdsToManage: [],
-                            color: role.color,
-                            description: pushDescription
-                        )
-                    )
-
-                    alertMessage = "Successfully Edited"
-                    print("[CompanyRoleEditView][Button Action] \(alertMessage)")
-                    showAlert = true
-                    dismiss()
-                } catch {
-                    alertMessage = "Failed to Edit"
-                    print(alertMessage)
-                    showAlert = true
-                }
+            defer { isSaving = false }
+            do {
+                try await roleVM.updateRole(companyId: company.id, role: updated)
+                dismiss()
+            } catch {
+                alertMessage = error.userFacingMessage
+                showAlert = true
             }
         }
     }
@@ -338,9 +260,7 @@ extension CompanyRoleEditView {
 extension CompanyRoleEditView {
 
     func sectionHeader(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.headline.weight(.semibold))
-            .foregroundStyle(.primary)
+        WorkspaceSectionHeading(title: title, systemImage: systemImage)
     }
 
     func textInputRow(

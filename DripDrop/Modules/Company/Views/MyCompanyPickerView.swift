@@ -28,64 +28,80 @@ final class MyCompanyPickerViewModel:ObservableObject{
 }
 struct MyCompanyPickerView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var masterDataManager : MasterDataManager
-    @StateObject var VM : MyCompanyPickerViewModel
-    init(dataService: any ProductionDataServiceProtocol,company:Binding<Company?>) {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var VM: MyCompanyPickerViewModel
+    @Binding var company: Company?
+    @State private var isLoading = true
+    @State private var loadError: String?
+
+    init(dataService: any ProductionDataServiceProtocol, company: Binding<Company?>) {
         _VM = StateObject(wrappedValue: MyCompanyPickerViewModel(dataService: dataService))
-        self._company = company
+        _company = company
     }
-    @Binding var company : Company?
+
+    private var filteredCompanies: [Company] {
+        let query = VM.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VM.companies.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack{
-                companyList
-                searchBar
-            }
-            .padding()
-        }
-        .task {
-            if let user = masterDataManager.user {
-                do {
-                    try await VM.onLoad(userId: user.id )
-                } catch {
-                    print(error)
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                WorkspaceCreateHeader(title: "Change Company", systemImage: "building.2")
+                WorkspacePanel(title: "Companies", systemImage: "magnifyingglass") {
+                    TextField("Search companies", text: $VM.search)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .modifier(WorkspaceInputSurface())
+                }
+
+                if isLoading {
+                    ProgressView("Loading companies…").modifier(WorkspacePanelSurface())
+                } else if let loadError {
+                    ContentUnavailableView("Companies Unavailable", systemImage: "exclamationmark.circle", description: Text(loadError))
+                        .modifier(WorkspacePanelSurface())
+                } else if filteredCompanies.isEmpty {
+                    ContentUnavailableView("No Companies Found", systemImage: "building.2")
+                        .modifier(WorkspacePanelSurface())
+                } else {
+                    ForEach(filteredCompanies) { option in
+                        Button {
+                            company = option
+                            dismiss()
+                        } label: {
+                            WorkspaceSettingsRow(title: option.name, systemImage: "building.2",
+                                                 accessory: option.id == company?.id ? "Current" : "")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if company != nil {
+                    Button {
+                        company = nil
+                        dismiss()
+                    } label: {
+                        WorkspaceSettingsRow(title: "Continue Without a Company", systemImage: "person.crop.circle", tone: .slate)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(14)
         }
-    }
-}
-extension MyCompanyPickerView {
-    var searchBar: some View {
-        TextField(
-            text: $VM.search,
-            label: {
-                Text("Search: ")
-            })
-        .modifier(SearchTextFieldModifier())
-        .padding(8)
-        
-    }
-    var companyList: some View {
-        ScrollView{
-            ForEach(VM.companies){ datum in
-                Button(action: {
-                    company = datum
-                    dismiss()
-                }, label: {
-                    CompanyCardView(company: datum)
-                })
-                Divider()
-            }
-            
-            Button(action: {
-                company = nil
-                print("Company set to nil")
-                dismiss()
-            }, label: {
-                Text("Return To Tech Hub")
-            })
-            Divider()
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) { EmptyView() }
+        }
+        .presentationDragIndicator(.visible)
+        .task(id: masterDataManager.user?.id) {
+            isLoading = true
+            loadError = nil
+            defer { isLoading = false }
+            guard let userID = masterDataManager.user?.id else { return }
+            do { try await VM.onLoad(userId: userID) }
+            catch { if !Task.isCancelled { loadError = error.userFacingMessage } }
         }
     }
 }

@@ -187,22 +187,29 @@ struct AddEquipmentView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color.listColor.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 16) {
-                    header
+                VStack(spacing: 14) {
+                    WorkspaceCreateHeader(title: "New Equipment", systemImage: "gearshape.2")
 
                     detailsCard
 
                     serviceCard
-
-                    submitCard
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
+            }
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                Button(action: submit) {
+                    Label("Add Equipment", systemImage: "checkmark")
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
             }
         }
         .navigationBarHidden(true)
@@ -232,37 +239,9 @@ struct AddEquipmentView: View {
 // MARK: - Sections
 
 extension AddEquipmentView {
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Add Equipment")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.primary)
-
-                Text("Create a new equipment record for this customer.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
-
-            Spacer()
-
-            Button(action: { dismiss() }) {
-                Text("Cancel")
-                    .fontWeight(.semibold)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 14)
-                    .background(Color(.secondarySystemBackground))
-                    .foregroundColor(.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-        }
-    }
-
     private var detailsCard: some View {
-        Card {
+        WorkspacePanel(title: "Equipment Details", systemImage: "gearshape.2") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Details")
-                    .font(.headline)
 
                 GridRow2 {
                     Field(title: "Name") {
@@ -382,20 +361,10 @@ extension AddEquipmentView {
     }
 
     private var serviceCard: some View {
-        Card {
+        WorkspacePanel(title: "Service", systemImage: "calendar") {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Service")
-                        .font(.headline)
-                    Spacer()
-                    StatusPill(isOn: VM.needsService, onText: "Scheduled", offText: "None")
-                }
-
-                Toggle(isOn: $VM.needsService) {
-                    Text("Needs Regular Service")
-                        .fontWeight(.semibold)
-                }
-                .toggleStyle(SwitchToggleStyle(tint: .blue))
+                Toggle("Needs Regular Service", isOn: $VM.needsService)
+                    .toggleStyle(SwitchToggleStyle(tint: .blue))
 
                 if VM.needsService {
                     Divider().opacity(0.15)
@@ -428,30 +397,6 @@ extension AddEquipmentView {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    private var submitCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Create")
-                    .font(.headline)
-
-                Text("Review your inputs, then submit to create the equipment record.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-
-                Button(action: submit) {
-                    Text("Submit")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.blue)
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 6)
                 }
             }
         }

@@ -443,7 +443,7 @@ extension EquipmentList {
                 title: "\(visibleEquipment.count) equipment shown",
                 subtitle: "\(selectedTopFilter.subtitle), \(activeStatusFilter.title.lowercased()), \(selectedType?.rawValue ?? "all types").",
                 systemImage: "wrench.and.screwdriver.fill",
-                tint: .poolBlue
+                tint: .orange
             )
 
             DripDropFilterSection(
@@ -466,7 +466,7 @@ extension EquipmentList {
                             }
                         }
                     } label: {
-                        filterMenuLabel(selectedTopFilter.title, tint: selectedTopFilter.tint)
+                        DripDropFilterMenuLabel(title: selectedTopFilter.title, tint: selectedTopFilter.tint)
                     }
                 }
 
@@ -485,7 +485,7 @@ extension EquipmentList {
                             }
                         }
                     } label: {
-                        filterMenuLabel(activeStatusFilter.title, tint: .poolGreen)
+                        DripDropFilterMenuLabel(title: activeStatusFilter.title, tint: .poolGreen)
                     }
                 }
 
@@ -510,26 +510,11 @@ extension EquipmentList {
                             }
                         }
                     } label: {
-                        filterMenuLabel(selectedType?.rawValue ?? "All types", tint: .orange)
+                        DripDropFilterMenuLabel(title: selectedType?.rawValue ?? "All types", tint: .orange)
                     }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func filterMenuLabel(_ title: String, tint: Color) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.caption2.weight(.bold))
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(tint.opacity(0.10), in: Capsule())
     }
 
     private func equipmentMetric(title: String, value: String, tint: Color) -> some View {

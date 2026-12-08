@@ -97,7 +97,7 @@ struct JobWorkOffersView: View {
                 .font(.subheadline)
             }
         }
-        .technicianPanel()
+        .modifier(WorkspacePanelSurface())
         .task(id: "\(companyId):\(currentUserId):\(permissionCheckAttempt)") {
             await checkCreatePermission()
         }

@@ -44,33 +44,28 @@ struct AddNewCustomerView: View {
     @FocusState private var focusedField: NewCustomerFormLabels?
 
     var body: some View {
-        ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Add Customer")
-                            .font(.largeTitle)
-                            .bold()
-                        Text("Create the customer, first service location, contact, pool, pump, and filter.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 4)
-
-                    Group {
-                        basicInfo
-                        serviceLocationView
-                    }
-                    .disabled(customerVM.newCustomerSaveState != .idle)
-                    .onSubmit(advanceFocus)
-
-                    NewCustomerSaveControls(customerVM: customerVM, onAdd: submitCustomer) {
-                        dismiss()
-                    }
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "New Customer", systemImage: "person.badge.plus")
+                VStack(spacing: 14) {
+                    basicInfo
+                    serviceLocationView
                 }
-                .padding(16)
+                .disabled(customerVM.newCustomerSaveState != .idle)
+                .onSubmit(advanceFocus)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            NewCustomerSaveControls(
+                customerVM: customerVM,
+                onAdd: submitCustomer,
+                onCancel: { dismiss() }
+            )
         }
         .interactiveDismissDisabled(customerVM.newCustomerSaveState == .saving)
         .navigationBarBackButtonHidden(customerVM.newCustomerSaveState == .saving)
@@ -196,16 +191,14 @@ struct AddNewCustomerView: View {
 
     var basicInfo: some View {
         VStack(alignment: .leading, spacing: 12){
-            Text("Customer Details")
-                .font(.title3)
-                .bold()
+            WorkspaceSectionHeading(title: "Customer Details", systemImage: "person")
             HStack{
                 Text("First Name")
                 TextField(
                     "First Name",
                     text: $firstName
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .firstName)
                      .submitLabel(.next)
             }
@@ -216,42 +209,12 @@ struct AddNewCustomerView: View {
                     "Last Name",
                     text: $lastName
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                     .focused($focusedField, equals: .lastName)
                          .submitLabel(.next)
             
             }
-            HStack{
-                Text("Display as Company")
-                Spacer()
-                Button(action: {
-                    displayAsCompany.toggle()
-                }, label: {
-                    if displayAsCompany {
-                        HStack{
-                            Text("Company")
-                            Image(systemName: "building.2.fill")
-                        }
-                        .padding(4)
-                        .padding(.horizontal,2)
-                        .background(Color.green)
-                        .cornerRadius(8)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                    } else {
-                        HStack{
-                            Text("Individual")
-                            Image(systemName: "person.fill")
-                        }
-                        .padding(4)
-                        .padding(.horizontal,2)
-                        .background(Color.red)
-                        .foregroundColor(Color.white)
-                        .cornerRadius(8)
-                        .padding(8)
-                    }
-                })
-            }
+            Toggle("Display as Company", isOn: $displayAsCompany)
             if displayAsCompany {
                 HStack{
                     Text("Company Name")
@@ -260,9 +223,7 @@ struct AddNewCustomerView: View {
                         "Company Name",
                         text: $companyName
                     )
-                    .padding(3)
-                    .background(Color.gray.opacity(0.3))
-                    .cornerRadius(3)
+                    .modifier(WorkspaceInputSurface())
                     .focused($focusedField, equals: .companyName)
                          .submitLabel(.next)
                 }
@@ -274,7 +235,7 @@ struct AddNewCustomerView: View {
                     "Phone Number",
                     text: $phoneNumber
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .phoneNumber)
                      .submitLabel(.next)
                 #if os(iOS)
@@ -287,7 +248,7 @@ struct AddNewCustomerView: View {
                     "Email",
                     text: $email
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .keyboardType(.emailAddress)
                 .focused($focusedField, equals: .email)
                 .submitLabel(.done)
@@ -303,18 +264,14 @@ struct AddNewCustomerView: View {
                 )
             }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
  
     var serviceLocationView: some View {
         VStack(alignment: .leading, spacing: 16){
                 
                 VStack(alignment: .leading, spacing: 12){
-                    Text("Service Location")
-                        .font(.title3)
-                        .bold()
+                    WorkspaceSectionHeading(title: "Service Location", systemImage: "mappin.and.ellipse")
                     
                     AddressAutocompleteView(
                         text: $serviceLocationAddressQuery,
@@ -332,7 +289,7 @@ struct AddNewCustomerView: View {
                             "Nick Name",
                             text: $serviceLocationMainContactNickName
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactNickName)
                              .submitLabel(.next)
                     }
@@ -342,7 +299,7 @@ struct AddNewCustomerView: View {
                             "Gate Code",
                             text: $serviceLocationMainContactGateCode
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactGateCode)
                              .submitLabel(.next)
                     }
@@ -352,7 +309,7 @@ struct AddNewCustomerView: View {
                             "Dog Name",
                             text: $dogName
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .dogName)
                              .submitLabel(.next)
                     }
@@ -367,7 +324,7 @@ struct AddNewCustomerView: View {
                             "Notes",
                             text: $contactNotes
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .contactNotes)
                              .submitLabel(locationHasSeparateContact ? .next : .done)
                     }
@@ -389,7 +346,7 @@ struct AddNewCustomerView: View {
                                 "Name",
                                 text: $serviceLocationMainContactName
                             )
-                            .modifier(PlainTextFieldModifier())
+                            .modifier(WorkspaceInputSurface())
                             .focused($focusedField, equals: .serviceLocationMainContactName)
                             .submitLabel(.next)
                         }
@@ -399,7 +356,7 @@ struct AddNewCustomerView: View {
                                 "Phone Number",
                                 text: $serviceLocationMainContactPhoneNumber
                             )
-                            .modifier(PlainTextFieldModifier())
+                            .modifier(WorkspaceInputSurface())
                             .keyboardType(.namePhonePad)
                             .focused($focusedField, equals: .serviceLocationMainContactPhoneNumber)
                             .submitLabel(.next)
@@ -410,7 +367,7 @@ struct AddNewCustomerView: View {
                                 "Email",
                                 text: $serviceLocationMainContactEmail
                             )
-                            .modifier(PlainTextFieldModifier())
+                            .modifier(WorkspaceInputSurface())
                             .keyboardType(.emailAddress)
                             .focused($focusedField, equals: .serviceLocationMainContactEmail)
                             .submitLabel(.next)
@@ -422,49 +379,44 @@ struct AddNewCustomerView: View {
                                 "Notes",
                                 text: $serviceLocationMainContactNotes
                             )
-                            .modifier(PlainTextFieldModifier())
+                            .modifier(WorkspaceInputSurface())
                             .focused($focusedField, equals: .serviceLocationMainContactNotes)
                             .submitLabel(.done)
                         }
                     }
                 }
         }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 }
 
 struct NewCustomerSaveControls: View {
     @ObservedObject var customerVM: CustomerViewModel
     let onAdd: () -> Void
-    let onDone: () -> Void
+    let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        WorkspaceCreateActionBar(cancel: customerVM.newCustomerSaveState == .idle ? onCancel : nil) {
             if customerVM.newCustomerSaveState == .saved {
                 Label("Customer added", systemImage: "checkmark.circle.fill")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.poolGreen)
+                    .frame(maxWidth: .infinity)
 
-                Button(action: onDone) {
-                    Text("Done")
-                        .modifier(SubmitButtonModifier())
-                }
+                Button("Done", action: onCancel)
+                    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
             } else {
                 Button(action: onAdd) {
                     if customerVM.newCustomerSaveState == .saving {
                         HStack(spacing: 8) {
-                            ProgressView()
-                                .accessibilityHidden(true)
+                            ProgressView().tint(.white)
                             Text("Adding Customer…")
                         }
-                        .modifier(SubmitButtonModifier())
                     } else {
-                        Text("Add Customer")
-                            .modifier(SubmitButtonModifier())
+                        Label("Add Customer", systemImage: "checkmark")
                     }
                 }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
                 .disabled(customerVM.newCustomerSaveState == .saving)
             }
         }

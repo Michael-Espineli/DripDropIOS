@@ -125,6 +125,7 @@ struct EditEquipmentView: View {
     @EnvironmentObject var dataService: ProductionDataService
     @StateObject var VM: EditEquipmentViewModel
     @State var equipment: Equipment
+    @State private var isSaving = false
     @FocusState private var focusedInput: Bool
 
     init(dataService: any ProductionDataServiceProtocol, equipment: Equipment) {
@@ -134,11 +135,11 @@ struct EditEquipmentView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color.listColor.ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 16) {
-                    header
+                    WorkspaceCreateHeader(title: "Edit Equipment", systemImage: "gearshape.2", subtitle: equipment.name)
 
                     detailsCard
 
@@ -152,8 +153,15 @@ struct EditEquipmentView: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
+                .disabled(isSaving)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: isSaving, cancel: { dismiss() }, save: save)
+        }
+        .interactiveDismissDisabled(isSaving)
         .navigationBarHidden(true)
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {
             Button("OK", role: .cancel) { }
@@ -212,51 +220,10 @@ extension EditEquipmentView {
         return false
     }
 
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Edit Equipment")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.primary)
-
-                Text("\(equipment.name) • \(equipment.make) \(equipment.model)")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 10) {
-                Button(action: { dismiss() }) {
-                    Text("Cancel")
-                        .fontWeight(.semibold)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 14)
-                        .background(Color(.secondarySystemBackground))
-                        .foregroundColor(.primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-
-                Button(action: save) {
-                    Text("Save")
-                        .fontWeight(.semibold)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-                        .background(Color.blue)
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 6)
-                }
-            }
-        }
-    }
-
     private var detailsCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Details")
-                    .font(.headline)
-                    .foregroundColor(.primary)
+                WorkspaceSectionHeading(title: "Details", systemImage: "info.circle")
 
                 GridRow2 {
                     Field(title: "Name") {
@@ -464,9 +431,11 @@ extension EditEquipmentView {
     }
 
     private func save() {
+        guard !isSaving, let company = masterDataManager.currentCompany else { return }
+        isSaving = true
         Task {
+            defer { isSaving = false }
             do {
-                guard let company = masterDataManager.currentCompany else { return }
 
                 if !VM.needsService {
                     VM.lastServicedOptional = nil
@@ -539,12 +508,7 @@ private struct Card<Content: View>: View {
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        VStack { content }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .shadow(color: Color.black.opacity(0.06), radius: 14, x: 0, y: 8)
+        VStack { content }.modifier(WorkspacePanelSurface())
     }
 }
 
@@ -565,11 +529,8 @@ private struct Field<Content: View>: View {
                 .textCase(.uppercase)
 
             content
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .modifier(WorkspaceInputSurface())
         }
     }
 }

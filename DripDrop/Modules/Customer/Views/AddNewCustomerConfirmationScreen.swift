@@ -48,26 +48,30 @@ struct AddNewCustomerConfirmationScreen: View {
     @FocusState private var focusedField: NewCustomerFormLabels?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Confirm Information")
-                    .font(.title)
-                    .bold()
-                VStack(spacing: 16) {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "New Customer", systemImage: "person.badge.plus", subtitle: "From Contacts")
+                VStack(spacing: 14) {
                     basicInfo
-                    Divider()
                     billingAddressView
-                    Divider()
+                        .modifier(WorkspacePanelSurface())
                     serviceLocationView
                 }
                 .disabled(customerVM.newCustomerSaveState != .idle)
                 .onSubmit(advanceFocus)
-
-                NewCustomerSaveControls(customerVM: customerVM, onAdd: submitCustomer) {
-                    dismiss()
-                }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            NewCustomerSaveControls(
+                customerVM: customerVM,
+                onAdd: submitCustomer,
+                onCancel: { dismiss() }
+            )
         }
         .interactiveDismissDisabled(customerVM.newCustomerSaveState == .saving)
         .navigationBarBackButtonHidden(customerVM.newCustomerSaveState == .saving)
@@ -237,7 +241,9 @@ struct AddNewCustomerConfirmationScreen: View {
     }
 
     var basicInfo: some View {
-        VStack{
+        VStack(alignment: .leading, spacing: 12){
+            WorkspaceSectionHeading(title: "Customer Details", systemImage: "person")
+
             HStack{
                 Text("First Name")
                     .font(.headline)
@@ -245,7 +251,7 @@ struct AddNewCustomerConfirmationScreen: View {
                     "First Name",
                     text: $firstName
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .firstName)
                      .submitLabel(.next)
             }
@@ -257,41 +263,11 @@ struct AddNewCustomerConfirmationScreen: View {
                     "Last Name",
                     text: $lastName
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                     .focused($focusedField, equals: .lastName)
                          .submitLabel(.next)
             }
-            HStack{
-                Text("Display as Company")
-                Spacer()
-                Button(action: {
-                    displayAsCompany.toggle()
-                }, label: {
-                    if displayAsCompany {
-                        HStack{
-                            Text("Company")
-                            Image(systemName: "building.2.fill")
-                        }
-                        .padding(4)
-                        .padding(.horizontal,2)
-                        .background(Color.green)
-                        .cornerRadius(8)
-                        .foregroundColor(Color.white)
-                        .padding(8)
-                    } else {
-                        HStack{
-                            Text("Individual")
-                            Image(systemName: "person.fill")
-                        }
-                        .padding(4)
-                        .padding(.horizontal,2)
-                        .background(Color.red)
-                        .foregroundColor(Color.white)
-                        .cornerRadius(8)
-                        .padding(8)
-                    }
-                })
-            }
+            Toggle("Display as Company", isOn: $displayAsCompany)
             if displayAsCompany {
                 HStack{
                     Text("Company Name")
@@ -301,9 +277,7 @@ struct AddNewCustomerConfirmationScreen: View {
                         "Company Name",
                         text: $companyName
                     )
-                    .padding(3)
-                    .background(Color.gray.opacity(0.3))
-                    .cornerRadius(3)
+                    .modifier(WorkspaceInputSurface())
                     .focused($focusedField, equals: .companyName)
                          .submitLabel(.next)
                 }
@@ -315,7 +289,7 @@ struct AddNewCustomerConfirmationScreen: View {
                     "Phone Number",
                     text: $phoneNumber
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .phoneNumber)
                      .submitLabel(.next)
                 #if os(iOS)
@@ -330,25 +304,24 @@ struct AddNewCustomerConfirmationScreen: View {
                     "Email",
                     text: $email
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .keyboardType(.emailAddress)
                 .focused($focusedField, equals: .email)
                      .submitLabel(.next)
             }
         }
-
+        .modifier(WorkspacePanelSurface())
     }
     
     var billingAddressView: some View {
-        VStack{
+        VStack(alignment: .leading, spacing: 12){
                 //----------------------------------------
                 //Add Back in During Roll out of Phase 2
                 //----------------------------------------
 
 //            AddressSearchBar(dataService: dataService, address: $testAddress)
             HStack{
-                Text("Billing Address")
-                    .font(.title)
+                WorkspaceSectionHeading(title: "Billing Address", systemImage: "envelope")
                 Spacer()
             }
             HStack{
@@ -356,7 +329,7 @@ struct AddNewCustomerConfirmationScreen: View {
                     "Street Address",
                     text: $billingAddressStreetAddress
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .billingAddressStreetAddress)
                      .submitLabel(.next)
             }
@@ -365,21 +338,21 @@ struct AddNewCustomerConfirmationScreen: View {
                     "City",
                     text: $billingAddressCity
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .billingAddressCity)
                      .submitLabel(.next)
                 TextField(
                     "State",
                     text: $billingAddressState
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .billingAddressState)
                      .submitLabel(.next)
                 TextField(
                     "Zip",
                     text: $billingAddressZip
                 )
-                .modifier(PlainTextFieldModifier())
+                .modifier(WorkspaceInputSurface())
                 .focused($focusedField, equals: .billingAddressZip)
                 .keyboardType(.decimalPad)
                 .submitLabel(.next)
@@ -388,10 +361,10 @@ struct AddNewCustomerConfirmationScreen: View {
     }
     
     var serviceLocationView: some View {
-        VStack{
-            VStack{
-                Text("Service Location Info")
-                VStack{
+        VStack(alignment: .leading, spacing: 12){
+            VStack(alignment: .leading, spacing: 12){
+                WorkspaceSectionHeading(title: "Service Location", systemImage: "mappin.and.ellipse")
+                VStack(alignment: .leading, spacing: 12){
                     HStack{
                         Text("Nick Name")
                             .font(.headline)
@@ -399,7 +372,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Nick Name",
                             text: $serviceLocationMainContactNickName
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactNickName)
                              .submitLabel(.next)
                     }
@@ -410,7 +383,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Gate Code",
                             text: $serviceLocationMainContactGateCode
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactGateCode)
                              .submitLabel(.next)
                     }
@@ -421,7 +394,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Dog Name",
                             text: $dogName
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .dogName)
                              .submitLabel(.next)
                     }
@@ -432,7 +405,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Estimated Time",
                             text: $estimatedTime
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .estimatedTime)
                              .submitLabel(.next)
                     }
@@ -443,14 +416,14 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Notes",
                             text: $contactNotes
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .contactNotes)
                              .submitLabel(.next)
                     }
                 }
-                VStack{
-                    Text("Service Location")
-                        .font(.title)
+                VStack(alignment: .leading, spacing: 12){
+                    Text("Address")
+                        .font(.subheadline.weight(.semibold))
                     HStack{
                         Spacer()
 
@@ -470,7 +443,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Street Address",
                             text: $serviceLocationAddressStreetAddress
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationAddressStreetAddress)
                              .submitLabel(.next)
                     }
@@ -480,27 +453,27 @@ struct AddNewCustomerConfirmationScreen: View {
                             "City",
                             text: $serviceLocationAddressCity
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationAddressCity)
                              .submitLabel(.next)
                         TextField(
                             "State",
                             text: $serviceLocationAddressState
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationAddressState)
                              .submitLabel(.next)
                         TextField(
                             "Zip",
                             text: $serviceLocationAddressZip
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .keyboardType(.decimalPad)
                         .focused($focusedField, equals: .serviceLocationAddressZip)
                              .submitLabel(.next)
                     }
                 }
-                VStack{
+                VStack(alignment: .leading, spacing: 12){
                     Text("Service Location Contact")
                         .font(.headline)
                     HStack{
@@ -525,7 +498,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Name",
                             text: $serviceLocationMainContactName
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactName)
                              .submitLabel(.next)
                     }
@@ -537,7 +510,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Phone Number",
                             text: $serviceLocationMainContactPhoneNumber
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .keyboardType(.namePhonePad)
                         .focused($focusedField, equals: .serviceLocationMainContactPhoneNumber)
                              .submitLabel(.next)
@@ -550,7 +523,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "Email",
                             text: $serviceLocationMainContactEmail
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .keyboardType(.emailAddress)
                         .focused($focusedField, equals: .serviceLocationMainContactEmail)
                              .submitLabel(.next)
@@ -563,7 +536,7 @@ struct AddNewCustomerConfirmationScreen: View {
                             "notes",
                             text: $serviceLocationMainContactNotes
                         )
-                        .modifier(PlainTextFieldModifier())
+                        .modifier(WorkspaceInputSurface())
                         .focused($focusedField, equals: .serviceLocationMainContactNotes)
                              .submitLabel(.done)
 
@@ -571,5 +544,6 @@ struct AddNewCustomerConfirmationScreen: View {
                 }
             }
         }
+        .modifier(WorkspacePanelSurface())
     }
 }

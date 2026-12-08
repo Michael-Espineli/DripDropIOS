@@ -33,103 +33,78 @@ struct CreateShoppingListItemView: View {
     }
 
     var body: some View {
-        VStack{
-            HStack{
-                Picker("Item Type", selection: $itemType) {
-//                    ForEach(ShoppingListSubCategory.allCases,id:\.self) { category in
-//                        Text(category.rawValue).tag(category)
-//                    }
-                    Text(ShoppingListSubCategory.product.rawValue).tag(ShoppingListSubCategory.product)
-                    Text(ShoppingListSubCategory.custom.rawValue).tag(ShoppingListSubCategory.custom)
-
-                }
-                .pickerStyle(.segmented)
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Item Type", selection: $itemType) {
+                Text(ShoppingListSubCategory.product.rawValue).tag(ShoppingListSubCategory.product)
+                Text(ShoppingListSubCategory.custom.rawValue).tag(ShoppingListSubCategory.custom)
             }
+            .pickerStyle(.segmented)
+
             switch itemType {
             case .product:
-                VStack{
-                    HStack{
-                        Button(action: {
-                            addNewItem.toggle()
-                        }, label: {
-                            ZStack{
-                                if productItem.id == "" {
-                                    Text("Select Product")
-                                } else {
-                                    Text(productItem.productDisplayName)
-                                }
-                            }
-                            .modifier(AddButtonModifier())
-                        })
-                        Spacer()
-                    }
-                    .sheet(isPresented: $addNewItem, content: {
-                        ProductCatalogPicker(dataService: dataService, product: $productItem, onlyPartPurchaseAvailable: true)
-                    })
+                Button {
+                    addNewItem.toggle()
+                } label: {
+                    pickerLabel(
+                        productItem.id.isEmpty ? "Select Product" : productItem.productDisplayName,
+                        systemImage: "shippingbox"
+                    )
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $addNewItem) {
+                    ProductCatalogPicker(dataService: dataService, product: $productItem, onlyPartPurchaseAvailable: true)
                 }
             case .chemical:
-                VStack{
-                    Text("chemical View")
-                }
+                Text("chemical View")
             case .part:
-                VStack{
-                    Text("part View")
-                    
-                }
+                Text("part View")
             case .custom:
-                HStack{
-                    Text("Name:")
-                    TextField(
-                        text: $name,
-                        prompt: Text("Name"),
-                        label: {
-                            Text("Name: ")
-                        })
-                    .padding(3)
-                    .background(Color.gray.opacity(0.3))
-                    .cornerRadius(3)
-                    Spacer()
-                }
+                itemField("Item Name", text: $name)
             case .dataBase:
-                VStack{
-                    HStack{
-                        Button(action: {
-                            addNewItem.toggle()
-                        }, label: {
-                            ZStack{
-                                if dataBaseItem.id == "" {
-                                    Text("Select Vendor Item")
-                                } else {
-                                    Text(dataBaseItem.name)
-                                }
-                            }
-                            .modifier(AddButtonModifier())
-                        })
-                        Spacer()
-                    }
-                    .sheet(isPresented: $addNewItem, content: {
-                        ReceiptDataBaseItemPicker(dataService: dataService, addNewItem: $addNewItem, dBItem: $dataBaseItem)
-                    })
+                Button {
+                    addNewItem.toggle()
+                } label: {
+                    pickerLabel(
+                        dataBaseItem.id.isEmpty ? "Select Vendor Item" : dataBaseItem.name,
+                        systemImage: "tag"
+                    )
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $addNewItem) {
+                    ReceiptDataBaseItemPicker(dataService: dataService, addNewItem: $addNewItem, dBItem: $dataBaseItem)
                 }
             }
-            HStack{
-                Text("Quantity:")
-                TextField(
-                    text: $quantity,
-                    prompt: Text("Quantity"),
-                    label: {
-                        Text("Quantity: ")
-                    })
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .keyboardType(.decimalPad)
-                Spacer()
-            }
+
+            itemField("Quantity", text: $quantity, keyboard: .decimalPad)
+        }
+    }
+
+    private func pickerLabel(_ value: String, systemImage: String) -> some View {
+        HStack(spacing: 10) {
+            Label(value, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .modifier(WorkspaceInputSurface())
+        .contentShape(Rectangle())
+    }
+
+    private func itemField(_ title: String, text: Binding<String>, keyboard: UIKeyboardType = .default) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            TextField(title, text: text)
+                .keyboardType(keyboard)
+                .modifier(WorkspaceInputSurface())
         }
     }
 }
-
-//#Preview {
-//    CreateShoppingListItemView()
-//}

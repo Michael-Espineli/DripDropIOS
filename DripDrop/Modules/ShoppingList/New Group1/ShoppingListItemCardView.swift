@@ -113,6 +113,7 @@ final class ShoppingListItemCardViewModel: ObservableObject {
 
 
 struct ShoppingListItemCardView: View {
+    @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
     @EnvironmentObject var masterDataManager: MasterDataManager
 
     let dataService: any ProductionDataServiceProtocol
@@ -164,7 +165,10 @@ struct ShoppingListItemCardView: View {
             }
         }
         .padding(compact ? 10 : 12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous))
+        .background(
+            usesRaisedPanels ? AnyShapeStyle(WorkspaceCardBackground(light: .thinMaterial)) : AnyShapeStyle(.thinMaterial),
+            in: RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
                 .stroke(statusTint.opacity(0.22), lineWidth: 1)

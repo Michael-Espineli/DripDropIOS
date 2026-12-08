@@ -50,6 +50,7 @@ struct ServiceStopDetailView3: View {
     @State private var alertMessage: String = ""
     @State private var showAlert: Bool = false
 
+    @State private var editError: String?
     @State private var editServiceDate: Date = Date()
     @State private var editTechnicianId: String = ""
     @State private var editDescription: String = ""
@@ -80,19 +81,19 @@ struct ServiceStopDetailView3: View {
                 )
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 if let stop = serviceStop {
-                    Menu {
-                        Button {
+                    if masterDataManager.hasCompanyPermission("244") {
+                        WorkspaceEditButton {
                             prepareEditState(from: stop)
                             showEditSheet = true
-                        } label: {
-                            Label("Edit", systemImage: "square.and.pencil")
                         }
-
+                    }
+                    Menu {
                         Button(role: .destructive) {
                             showDeleteConfirmation = true
                         } label: {
@@ -605,16 +606,16 @@ extension ServiceStopDetailView3 {
     }
 
     private func editSheet(_ stop: ServiceStop) -> some View {
-        NavigationStack {
-            Form {
-                Section("Schedule") {
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Edit Service Stop", systemImage: "calendar.badge.clock", subtitle: stop.customerName)
+                WorkspacePanel(title: "Schedule", systemImage: "calendar.badge.clock") {
                     DatePicker("Service Date", selection: $editServiceDate, displayedComponents: .date)
 
                     Picker("Technician", selection: $editTechnicianId) {
-                        if VM.companyUsers.isEmpty || !VM.companyUsers.contains(where: { $0.userId == stop.techId }) {
+                        if !VM.companyUsers.contains(where: { $0.userId == stop.techId }) {
                             Text(stop.tech.isEmpty ? "Unassigned" : stop.tech).tag(stop.techId)
                         }
-
                         ForEach(VM.companyUsers) { user in
                             Text(user.userName).tag(user.userId)
                         }
@@ -624,82 +625,64 @@ extension ServiceStopDetailView3 {
                         HStack {
                             Text("Estimated")
                             Spacer()
-                            Text(displayMinAsMinAndHour(min: editEstimatedDuration))
-                                .foregroundStyle(.secondary)
+                            Text(displayMinAsMinAndHour(min: editEstimatedDuration)).foregroundStyle(.secondary)
                         }
                     }
                 }
 
-                Section("Status") {
+                WorkspacePanel(title: "Status", systemImage: "checklist") {
                     Picker("Operation", selection: $editOperationStatus) {
-                        ForEach(ServiceStopOperationStatus.allCases) { status in
-                            Text(status.rawValue).tag(status)
-                        }
+                        ForEach(ServiceStopOperationStatus.allCases) { Text($0.rawValue).tag($0) }
                     }
-
                     Picker("Billing", selection: $editBillingStatus) {
-                        ForEach(ServiceStopBillingStatus.allCases) { status in
-                            Text(status.rawValue).tag(status)
-                        }
+                        ForEach(ServiceStopBillingStatus.allCases) { Text($0.rawValue).tag($0) }
                     }
                 }
 
-                Section("Planned Work") {
-                    TextEditor(text: $editDescription)
-                        .frame(minHeight: 130)
+                WorkspacePanel(title: "Planned Work", systemImage: "text.alignleft") {
+                    TextField("Description", text: $editDescription, axis: .vertical)
+                        .lineLimit(3...6)
+                        .modifier(WorkspaceInputSurface())
                 }
             }
-            .navigationTitle("Edit Service Stop")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        showEditSheet = false
-                    }
-                    .disabled(isSaving)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Saving" : "Save") {
-                        saveEdits(originalStop: stop)
-                    }
-                    .disabled(isSaving)
-                }
-            }
+            .padding(14)
+            .disabled(isSaving)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: isSaving, cancel: { showEditSheet = false }) { saveEdits(originalStop: stop) }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .alert("Could Not Save Service Stop", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
+            Button("OK", role: .cancel) { editError = nil }
+        } message: { Text(editError ?? "") }
     }
 
     private func saveEdits(originalStop: ServiceStop) {
-        guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else {
-            alertMessage = "Missing company or user context."
-            showAlert = true
-            return
-        }
+        guard !isSaving, let company = masterDataManager.currentCompany, let user = masterDataManager.user,
+              masterDataManager.hasCompanyPermission("244") else { return }
 
         let selectedUser = selectedCompanyUser(fallbackStop: originalStop)
-
+        isSaving = true
         Task {
-            isSaving = true
             defer { isSaving = false }
-
             do {
-                let typeFields = ServiceStopTypeFields(
-                    typeId: originalStop.typeId,
-                    type: originalStop.type,
-                    typeImage: originalStop.typeImage
-                )
-
-                try await dataService.updateScheduledJobServiceStop(
-                    companyId: company.id,
-                    serviceStop: originalStop,
-                    serviceDate: editServiceDate,
-                    companyUser: selectedUser,
-                    description: editDescription,
-                    estimatedDuration: editEstimatedDuration,
-                    manualPayOverrideCents: originalStop.manualPayOverrideCents,
-                    manualPayOverrideNotes: originalStop.manualPayOverrideNotes,
-                    serviceStopTypeFields: typeFields
-                )
+                if editServiceDate != originalStop.serviceDate || editTechnicianId != originalStop.techId {
+                    let typeFields = ServiceStopTypeFields(typeId: originalStop.typeId, type: originalStop.type,
+                        typeImage: originalStop.typeImage, category: originalStop.category ?? .customerRelationship)
+                    try await dataService.updateScheduledJobServiceStop(
+                        companyId: company.id, serviceStop: originalStop, serviceDate: editServiceDate, companyUser: selectedUser,
+                        description: editDescription, estimatedDuration: editEstimatedDuration,
+                        manualPayOverrideCents: originalStop.manualPayOverrideCents, manualPayOverrideNotes: originalStop.manualPayOverrideNotes,
+                        serviceStopTypeFields: typeFields
+                    )
+                } else {
+                    try await dataService.updateServiceStopDetails(companyId: company.id, serviceStopID: originalStop.id,
+                        description: editDescription == originalStop.description ? nil : editDescription,
+                        estimatedDuration: editEstimatedDuration == originalStop.estimatedDuration ? nil : editEstimatedDuration)
+                }
 
                 if editOperationStatus != originalStop.operationStatus {
                     try await VM.updateServicestopOperationStatus(
@@ -733,9 +716,10 @@ extension ServiceStopDetailView3 {
                 alertMessage = "Service stop updated."
                 showAlert = true
             } catch {
-                alertMessage = "Unable to update this service stop."
-                showAlert = true
-                print("ServiceStopDetailView3 save error", error)
+                if let latest = try? await dataService.getServiceStopById(serviceStopId: originalStop.id, companyId: company.id) {
+                    serviceStop = latest
+                }
+                editError = error.userFacingMessage
             }
         }
     }
@@ -861,7 +845,7 @@ extension ServiceStopDetailView3 {
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(Color(.systemBackground).opacity(0.92))
+            .fill(WorkspaceCardBackground(light: Color(.systemBackground).opacity(0.92)))
             .shadow(color: .black.opacity(0.08), radius: 12, y: 6)
     }
 

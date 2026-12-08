@@ -131,6 +131,7 @@ struct PurchaseDetailView: View {
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Purchase Details")
         .navigationBarTitleDisplayMode(.inline)
         .task{

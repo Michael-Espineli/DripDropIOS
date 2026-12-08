@@ -198,18 +198,21 @@ struct MobileHome: View {
         print(timer)
     }
     private var routeDashboardFloatingButton: some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return Button {
             masterDataManager.tabViewSelection = "Dashboard"
             masterDataManager.mobileHomeScreen = .routing
             navigationManager.replace(stack: [Route.employeeMainDailyDisplayView(dataService: dataService)])
-  
         } label: {
             Image(systemName: "map.fill")
-                .font(.headline.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .background(Color.accentColor, in: Circle())
+                .frame(width: ListActionIcon.size, height: ListActionIcon.size)
+                .background(Color.accentColor, in: shape)
                 .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 6)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.leading, 16)
@@ -221,6 +224,7 @@ struct MobileHome: View {
 private struct MobileReimaginedMainDashboard: View {
     let dataService: any ProductionDataServiceProtocol
 
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var navigationManager: NavigationStateManager
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @EnvironmentObject private var routeVM: MobileDailyRouteDisplayViewModel
@@ -270,7 +274,7 @@ private struct MobileReimaginedMainDashboard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
-        .background(.regularMaterial)
+        .background(colorScheme == .dark ? AnyShapeStyle(Color.listColor) : AnyShapeStyle(.regularMaterial))
     }
 
     @ViewBuilder
@@ -316,6 +320,7 @@ private struct MobileReimaginedMainDashboard: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .overlay(alignment: .topTrailing) {
             if isLoading { ProgressView().padding(12) }
         }
@@ -441,7 +446,7 @@ private struct MobileReimaginedMainDashboard: View {
                     .lineLimit(2)
             }
         }
-        .mobileMainCard()
+        .mobileMainCard(material: true)
     }
 
     private var workOffersSnapshotSection: some View {
@@ -462,7 +467,7 @@ private struct MobileReimaginedMainDashboard: View {
                     .lineLimit(2)
             }
         }
-        .mobileMainCard()
+        .mobileMainCard(material: true)
     }
 
     private var purchaseReconciliationSnapshotSection: some View {
@@ -534,7 +539,7 @@ private struct MobileReimaginedMainDashboard: View {
             }
         }
         .buttonStyle(.plain)
-        .mobileMainCard()
+        .mobileMainCard(material: true)
     }
 
     @ViewBuilder
@@ -575,7 +580,7 @@ private struct MobileReimaginedMainDashboard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(
-                isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.background),
+                isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(WorkspaceCardBackground(light: BackgroundStyle())),
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .overlay(
@@ -652,7 +657,7 @@ private struct MobileReimaginedMainDashboard: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 72)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -1822,6 +1827,7 @@ struct MobileReimaginedOperationsSectionView: View {
                 )
             ]
         )
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 }
 
@@ -1867,6 +1873,7 @@ struct MobileReimaginedMarketingSectionView: View {
             unavailableMessage: "Marketing is currently unavailable for this company.",
             items: marketingItems
         )
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 
     private var marketingItems: [MobileReimaginedSectionItem] {
@@ -1980,6 +1987,7 @@ struct MobileReimaginedFinanceSectionView: View {
                 )
             ]
         )
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 }
 
@@ -2052,6 +2060,7 @@ struct MobileReimaginedManagementSectionView: View {
                 )
             ]
         )
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 }
 
@@ -2165,6 +2174,7 @@ struct MobileReimaginedCompanySettingsSectionView: View {
                 )
             ]
         )
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 }
 
@@ -2205,6 +2215,7 @@ private struct MobileReimaginedSectionItem: Identifiable {
 }
 
 private struct MobileReimaginedSectionHub: View {
+    @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
     @EnvironmentObject private var masterDataManager: MasterDataManager
 
     let title: String
@@ -2324,6 +2335,7 @@ private struct MobileReimaginedSectionHub: View {
 
     private func sectionTile(_ item: MobileReimaginedSectionItem) -> some View {
         let tileTint = item.isPlaceholder ? Color.pink : item.tint
+        let lightSurface = item.isPlaceholder ? AnyShapeStyle(Color.pink.opacity(0.08)) : AnyShapeStyle(.background)
 
         return HStack(alignment: .top, spacing: 11) {
             Image(systemName: item.systemImage)
@@ -2360,10 +2372,7 @@ private struct MobileReimaginedSectionHub: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(
-            item.isPlaceholder ? AnyShapeStyle(Color.pink.opacity(0.08)) : AnyShapeStyle(.background),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-        )
+        .background(sectionSurface(light: lightSurface), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(item.isPlaceholder ? Color.pink.opacity(0.45) : Color.primary.opacity(0.07), lineWidth: 1)
@@ -2392,7 +2401,11 @@ private struct MobileReimaginedSectionHub: View {
             Spacer()
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(sectionSurface(light: AnyShapeStyle(.background)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func sectionSurface(light: AnyShapeStyle) -> AnyShapeStyle {
+        usesRaisedPanels ? AnyShapeStyle(WorkspaceCardBackground(light: light)) : light
     }
 
     private var visibleItems: [MobileReimaginedSectionItem] {
@@ -2633,6 +2646,7 @@ private struct MobilePurchaseReconciliationView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Reconcile Purchases")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: loadIdentity) {
@@ -2661,8 +2675,11 @@ private struct MobilePurchaseReconciliationView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Rectangle().fill(WorkspaceCardBackground(light: BackgroundStyle())))
                     .accessibilityAddTraits(lookbackDays == option.days ? .isSelected : [])
                 }
+                .scrollContentBackground(.hidden)
+                .background(Color.listColor.ignoresSafeArea())
                 .navigationTitle("Date Range")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -3678,7 +3695,7 @@ private struct MobilePurchaseReconciliationPurchaseRow: View {
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -3808,6 +3825,7 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
                 .padding(14)
             }
             .background(Color.listColor.ignoresSafeArea())
+            .environment(\.workspaceUsesRaisedPanels, true)
             .navigationTitle("Purchase")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3916,7 +3934,7 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(14)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -4075,7 +4093,7 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
             TextEditor(text: $draftNotes)
                 .frame(minHeight: 110)
                 .padding(8)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(Color.primary.opacity(0.08), lineWidth: 1)
@@ -4367,9 +4385,8 @@ extension MobileHome {
                                             .font(.subheadline.weight(.semibold))
                                             .padding(.horizontal, 16)
                                             .padding(.vertical, 12)
-                                            .background(Color.poolWhite)
-                                            .foregroundColor(.poolBlack)
-                                            .cornerRadius(12)
+                                            .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                            .foregroundStyle(.primary)
                                             .bold()
                                         }
                                     })
@@ -4390,9 +4407,8 @@ extension MobileHome {
                                                 .font(.subheadline.weight(.semibold))
                                                 .padding(.horizontal, 16)
                                                 .padding(.vertical, 12)
-                                                .background(Color.poolWhite)
-                                                .foregroundColor(.poolBlack)
-                                                .cornerRadius(12)
+                                                .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                                .foregroundStyle(.primary)
                                                 .bold()
                                             }
                                         })
@@ -4415,9 +4431,8 @@ extension MobileHome {
                                                     .font(.subheadline.weight(.semibold))
                                                     .padding(.horizontal, 16)
                                                     .padding(.vertical, 12)
-                                                    .background(Color.poolWhite)
-                                                    .foregroundColor(.poolBlack)
-                                                    .cornerRadius(12)
+                                                    .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                                    .foregroundStyle(.primary)
                                                     .bold()
                                                 }
                                             })
@@ -4439,9 +4454,8 @@ extension MobileHome {
                                                     .font(.subheadline.weight(.semibold))
                                                     .padding(.horizontal, 16)
                                                     .padding(.vertical, 12)
-                                                    .background(Color.poolWhite)
-                                                    .foregroundColor(.poolBlack)
-                                                    .cornerRadius(12)
+                                                    .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                                    .foregroundStyle(.primary)
                                                     .bold()
                                                 }
                                             })
@@ -4466,9 +4480,8 @@ extension MobileHome {
                                                     .font(.subheadline.weight(.semibold))
                                                     .padding(.horizontal, 16)
                                                     .padding(.vertical, 12)
-                                                    .background(Color.poolWhite)
-                                                    .foregroundColor(.poolBlack)
-                                                    .cornerRadius(12)
+                                                    .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                                    .foregroundStyle(.primary)
                                                     .bold()
                                                 }
                                             })
@@ -4492,9 +4505,8 @@ extension MobileHome {
                                                 .font(.subheadline.weight(.semibold))
                                                 .padding(.horizontal, 16)
                                                 .padding(.vertical, 12)
-                                                .background(Color.poolWhite)
-                                                .foregroundColor(.poolBlack)
-                                                .cornerRadius(12)
+                                                .background(WorkspaceCardBackground(light: Color.poolWhite), in: RoundedRectangle(cornerRadius: 12))
+                                                .foregroundStyle(.primary)
                                                 .bold()
                                             }
                                         })

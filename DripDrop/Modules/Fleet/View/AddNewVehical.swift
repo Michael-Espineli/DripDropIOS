@@ -33,12 +33,21 @@ struct AddNewVehical: View {
     @State var showAlert:Bool = false
 
     var body: some View {
-        ZStack{
-            ScrollView{
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "New Vehicle", systemImage: "car")
                 form
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: { dismiss() }) {
                 submitButton
             }
-            .padding(8)
         }
         .alert(alertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
@@ -50,145 +59,62 @@ struct AddNewVehical: View {
 //    AddNewVehical()
 //}
 extension AddNewVehical {
-    var form: some View {
-        VStack{
-            Text("Add New Vehicle")
-                .bold(true)
-                .padding(.top,20)
-            HStack{
-                Text("Nick Name:")
-                TextField(
-                    "Nick Name",
-                    text: $nickName
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .nickName)
-                     .submitLabel(.next)
-                Spacer()
-            }
-   
-            Picker("", selection: $vehicalType, content: {
-                Text("Car").tag(VehicalType.car)
-                Text("Truck").tag(VehicalType.truck)
-                Text("Van").tag(VehicalType.van)
+    private var form: some View {
+        VStack(spacing: 14) {
+            WorkspacePanel(title: "Vehicle Details", systemImage: "car") {
+                vehicleField("Nickname", text: $nickName, field: .nickName)
 
-            })
-            .pickerStyle(.segmented)
-            HStack{
-                Text("Year:")
-                TextField(
-                    "Year",
-                    text: $year
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .year)
-                     .submitLabel(.next)
-                Spacer()
+                Picker("Vehicle Type", selection: $vehicalType) {
+                    ForEach(VehicalType.allCases, id: \.self) { type in
+                        Text(type.rawValue).tag(type)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                vehicleField("Year", text: $year, field: .year)
+                vehicleField("Make", text: $make, field: .make)
+                vehicleField("Model", text: $model, field: .model)
+                vehicleField("Color", text: $color, field: .color)
+                vehicleField("License Plate", text: $plate, field: .plate)
             }
-            HStack{
-                Text("Make:")
-                TextField(
-                    "Make",
-                    text: $make
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .make)
-                     .submitLabel(.next)
-                Spacer()
+
+            WorkspacePanel(title: "Purchase & Status", systemImage: "gauge.with.dots.needle.bottom.50percent") {
+                vehicleField("Mileage", text: $miles, field: .miles)
+                DatePicker("Purchase Date", selection: $datePurchased, in: ...Date(), displayedComponents: .date)
+                Picker("Status", selection: $status) {
+                    ForEach(VehicalStatus.allCases, id: \.self) { status in
+                        Text(status.rawValue).tag(status)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
-            HStack{
-                Text("Model:")
-                TextField(
-                    "Model",
-                    text: $model
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .model)
-                     .submitLabel(.next)
-                Spacer()
-            }
-            HStack{
-                Text("Color:")
-                TextField(
-                    "Color",
-                    text: $color
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .color)
-                     .submitLabel(.next)
-                Spacer()
-            }
-            HStack{
-                Text("Plate:")
-                TextField(
-                    "Plate",
-                    text: $plate
-                )
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .plate)
-                     .submitLabel(.next)
-                Spacer()
-            }
-            HStack{
-                Text("Miles:")
-                TextField(
-                    "Miles",
-                    text: $miles
-                )
-                .keyboardType(.decimalPad)
-                .padding(3)
-                .background(Color.gray.opacity(0.3))
-                .cornerRadius(3)
-                .focused($focusedField, equals: .miles)
-                     .submitLabel(.next)
-                Spacer()
-            }
-            DatePicker("Purchase Date:", selection: $datePurchased, in: ...Date(),displayedComponents: .date)
-            Picker("", selection: $status, content: {
-                Text("Active").tag(VehicalStatus.active)
-                Text("Retired").tag(VehicalStatus.retired)
-            })
-            .pickerStyle(.segmented)
         }
         .onSubmit {
-               switch focusedField {
-               case .nickName:
-                   focusedField = .year
-
-               case .year:
-                   focusedField = .make
-
-               case .make:
-                   focusedField = .model
-
-               case .model:
-                   focusedField = .color
-
-               case .color:
-                   focusedField = .plate
-
-               case .plate:
-                   focusedField = .miles
-               case .miles:
-                   focusedField = nil
-               default:
-                   focusedField = nil
-
-               }
-           }
+            switch focusedField {
+            case .nickName: focusedField = .year
+            case .year: focusedField = .make
+            case .make: focusedField = .model
+            case .model: focusedField = .color
+            case .color: focusedField = .plate
+            case .plate: focusedField = .miles
+            default: focusedField = nil
+            }
+        }
     }
+
+    private func vehicleField(_ title: String, text: Binding<String>, field: NewVehicalFormLabels) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            TextField(title, text: text)
+                .keyboardType(field == .miles ? .decimalPad : .default)
+                .focused($focusedField, equals: field)
+                .submitLabel(field == .miles ? .done : .next)
+                .modifier(WorkspaceInputSurface())
+        }
+    }
+
     var submitButton: some View {
         Button(action: {
             Task{
@@ -240,8 +166,8 @@ extension AddNewVehical {
             }
         },
                label: {
-            Text("Submit")
-                .modifier(SubmitButtonModifier())
+            Label("Add Vehicle", systemImage: "checkmark")
         })
+        .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
     }
 }

@@ -55,18 +55,20 @@ struct DataBaseItemView: View {
         }
         .navigationTitle("Vendor Item")
         .navigationBarTitleDisplayMode(.inline)
+        .environment(\.workspaceUsesRaisedPanels, true)
         .toolbar {
-            ToolbarItem {
-                Button {
-                    showEdit.toggle()
-                } label: {
-                    Image(systemName: "pencil")
+            ToolbarItem(placement: .topBarTrailing) {
+                if masterDataManager.hasCompanyPermission("854"), dataBaseItem.mergedIntoVendorItemId?.isEmpty != false {
+                    WorkspaceEditButton { showEdit = true }
                 }
             }
         }
-        .sheet(isPresented: $showEdit, content: {
-            EditDataBaseItemView(dataService: dataService, dataBaseItem: dataBaseItem)
-        })
+        .sheet(isPresented: $showEdit) {
+            EditDataBaseItemView(dataService: dataService, dataBaseItem: dataBaseItem) { updated in
+                dataBaseItem = updated
+                if masterDataManager.selectedDataBaseItem?.id == updated.id { masterDataManager.selectedDataBaseItem = updated }
+            }
+        }
     }
 }
 
@@ -101,7 +103,7 @@ extension DataBaseItemView {
                 Spacer()
             }
         }
-        .databaseDetailCard(material: true)
+        .modifier(WorkspacePanelSurface())
     }
 
     private var pricingCard: some View {
@@ -132,7 +134,7 @@ extension DataBaseItemView {
                 )
             }
         }
-        .databaseDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     private var detailsCard: some View {
@@ -157,7 +159,7 @@ extension DataBaseItemView {
                 }
             }
         }
-        .databaseDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     private var descriptionCard: some View {
@@ -175,7 +177,7 @@ extension DataBaseItemView {
                 .padding(12)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .databaseDetailCard()
+        .modifier(WorkspacePanelSurface())
     }
 
     private func sectionHeader(
@@ -269,20 +271,5 @@ extension DataBaseItemView {
         default:
             return "shippingbox"
         }
-    }
-}
-
-private extension View {
-    func databaseDetailCard(material: Bool = false) -> some View {
-        self
-            .padding(16)
-            .background(
-                WorkspaceCardBackground(light: material ? AnyShapeStyle(.thinMaterial) : AnyShapeStyle(.background)),
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-            }
     }
 }

@@ -1,478 +1,244 @@
-//
-//  TaskGroupDetailView.swift
-//  DripDrop
-//
-//  Created by Michael Espineli on 12/8/24.
-//
-
 import SwiftUI
 
-@MainActor
-final class TaskGroupDetailViewViewModel: ObservableObject {
+struct TaskGroupDetailView: View {
     let dataService: any ProductionDataServiceProtocol
 
-    init(dataService: any ProductionDataServiceProtocol) {
-        self.dataService = dataService
-    }
-
-    @Published var showNewTaskGroup: Bool = false
-
-    @Published var name: String = ""
-    @Published var description: String = ""
-    @Published var previousTaskItemList: [JobTaskGroupItem] = []
-    @Published private(set) var typeList: [String] = []
-
-    @Published var taskItemList: [JobTaskGroupItem] = []
-    @Published var addNewItem: Bool = false
-
-    @Published var itemName: String = ""
-    @Published var itemType: JobTaskType = .basic
-    @Published var itemDescription: String = ""
-    @Published var itemEstimatedTime: String = "0"
-
-    @Published var isLoading: Bool = false
-    @Published var isSubmitting: Bool = false
-    @Published var showError: Bool = false
-    @Published var errorMessage: String = ""
-    @Published var showSuccess: Bool = false
-
-    var canAddItem: Bool {
-        !itemName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        Int(itemEstimatedTime) != nil
-    }
-
-    var canSave: Bool {
-        !isSubmitting &&
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func onLoad(companyId: String, taskGroup: JobTaskGroup) {
-        Task {
-            do {
-                isLoading = true
-
-                self.name = taskGroup.name
-                self.description = taskGroup.description
-                self.typeList = JobTaskType.allCases.map(\.rawValue)
-
-                let items = try await dataService.getAllTaskGroupItems(
-                    companyId: companyId,
-                    taskGroupId: taskGroup.id
-                )
-
-                self.taskItemList = items
-                self.previousTaskItemList = items
-                self.isLoading = false
-            } catch {
-                isLoading = false
-                showError = true
-                errorMessage = error.userFacingMessage
-                print(error)
-            }
-        }
-    }
-
-
-    func validateEstimatedTime() {
-        guard !itemEstimatedTime.isEmpty else { return }
-
-        if Int(itemEstimatedTime) == nil {
-            itemEstimatedTime = String(itemEstimatedTime.dropLast())
-        }
-    }
-
-    func clearNewItem() {
-        addNewItem = false
-        itemEstimatedTime = "0"
-        itemName = ""
-        itemType = .basic
-        itemDescription = ""
-    }
-
-    func uploadTaskItem(companyId: String, taskGroupId: String, task: JobTaskGroupItem) {
-        Task {
-            do {
-                try await dataService.uploadNewTaskGroupItem(
-                    companyId: companyId,
-                    taskGroupId: taskGroupId,
-                    taskGroupItem: task
-                )
-            } catch {
-                showError = true
-                errorMessage = error.userFacingMessage
-                print(error)
-            }
-        }
-    }
-
-    func addItemToList(companyId: String, taskGroupId: String) {
-        let trimmedName = itemName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedDescription = itemDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedName.isEmpty else {
-            errorMessage = "Task name is required."
-            showError = true
-            return
-        }
-
-        guard let time = Int(itemEstimatedTime) else {
-            errorMessage = "Estimated time must be a whole number."
-            showError = true
-            return
-        }
-
-
-        let item = JobTaskGroupItem(
-            id: UUID().uuidString,
-            name: trimmedName,
-            type: itemType,
-            description: trimmedDescription,
-            estimatedTime: time
-        )
-
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-            taskItemList.append(item)
-            showError = false
-            errorMessage = ""
-            clearNewItem()
-        }
-
-        uploadTaskItem(
-            companyId: companyId,
-            taskGroupId: taskGroupId,
-            task: item
-        )
-
-        #if os(iOS)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        #endif
-    }
-
-    func removeItem(
-        _ item: JobTaskGroupItem,
-        companyId: String,
-        taskGroupId: String
-    ) {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-            taskItemList.removeAll { $0.id == item.id }
-        }
-
-        deleteTask(
-            companyId: companyId,
-            taskGroupId: taskGroupId,
-            taskId: item.id
-        )
-
-        #if os(iOS)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        #endif
-    }
-
-    func deleteTaskGroup(
-        companyId: String,
-        taskGroupId: String,
-        onSuccess: @escaping () -> Void
-    ) {
-        Task {
-            do {
-                isSubmitting = true
-
-                try await dataService.deleteTaskGroup(
-                    companyId: companyId,
-                    taskGroupId: taskGroupId
-                )
-
-                isSubmitting = false
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                #endif
-
-                onSuccess()
-            } catch {
-                isSubmitting = false
-                showError = true
-                errorMessage = error.userFacingMessage
-                print(error)
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-                #endif
-            }
-        }
-    }
-
-    func deleteTask(companyId: String, taskGroupId: String, taskId: String) {
-        Task {
-            do {
-                try await dataService.deleteTaskGroupItem(
-                    companyId: companyId,
-                    taskGroupId: taskGroupId,
-                    taskId: taskId
-                )
-            } catch {
-                showError = true
-                errorMessage = error.userFacingMessage
-                print(error)
-            }
-        }
-    }
-
-    func saveTaskGroup(
-        companyId: String,
-        taskGroup: JobTaskGroup,
-        onSuccess: @escaping (JobTaskGroup) -> Void
-    ) {
-        Task {
-            do {
-                let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
-
-                guard !trimmedName.isEmpty else {
-                    errorMessage = "Task group name is required."
-                    showError = true
-                    return
-                }
-
-                isSubmitting = true
-                showError = false
-                errorMessage = ""
-                var updatedTaskGroup = taskGroup
-                updatedTaskGroup.name = trimmedName
-                updatedTaskGroup.description = trimmedDescription
-                updatedTaskGroup.numberOfTasks = taskItemList.count
-
-                try await dataService.uploadNewTaskGroup(
-                    companyId: companyId,
-                    taskGroup: updatedTaskGroup
-                )
-
-                showSuccess = true
-                isSubmitting = false
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                #endif
-
-                onSuccess(updatedTaskGroup)
-
-                Task {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    showSuccess = false
-                }
-            } catch {
-                isSubmitting = false
-                showError = true
-                errorMessage = error.userFacingMessage
-                print(error)
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-                #endif
-            }
-        }
-    }
-}
-
-struct TaskGroupDetailView: View {
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var VM: TaskGroupDetailViewViewModel
-    @State private var taskGroup: JobTaskGroup
+    @State private var group: JobTaskGroup
+    @State private var tasks: [JobTaskGroupItem] = []
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var showEdit = false
+    @State private var showDelete = false
+    @State private var deleteError: String?
 
     init(dataService: any ProductionDataServiceProtocol, taskGroup: JobTaskGroup) {
-        _VM = StateObject(wrappedValue: TaskGroupDetailViewViewModel(dataService: dataService))
-        _taskGroup = State(wrappedValue: taskGroup)
+        self.dataService = dataService
+        _group = State(initialValue: taskGroup)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                WorkspaceIdentityHeader(
-                    title: taskGroup.name,
-                    eyebrow: "Task Group",
-                    systemImage: "checklist"
-                )
-
-                if VM.isLoading {
-                    ProgressView("Loading tasks…")
-                } else {
-                    details
-                    tasks
-                    actions
+                WorkspaceCreateHeader(title: group.name, systemImage: "checklist")
+                WorkspacePanel(title: "Group Details", systemImage: "folder") {
+                    WorkspaceDetailField(title: "Name", value: group.name)
+                    WorkspaceDetailField(title: "Description", value: group.description)
                 }
-
-                if VM.showSuccess {
-                    Label("Task group saved.", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                WorkspacePanel(title: "Tasks", systemImage: "checklist") {
+                    if isLoading {
+                        ProgressView("Loading tasks…")
+                    } else if let loadError {
+                        Text(loadError).foregroundStyle(.secondary)
+                    } else if tasks.isEmpty {
+                        Text("No tasks yet.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(tasks) { task in TaskGroupItemSummary(task: task) }
+                    }
+                }
+                if masterDataManager.hasCompanyPermission("826") {
+                    Button("Delete Task Group", systemImage: "trash", role: .destructive) { showDelete = true }
+                        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
                 }
             }
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Task Group Details")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if masterDataManager.hasCompanyPermission("824"), !isLoading, loadError == nil {
+                    WorkspaceEditButton { showEdit = true }
+                }
+            }
+        }
+        .sheet(isPresented: $showEdit) {
             if let companyID = masterDataManager.currentCompany?.id {
-                VM.onLoad(companyId: companyID, taskGroup: taskGroup)
-            }
-        }
-        .onChange(of: VM.itemEstimatedTime) { _ in VM.validateEstimatedTime() }
-        .alert("Task Group", isPresented: $VM.showError) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(VM.errorMessage)
-        }
-    }
-
-    private var details: some View {
-        WorkspacePanel(title: "Group Details", systemImage: "folder") {
-            field("Name") {
-                TextField("Task group name", text: $VM.name)
-            }
-            field("Description") {
-                TextField("Optional description", text: $VM.description, axis: .vertical)
-                    .lineLimit(2...6)
-            }
-        }
-    }
-
-    private var tasks: some View {
-        WorkspacePanel(title: "Tasks", systemImage: "checklist") {
-            if VM.taskItemList.isEmpty {
-                Text("No tasks yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(VM.taskItemList) { item in
-                taskRow(item)
-            }
-            if VM.addNewItem {
-                newTask
-            } else {
-                Button {
-                    VM.addNewItem = true
-                } label: {
-                    Label("New Task", systemImage: "plus")
-                }
-                .buttonStyle(WorkspaceOutlinedButtonStyle())
-            }
-        }
-    }
-
-    private var newTask: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Divider()
-
-            WorkspaceSectionHeading(title: "New Task", systemImage: "plus.circle")
-            field("Task Name") {
-                TextField("Task name", text: $VM.itemName)
-            }
-            Picker("Task Type", selection: $VM.itemType) {
-                ForEach(JobTaskType.allCases, id: \.self) { type in
-                    Text(type.rawValue).tag(type)
+                EditTaskGroupView(dataService: dataService, companyID: companyID, group: group, tasks: tasks) { updated, updatedTasks in
+                    group = updated
+                    tasks = updatedTasks
+                    if masterDataManager.selectedTaskGroup?.id == updated.id { masterDataManager.selectedTaskGroup = updated }
                 }
             }
-            .pickerStyle(.menu)
+        }
+        .task(id: masterDataManager.currentCompany?.id) { await load() }
+        .refreshable { await load() }
+        .confirmationDialog("Delete this task group?", isPresented: $showDelete, titleVisibility: .visible) {
+            Button("Delete Task Group", role: .destructive) { Task { await delete() } }
+        }
+        .alert("Could Not Delete Task Group", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK", role: .cancel) { deleteError = nil }
+        } message: { Text(deleteError ?? "") }
+    }
 
-            field("Description") {
-                TextField("Optional task notes", text: $VM.itemDescription, axis: .vertical)
-                    .lineLimit(2...5)
-            }
-            field("Estimated Minutes") {
-                TextField("0", text: $VM.itemEstimatedTime)
-                    .keyboardType(.numberPad)
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { newTaskActions }
-                VStack(alignment: .leading, spacing: 8) { newTaskActions }
-            }
+    private func load() async {
+        guard let companyID = masterDataManager.currentCompany?.id else { return }
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            let updated = try await dataService.getAllTaskGroupById(companyId: companyID, taskGroupId: group.id)
+            let items = try await dataService.getAllTaskGroupItems(companyId: companyID, taskGroupId: group.id)
+            guard !Task.isCancelled, masterDataManager.currentCompany?.id == companyID else { return }
+            group = updated
+            tasks = items
+        } catch {
+            if !Task.isCancelled { loadError = error.userFacingMessage }
         }
     }
 
-    @ViewBuilder
-    private var newTaskActions: some View {
-        Button("Cancel") { VM.clearNewItem() }
-            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
-        Button {
-            guard let companyID = masterDataManager.currentCompany?.id else { return }
-            VM.addItemToList(companyId: companyID, taskGroupId: taskGroup.id)
-        } label: {
-            Label("Add Task", systemImage: "plus")
-        }
-        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .emerald))
-        .disabled(!VM.canAddItem || VM.isSubmitting)
+    private func delete() async {
+        guard let companyID = masterDataManager.currentCompany?.id, masterDataManager.hasCompanyPermission("826") else { return }
+        do {
+            try await dataService.deleteTaskGroup(companyId: companyID, taskGroupId: group.id)
+            if masterDataManager.selectedTaskGroup?.id == group.id { masterDataManager.selectedTaskGroup = nil }
+            dismiss()
+        } catch { deleteError = error.userFacingMessage }
     }
+}
 
-    private var actions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { actionButtons }
-            VStack(alignment: .leading, spacing: 8) { actionButtons }
-        }
-    }
-
-    @ViewBuilder
-    private var actionButtons: some View {
-        Button {
-            guard let companyID = masterDataManager.currentCompany?.id else { return }
-            VM.saveTaskGroup(companyId: companyID, taskGroup: taskGroup) { taskGroup = $0 }
-        } label: {
-            Label(VM.isSubmitting ? "Saving…" : "Save Task Group", systemImage: "checkmark")
-        }
-        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .emerald))
-        .disabled(!VM.canSave)
-
-        Button(role: .destructive) {
-            guard let companyID = masterDataManager.currentCompany?.id else { return }
-            VM.deleteTaskGroup(companyId: companyID, taskGroupId: taskGroup.id) {
-                if masterDataManager.selectedTaskGroup?.id == taskGroup.id {
-                    masterDataManager.selectedTaskGroup = nil
-                }
-                dismiss()
+private struct TaskGroupItemSummary: View {
+    let task: JobTaskGroupItem
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.name).font(.subheadline.weight(.semibold))
+            Text("\(task.type.rawValue) • \(task.estimatedTime) min")
+                .font(.caption).foregroundStyle(.secondary)
+            if !task.description.isEmpty {
+                Text(task.description).font(.caption).foregroundStyle(.secondary)
             }
-        } label: {
-            Label("Delete Task Group", systemImage: "trash")
         }
-        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
-        .disabled(VM.isSubmitting)
-    }
-
-    private func taskRow(_ item: JobTaskGroupItem) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                    .font(.subheadline.weight(.semibold))
-                Text("\(item.type.rawValue) • \(item.estimatedTime) min")
-                    .font(.caption)
-                    .foregroundStyle(Color.primary.opacity(0.72))
-                if !item.description.isEmpty {
-                    Text(item.description)
-                        .font(.caption)
-                        .foregroundStyle(Color.primary.opacity(0.72))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(role: .destructive) {
-                guard let companyID = masterDataManager.currentCompany?.id else { return }
-                VM.removeItem(item, companyId: companyID, taskGroupId: taskGroup.id)
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
-            .accessibilityLabel("Remove \(item.name)")
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(WorkspaceInputSurface())
     }
+}
 
-    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-            content()
-                .modifier(WorkspaceInputSurface())
+private struct EditTaskGroupView: View {
+    let dataService: any ProductionDataServiceProtocol
+    let companyID: String
+    let group: JobTaskGroup
+    let originalTasks: [JobTaskGroupItem]
+    let onSaved: (JobTaskGroup, [JobTaskGroupItem]) -> Void
+
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var description: String
+    @State private var tasks: [JobTaskGroupItem]
+    @State private var addingTask = false
+    @State private var taskName = ""
+    @State private var taskDescription = ""
+    @State private var minutes = "0"
+    @State private var taskType: JobTaskType = .basic
+    @State private var isSaving = false
+    @State private var showError = false
+    @State private var errorMessage = ""
+
+    init(dataService: any ProductionDataServiceProtocol, companyID: String, group: JobTaskGroup, tasks: [JobTaskGroupItem],
+         onSaved: @escaping (JobTaskGroup, [JobTaskGroupItem]) -> Void) {
+        self.dataService = dataService
+        self.companyID = companyID
+        self.group = group
+        self.originalTasks = tasks
+        self.onSaved = onSaved
+        _name = State(initialValue: group.name)
+        _description = State(initialValue: group.description)
+        _tasks = State(initialValue: tasks)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Edit Task Group", systemImage: "checklist", subtitle: group.name)
+                WorkspacePanel(title: "Group Details", systemImage: "folder") {
+                    WorkspaceEditField(title: "Name") { TextField("Task group name", text: $name) }
+                    WorkspaceEditField(title: "Description") {
+                        TextField("Optional description", text: $description, axis: .vertical).lineLimit(2...6)
+                    }
+                }
+                WorkspacePanel(title: "Tasks", systemImage: "checklist") {
+                    ForEach(tasks) { task in
+                        HStack {
+                            TaskGroupItemSummary(task: task)
+                            Button("Remove \(task.name)", systemImage: "trash", role: .destructive) {
+                                tasks.removeAll { $0.id == task.id }
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
+                        }
+                    }
+                    if addingTask { taskFields } else {
+                        Button("Add Task", systemImage: "plus") { addingTask = true }
+                            .buttonStyle(WorkspaceOutlinedButtonStyle())
+                    }
+                }
+            }
+            .padding(14)
+            .disabled(isSaving)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: isSaving, canSave: !addingTask && !trimmed(name).isEmpty, cancel: { dismiss() }) {
+                Task { await save() }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .alert("Could Not Save Task Group", isPresented: $showError) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(errorMessage) }
+    }
+
+    private var taskFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "New Task", systemImage: "plus.circle")
+            WorkspaceEditField(title: "Task Name") { TextField("Task name", text: $taskName) }
+            Picker("Type", selection: $taskType) {
+                ForEach(JobTaskType.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            WorkspaceEditField(title: "Description") { TextField("Optional notes", text: $taskDescription, axis: .vertical) }
+            WorkspaceEditField(title: "Estimated Minutes") { TextField("0", text: $minutes).keyboardType(.numberPad) }
+            HStack {
+                Button("Cancel Task") { resetTask() }.buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+                Button("Add Task") {
+                    guard let duration = Int(minutes), duration >= 0 else { return }
+                    tasks.append(JobTaskGroupItem(id: UUID().uuidString, name: trimmed(taskName), type: taskType,
+                                                  description: trimmed(taskDescription), estimatedTime: duration))
+                    resetTask()
+                }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+                .disabled(trimmed(taskName).isEmpty || (Int(minutes) ?? -1) < 0)
+            }
+        }
+    }
+
+    private func resetTask() {
+        taskName = ""
+        taskDescription = ""
+        minutes = "0"
+        taskType = .basic
+        addingTask = false
+    }
+
+    private func trimmed(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save() async {
+        guard !isSaving, !trimmed(name).isEmpty, masterDataManager.currentCompany?.id == companyID,
+              masterDataManager.hasCompanyPermission("824") else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let updated = try await dataService.saveTaskGroupEdits(companyId: companyID, group: group,
+                name: trimmed(name), description: trimmed(description), originalTasks: originalTasks, tasks: tasks)
+            onSaved(updated, tasks)
+            dismiss()
+        } catch {
+            errorMessage = error.userFacingMessage
+            showError = true
         }
     }
 }

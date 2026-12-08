@@ -319,23 +319,23 @@ struct EditRepairRequest: View {
             Color.listColor.ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    header
+                    WorkspaceCreateHeader(title: "Edit Repair Request", systemImage: "wrench.and.screwdriver", subtitle: viewModel.customerName)
                     formCard
+                    siteCard
                     dangerCard
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 96)
+                .padding(.vertical, 12)
+                .disabled(viewModel.isSaving)
             }
-
-            VStack {
-                Spacer()
-                bottomActionBar
-            }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .navigationTitle("Edit Repair Request")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbarContent }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceEditActions(isSaving: viewModel.isSaving, canSave: !viewModel.isLoadingContext,
+                                 cancel: { dismiss() }, save: saveAndDismiss)
+        }
+        .interactiveDismissDisabled(viewModel.isSaving)
         .task {
             await viewModel.onLoad(companyId: masterDataManager.currentCompany?.id)
         }
@@ -375,60 +375,8 @@ struct EditRepairRequest: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Edit Repair Request")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Update the issue, site, and related equipment.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 8) {
-                Label(viewModel.status.displayName, systemImage: "checklist")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(statusTint(viewModel.status))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(statusTint(viewModel.status).opacity(0.14), in: Capsule())
-
-                Label(fullDate(date: viewModel.date), systemImage: "calendar")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.thinMaterial, in: Capsule())
-
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
     private var formCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Request Details", systemImage: "person.text.rectangle")
+        WorkspacePanel(title: "Request Details", systemImage: "person.text.rectangle") {
 
             Picker("Priority", selection: $viewModel.issuePriority) {
                 ForEach(JobIssuePriorityLevel.allCases) { priority in
@@ -491,7 +439,11 @@ struct EditRepairRequest: View {
             .padding(12)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            sectionHeader("Site", systemImage: "mappin.and.ellipse")
+        }
+    }
+
+    private var siteCard: some View {
+        WorkspacePanel(title: "Site", systemImage: "mappin.and.ellipse") {
 
             pickerRow(
                 title: "Location",
@@ -547,8 +499,7 @@ struct EditRepairRequest: View {
                 detailRow(title: "Connected Jobs", value: "\(viewModel.jobIds.count)", systemImage: "briefcase")
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
     }
 
     private var dangerCard: some View {
@@ -568,77 +519,11 @@ struct EditRepairRequest: View {
             })
             .buttonStyle(.plain)
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private var bottomActionBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.35)
-
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    saveAndDismiss()
-                } label: {
-                    HStack(spacing: 8) {
-                        if viewModel.isSaving {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "checkmark")
-                        }
-
-                        Text(viewModel.isSaving ? "Saving" : "Save")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        viewModel.isSaving ? Color.blue.opacity(0.65) : Color.blue,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isSaving)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            .background(.regularMaterial)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                saveAndDismiss()
-            } label: {
-                if viewModel.isSaving {
-                    ProgressView()
-                } else {
-                    Text("Save")
-                }
-            }
-            .disabled(viewModel.isSaving)
-        }
+        .modifier(WorkspacePanelSurface())
     }
 
     private func saveAndDismiss() {
-        guard masterDataManager.hasCompanyPermission("34") else { return }
+        guard !viewModel.isSaving, masterDataManager.hasCompanyPermission("34") else { return }
         Task {
             await viewModel.save(companyId: masterDataManager.currentCompany?.id)
             if viewModel.errorMessage == nil {

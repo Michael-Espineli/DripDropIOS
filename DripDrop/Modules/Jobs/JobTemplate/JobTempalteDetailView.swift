@@ -34,36 +34,39 @@ struct JobTemplateDetailView: View {
     
     var body: some View {
         ZStack {
-         Color.listColor.ignoresSafeArea()
-            ScrollView(showsIndicators: false) {
-                    tabBar
-                VStack(spacing: 14) {
-                    
-                    switch selectedTab {
-                    case .overview:
-                        overviewSection
-                        
-                    case .services:
-                        servicesSection
+            Color.listColor.ignoresSafeArea()
 
-                    case .plannedStops:
-                        plannedStopsSection
-                        
-                    case .tasks:
-                        tasksSection
-                        
-                    case .materials:
-                        materialsSection
+            VStack(spacing: 0) {
+                headerCard
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+
+                tabBar
+
+                ScrollView(showsIndicators: false) {
+                    Group {
+                        switch selectedTab {
+                        case .overview:
+                            overviewSection
+                        case .services:
+                            servicesSection
+                        case .plannedStops:
+                            plannedStopsSection
+                        case .tasks:
+                            tasksSection
+                        case .materials:
+                            materialsSection
+                        }
                     }
-                        //                     Color.clear.frame(height: 80)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
             }
-            
-         }
-         .navigationTitle(VM.template.name)
-         .navigationBarTitleDisplayMode(.inline)
+        }
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationTitle(VM.template.name)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -167,58 +170,34 @@ struct JobTemplateDetailView: View {
     
 // MARK: tabBar
     private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 10) {
-                ForEach(JobTemplateDetailTab.allCases, id: \.self) { tab in
-                    Button {
+        WorkspaceDetailTabBar {
+            ForEach(JobTemplateDetailTab.allCases) { tab in
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                         selectedTab = tab
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: tab.systemImage)
-                                .font(.caption.weight(.semibold))
-
-                            Text(tab.rawValue)
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundColor(selectedTab == tab ? .white : .primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    selectedTab == tab
-                                    ? Color.accentColor
-                                    : Color.white.opacity(0.85)
-                                )
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(Color.primary.opacity(0.14), lineWidth: 1)
-                        )
-                        .shadow(
-                            color: Color.black.opacity(selectedTab == tab ? 0.12 : 0.04),
-                            radius: 5,
-                            x: 0,
-                            y: 2
-                        )
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: tab.systemImage)
+                        Text(tab.rawValue)
+                    }
+                    .modifier(WorkspaceDetailTabStyle(isSelected: selectedTab == tab))
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
         }
-        .frame(height: 58)
-        .background(
-            Rectangle()
-                .fill(Color.listColor)
-                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
-        )
     }
-        // MARK: overviewSection
+
     private var overviewSection: some View {
         VStack(spacing: 14) {
-            headerCard
+            if !VM.template.description.isEmpty {
+                WorkspacePanel(title: "Description", systemImage: "text.alignleft") {
+                    Text(VM.template.description)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             templateActionsCard
             financialSnapshotCard
             workflowSnapshotCard
@@ -228,40 +207,16 @@ struct JobTemplateDetailView: View {
 // MARK: headerCard
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(VM.template.name)
-                        .font(.title3.weight(.semibold))
+            WorkspaceSectionHeading(title: VM.template.name, systemImage: VM.template.jobTypeImage ?? "doc.text")
 
-                    Text("Priority \(VM.template.defaultIssuePriorityDisplayName)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    if VM.template.locked {
-                        Label("Locked", systemImage: "lock.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.thinMaterial, in: Capsule())
-                    }
+            HStack(spacing: 8) {
+                Text("Priority \(VM.template.defaultIssuePriorityDisplayName)")
+                if VM.template.locked {
+                    Label("Locked", systemImage: "lock.fill")
                 }
-
-                Spacer()
-
-                Image(systemName: VM.template.jobTypeImage ?? "doc.text")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 40, height: 40)
-                    .background(.thinMaterial, in: Circle())
             }
-
-            if !VM.template.description.isEmpty {
-                Text(VM.template.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
                 JobTemplateDetailChip(
@@ -1205,8 +1160,6 @@ enum JobTemplateDetailMoneyFormatter {
 
 private extension View {
     func jobTemplateDetailCard() -> some View {
-        self
-            .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        modifier(WorkspacePanelSurface())
     }
 }

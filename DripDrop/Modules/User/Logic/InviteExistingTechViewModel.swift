@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Foundation
 @MainActor
 final class InviteExistingTechViewModel:ObservableObject{
     let dataService:any ProductionDataServiceProtocol
@@ -14,7 +13,6 @@ final class InviteExistingTechViewModel:ObservableObject{
         self.dataService = dataService
     }
     
-    @Published var selectedUser: DBUser = DBUser(id: "",email:"",firstName: "",lastName: "", exp: 0,recentlySelectedCompany: "")
     @Published private(set) var userList: [DBUser] = []
     @Published private(set) var currentUsers: [CompanyUser] = []
     @Published private(set) var role: Role? = nil
@@ -23,19 +21,10 @@ final class InviteExistingTechViewModel:ObservableObject{
 
     @Published var searchTerm: String = ""
     
-    func search() {
-        Task{
-            do {
-                print("[InviteExistingTechViewModel][search] Searching for \(searchTerm)")
-                if searchTerm != "" {
-                    self.userList = try await dataService.searchForUsers(searchTerm: searchTerm)
-                    print("[InviteExistingTechViewModel][search] Found Users \(self.userList.count)")
-                }
-            } catch {
-                print("[InviteExistingTechViewModel][search] Error \(error)")
-            }
-        }
+    func search(term: String) async throws {
+        userList = try await dataService.searchForUsers(searchTerm: term)
     }
+
     func getCurrentUsers(companyId:String) async throws {
         self.currentUsers = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
     }
