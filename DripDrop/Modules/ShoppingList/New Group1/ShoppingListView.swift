@@ -898,36 +898,16 @@ struct CompanyShoppingListView: View {
 
 private extension CompanyShoppingListView {
     var headerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "list.bullet.clipboard")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 52, height: 52)
-                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Company Shopping List")
-                        .font(.title3.weight(.semibold))
-
-                    Text("All shopping items across jobs, customers, route prep, and personal lists.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                headerPill(title: "\(openItems.count)", label: "Open", systemImage: "tray.full")
-                headerPill(title: "\(purchasedItems.count)", label: "Purchased", systemImage: ShoppingListStatus.purchased.shoppingSystemImage)
-                headerPill(title: "\(companyItems.count)", label: "Total", systemImage: "number")
-                Spacer()
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        WorkspaceListHeader(
+            title: "Company Shopping List",
+            subtitle: "Items across jobs, customers, route prep, and personal lists.",
+            systemImage: "cart.fill",
+            metrics: [
+                .init(title: "Total", value: companyItems.count.formatted(), tint: .poolBlue),
+                .init(title: "Open", value: openItems.count.formatted(), tint: .orange),
+                .init(title: "Purchased", value: purchasedItems.count.formatted(), tint: .poolGreen)
+            ]
+        )
     }
 
     var filterSheet: some View {
@@ -1078,24 +1058,6 @@ private extension CompanyShoppingListView {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
         .background(WorkspaceCardBackground(light: .thinMaterial), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    func headerPill(
-        title: String,
-        label: String,
-        systemImage: String
-    ) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: systemImage)
-            Text(title)
-                .fontWeight(.bold)
-            Text(label)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(.thinMaterial, in: Capsule())
     }
 
     var loadingOverlay: some View {

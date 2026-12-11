@@ -48,9 +48,7 @@ struct EmployeeDailyDashboard: View {
     @State private var showPreviousRouteReview: Bool = false
     @State private var routePendingEnd: ActiveRoute? = nil
     @State private var editingRouteMileage = false
-    @State private var showCreateJobOptions: Bool = false
-    @State private var showCreateBlankJob: Bool = false
-    @State private var showCreateFromTemplate: Bool = false
+    @State private var showAddRouteTask = false
     @State private var coverageRoute: ActiveRoute? = nil
 
     
@@ -70,7 +68,7 @@ struct EmployeeDailyDashboard: View {
             VStack(spacing: 0) {
                 toolBarView
 
-                routePages
+                routeScrollView
                     .id(Calendar.current.startOfDay(for: VM.selectedDate))
 
                 if VM.enableMove {
@@ -472,159 +470,21 @@ extension EmployeeDailyDashboard {
             }
             .buttonStyle(.plain)
 
-            if masterDataManager.role?.canCreateAnyJob == true {
-                Button {
-                    showCreateJobOptions = true
-                } label: {
-                    dashboardToolbarIcon(
-                        systemImage: "plus",
-                        badgeCount: 0
-                    )
-                }
-                .buttonStyle(.plain)
-                .sheet(isPresented: $showCreateJobOptions) {
-                    technicianCreateJobOptionsSheet
-                        .presentationDetents([.medium])
-                }
-                .sheet(isPresented: $showCreateBlankJob) {
-                    AddNewJobView(
-                        dataService: dataService,
-                        customerId: nil,
-                        isTechnicianCreateFlow: true,
-                        canScheduleServiceStopsForOthers: masterDataManager.role?.canCreateCustomJobsForOthers == true
-                    )
-                }
-                .sheet(isPresented: $showCreateFromTemplate) {
-                    if let company = masterDataManager.currentCompany {
-                        JobTemplatePickerCreateJobSheet(
-                            companyId: company.id,
-                            dataService: dataService,
-                            technicianCanAddOnly: masterDataManager.role?.permissionIdList.contains("22") != true,
-                            isTechnicianCreateFlow: true,
-                            canScheduleServiceStopsForOthers: masterDataManager.role?.canCreateTemplateJobsForOthers == true
-                        )
-                        .presentationDetents([.large])
-                    } else {
-                        Text("Missing company.")
-                            .presentationDetents([.medium])
-                    }
-                }
+            Button {
+                showAddRouteTask = true
+            } label: {
+                dashboardToolbarIcon(systemImage: "plus", badgeCount: 0)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add Task")
+            .disabled(VM.enableMove || masterDataManager.currentCompany == nil || masterDataManager.user == nil)
+            .sheet(isPresented: $showAddRouteTask) {
+                AddRouteStopTaskSheet()
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(.regularMaterial)
-    }
-
-    var technicianCreateJobOptionsSheet: some View {
-        NavigationStack {
-            ZStack {
-                Color.listColor.ignoresSafeArea()
-
-                VStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Create Job")
-                                    .font(.title3.weight(.semibold))
-
-                                Text(masterDataManager.role?.canCreateBlankJob == true ? "Create and schedule a custom job or use an available template." : "Use a technician-enabled job template.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "plus.circle")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 36, height: 36)
-                                .background(.thinMaterial, in: Circle())
-                        }
-                    }
-                    .dashboardCreateJobOptionCard()
-
-                    if masterDataManager.role?.canCreateBlankJob == true {
-                        Button {
-                            showCreateJobOptions = false
-
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                showCreateBlankJob = true
-                            }
-                        } label: {
-                            technicianJobCreateOptionRow(
-                                title: "Custom Job",
-                                subtitle: "Create a custom job and schedule its first visit.",
-                                systemImage: "doc.badge.plus"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if masterDataManager.role?.canCreateJobFromTemplate == true {
-                        Button {
-                            showCreateJobOptions = false
-
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                showCreateFromTemplate = true
-                            }
-                        } label: {
-                            technicianJobCreateOptionRow(
-                                title: "From Template",
-                                subtitle: "Create from a template marked for technicians.",
-                                systemImage: "square.stack.3d.up"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Spacer()
-                }
-                .padding(14)
-            }
-            .navigationTitle("New Job")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        showCreateJobOptions = false
-                    }
-                }
-            }
-        }
-    }
-
-    func technicianJobCreateOptionRow(
-        title: String,
-        subtitle: String,
-        systemImage: String
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 36, height: 36)
-                .background(.thinMaterial, in: Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(14)
-        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     var shoppingListIcon: some View {
@@ -1568,63 +1428,55 @@ extension EmployeeDailyDashboard {
     }
 }
 
-// MARK: - Route Pages
+// MARK: - Route List
 extension EmployeeDailyDashboard {
-    private var routePages: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
-                routePage {
-                    VStack(spacing: 14) {
-                        dateSelectionView
+    private var routeScrollView: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 12) {
+                VStack(spacing: 14) {
+                    dateSelectionView
 
-                        if VM.serviceStopList.isEmpty {
-                            noRouteCard
-                        } else {
-                            routeInfo
+                    if VM.serviceStopList.isEmpty {
+                        noRouteCard
+                    } else {
+                        // Keep the route summary's nested type out of the list's view hierarchy.
+                        AnyView(routeInfo)
 
-                            if shouldUseExperimentalRouteLayout && !VM.enableMove {
-                                Button {
-                                    showRouteCalendar = true
-                                } label: {
-                                    routeSummaryButton(
-                                        title: "Route Calendar",
-                                        systemImage: "calendar.day.timeline.left",
-                                        foreground: .accentColor,
-                                        background: Color.accentColor.opacity(0.12)
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                        if shouldUseExperimentalRouteLayout && !VM.enableMove {
+                            Button {
+                                showRouteCalendar = true
+                            } label: {
+                                routeSummaryButton(
+                                    title: "Route Calendar",
+                                    systemImage: "calendar.day.timeline.left",
+                                    foreground: .accentColor,
+                                    background: Color.accentColor.opacity(0.12)
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
 
                 if !VM.enableMove {
                     if shouldUseExperimentalRouteLayout && !VM.previousRoutesNeedingReview.isEmpty {
-                        routePage { previousRouteReviewSummaryCard }
+                        previousRouteReviewSummaryCard
                     }
 
                     if VM.ArOrderIsDifferentThanRrORder && !VM.serviceStopList.isEmpty {
-                        routePage { routeOrderDifferenceCard }
+                        routeOrderDifferenceCard
                     }
                 }
 
                 ForEach(Array(VM.serviceStopList.enumerated()), id: \.element.id) { index, stop in
-                    routePage { routeStopButton(stop, index: index) }
+                    routeStopButton(stop, index: index)
                 }
             }
-            .scrollTargetLayout()
-            .padding(.top, 12)
-            .padding(.bottom, 18)
-        }
-        .contentMargins(.horizontal, 14, for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned)
-    }
-
-    private func routePage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
             .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.horizontal) { width, _ in max(0, width - 20) }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+        }
     }
 
     private func routeStopButton(_ stop: ServiceStop, index: Int) -> some View {
@@ -3311,10 +3163,152 @@ private extension View {
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
     }
+}
 
-    func dashboardCreateJobOptionCard() -> some View {
-        self
-            .padding(16)
-            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+private struct AddRouteStopTaskSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @EnvironmentObject private var dataService: ProductionDataService
+    @EnvironmentObject private var route: MobileDailyRouteDisplayViewModel
+
+    @State private var stopID: String?
+    @State private var taskName = ""
+    @State private var taskType: JobTaskType = .basic
+    @State private var estimatedMinutes = ""
+    @State private var taskID = "comp_ss_task_" + UUID().uuidString
+    @State private var isSaving = false
+    @State private var saveError: String?
+
+    private var availableStops: [ServiceStop] {
+        guard let companyID = masterDataManager.currentCompany?.id,
+              let technicianID = masterDataManager.user?.id else { return [] }
+
+        return route.serviceStopList.filter { stop in
+            stop.companyId == companyID && stop.techId == technicianID &&
+            Calendar.current.isDate(stop.serviceDate, inSameDayAs: route.selectedDate) &&
+            stop.operationStatus == .notFinished
+        }
+    }
+
+    private var selectedStop: ServiceStop? {
+        availableStops.first { $0.id == stopID }
+    }
+
+    private var trimmedName: String {
+        taskName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var duration: Int? {
+        if estimatedMinutes.isEmpty { return 0 }
+        guard let minutes = Int(estimatedMinutes), minutes >= 0 else { return nil }
+        return minutes
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if availableStops.isEmpty {
+                        Text("No open stops on your route for this date.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Picker("Customer / Stop", selection: $stopID) {
+                            Text("Choose a stop").tag(nil as String?)
+                            ForEach(availableStops) { stop in
+                                Text(stopLabel(stop)).tag(Optional(stop.id))
+                            }
+                        }
+                        .pickerStyle(.navigationLink)
+                    }
+                } header: {
+                    Text(route.selectedDate.formatted(date: .complete, time: .omitted))
+                }
+
+                if selectedStop != nil {
+                    Section("Task Details") {
+                        TextField("Task name", text: $taskName)
+                            .textInputAutocapitalization(.sentences)
+
+                        Picker("Type", selection: $taskType) {
+                            ForEach(JobTaskType.allCases) { type in
+                                Text(type.rawValue).tag(type)
+                            }
+                        }
+
+                        TextField("Estimated minutes (optional)", text: $estimatedMinutes)
+                            .keyboardType(.numberPad)
+
+                        if duration == nil {
+                            Text("Enter a whole number of minutes.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let saveError {
+                    Section {
+                        Text(saveError)
+                            .foregroundStyle(.red)
+                    }
+                }
+
+                if isSaving {
+                    ProgressView("Saving task…")
+                }
+            }
+            .disabled(isSaving)
+            .navigationTitle("Add Task")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add Task") { Task { await saveTask() } }
+                        .disabled(isSaving || selectedStop == nil || trimmedName.isEmpty || duration == nil)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func stopLabel(_ stop: ServiceStop) -> String {
+        [stop.customerName, stop.address.streetAddress, stop.type, stop.internalId]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    private func saveTask() async {
+        guard !isSaving, let stop = selectedStop, !trimmedName.isEmpty, let duration,
+              let companyID = masterDataManager.currentCompany?.id else { return }
+
+        isSaving = true
+        saveError = nil
+        defer { isSaving = false }
+
+        let item = JobTaskGroupItem(
+            id: taskID,
+            name: trimmedName,
+            type: taskType,
+            description: "",
+            estimatedTime: duration
+        )
+        let task = ServiceStopTaskViewModel.makeServiceStopTask(
+            from: item,
+            serviceStop: stop,
+            workerType: .notAssigned,
+            id: taskID
+        )
+
+        do {
+            try await dataService.createRouteStopTask(companyId: companyID, stop: stop, task: task)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+        } catch {
+            saveError = error.userFacingMessage
+        }
     }
 }

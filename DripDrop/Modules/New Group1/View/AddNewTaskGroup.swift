@@ -111,8 +111,11 @@
             }
         }
 
-        func submitNewTaskGroup(companyId: String, onSuccess: @escaping () -> Void) {
+        func submitNewTaskGroup(companyId: String, userId: String, onSuccess: @escaping (JobTaskGroup) -> Void) {
+            guard !isSubmitting else { return }
+            isSubmitting = true
             Task {
+                defer { isSubmitting = false }
                 do {
                     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -129,13 +132,11 @@
                         return
                     }
 
-                    isSubmitting = true
                     showError = false
                     errorMessage = ""
 
                     let taskGroupId = UUID().uuidString
 
-                    #warning("Please update Job Task Group")
                     let taskGroup = JobTaskGroup(
                         id: taskGroupId,
                         name: trimmedName,
@@ -143,29 +144,18 @@
                         defaultServiceStopTypeId: "",
                         defaultServiceStopTypeName: "",
                         numberOfTasks: taskItemList.count,
-                        estimatedMinutes: 0,
+                        estimatedMinutes: taskItemList.reduce(0) { $0 + $1.estimatedTime },
                         estimatedLaborCents: 0,
                         isActive: true,
                         createdAt: Date(),
-                        createdByUserId: ""
+                        createdByUserId: userId
                     )
 
                     try await dataService.uploadNewTaskGroup(
                         companyId: companyId,
-                        taskGroup: taskGroup
+                        taskGroup: taskGroup,
+                        tasks: taskItemList
                     )
-
-                    for item in taskItemList {
-                        try await dataService.uploadNewTaskGroupItem(
-                            companyId: companyId,
-                            taskGroupId: taskGroupId,
-                            taskGroupItem: item
-                        )
-                    }
-
-                    print("Successfully Uploaded Task")
-                    print(taskGroup)
-                    print(taskItemList)
 
                     name = ""
                     description = ""
@@ -177,7 +167,7 @@
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     #endif
 
-                    onSuccess()
+                    onSuccess(taskGroup)
                 } catch {
                     isSubmitting = false
                     showError = true
@@ -200,7 +190,10 @@
 
         @StateObject var VM: AddNewTaskGroupViewModel
 
-        init(dataService: any ProductionDataServiceProtocol) {
+        let onCreated: (JobTaskGroup) -> Void
+
+        init(dataService: any ProductionDataServiceProtocol, onCreated: @escaping (JobTaskGroup) -> Void = { _ in }) {
+            self.onCreated = onCreated
             _VM = StateObject(wrappedValue: AddNewTaskGroupViewModel(dataService: dataService))
         }
 
@@ -232,6 +225,7 @@
                     bottomActionBar
                 }
             }
+            .interactiveDismissDisabled(VM.isSubmitting)
             .task {
                 if let currentCompany = masterDataManager.currentCompany {
                     VM.onLoad(companyId: currentCompany.id)
@@ -550,7 +544,8 @@
 
                     Button {
                         if let currentCompany = masterDataManager.currentCompany {
-                            VM.submitNewTaskGroup(companyId: currentCompany.id) {
+                            VM.submitNewTaskGroup(companyId: currentCompany.id, userId: masterDataManager.user?.id ?? "") { group in
+                                onCreated(group)
                                 dismiss()
                             }
                         }

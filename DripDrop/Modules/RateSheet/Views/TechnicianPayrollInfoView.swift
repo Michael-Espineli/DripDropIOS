@@ -1166,8 +1166,15 @@ struct TechnicianPayRequestSection: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Pay Requests").font(.headline); Spacer(); Button("Refresh") { Task { await load() } }.font(.caption).disabled(isSaving) }
+            HStack {
+                WorkspaceSectionHeading(title: "Pay Requests", systemImage: "doc.badge.plus")
+                Spacer(minLength: 8)
+                Button("Refresh") { Task { await load() } }
+                    .font(.caption)
+                    .disabled(isSaving)
+            }
             Button(showForm ? "Hide Request Form" : "Request a Pay Change, Correction, or Payout") { showForm.toggle() }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
             if showForm {
                 Picker("Request", selection: $type) { Text("Future Rate").tag("rateChange"); Text("Pay Correction").tag("payCorrection"); Text("Payout / missing pay").tag("payout") }.pickerStyle(.menu)
                 if type == "rateChange" {
@@ -1181,9 +1188,16 @@ struct TechnicianPayRequestSection: View {
                         ForEach(ownPayChoices) { item in Text(item.title + " · " + OwnPaysheet.date(item.completedDate)).tag(item.id) }
                     }
                 }
-                TextField(type == "payCorrection" ? "Correct total amount" : "Requested amount", text: $amount).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                TextField("Reason", text: $reason, axis: .vertical).textFieldStyle(.roundedBorder)
-                Button(isSaving ? "Submitting…" : "Submit Request") { Task { await submit() } }.disabled(isSaving || reason.trimmingCharacters(in: .whitespaces).isEmpty || requestCents == nil || (type == "payCorrection" && payLineItemId.isEmpty))
+                let amountTitle = type == "payCorrection" ? "Correct total amount" : "Requested amount"
+                WorkspaceEditField(title: amountTitle) {
+                    TextField(amountTitle, text: $amount).keyboardType(.decimalPad)
+                }
+                WorkspaceEditField(title: "Reason") {
+                    TextField("Reason", text: $reason, axis: .vertical)
+                }
+                Button(isSaving ? "Submitting…" : "Submit Request") { Task { await submit() } }
+                    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                    .disabled(isSaving || reason.trimmingCharacters(in: .whitespaces).isEmpty || requestCents == nil || (type == "payCorrection" && payLineItemId.isEmpty))
             }
             if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
             ForEach(requests) { request in
@@ -1196,9 +1210,12 @@ struct TechnicianPayRequestSection: View {
                     if request.status == "Counteroffered" {
                         HStack { Button("Accept Proposal") { Task { await decide(request, action: "acceptCounter") } }; Button("Decline") { Task { await decide(request, action: "declineCounter") } } }.disabled(isSaving)
                     }
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(WorkspaceInputSurface())
             }
-        }.padding(14).background(.background, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .modifier(WorkspacePanelSurface())
         .task { type = initialRequestType; payLineItemId = initialPayLineItemId; reason = initialReason; if initialRequestType == "payout" || !initialPayLineItemId.isEmpty { showForm = true }; await load() }
         .onChange(of: payTypeId) { _, value in
             if value.isEmpty { basis = "technicianHourly" }
@@ -1365,13 +1382,17 @@ struct OwnPayIssue: Identifiable { let id = UUID(); let title: String; let lineI
 
 struct OwnPaysheetSummaryView: View {
     let sheet: OwnPaysheet
+    var showsPayTotals = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             WorkspaceSectionHeading(title: sheet.statement?.reference ?? "Earnings summary", systemImage: "doc.text")
             VStack(alignment: .leading, spacing: 4) {
                 Text(sheet.technicianName).font(.headline)
                 Text(sheet.companyName).font(.subheadline).foregroundStyle(.secondary)
-                Text(sheet.periodLabel).font(.subheadline.weight(.semibold))
+                if showsPayTotals || sheet.statement != nil {
+                    Text(sheet.periodLabel).font(.subheadline.weight(.semibold))
+                }
                 Text(sheet.statement == nil ? "Live paysheet · work completed in this period" : "Saved statement").font(.caption).foregroundStyle(.secondary)
             }
             if let statement = sheet.statement {
@@ -1383,7 +1404,9 @@ struct OwnPaysheetSummaryView: View {
                 if !statement.notes.isEmpty { Text(statement.notes).font(.caption) }
                 if !statement.paidNotes.isEmpty { Text(statement.paidNotes).font(.caption) }
             } else {
-                OwnPayTotalsView(summary: sheet.summary)
+                if showsPayTotals {
+                    OwnPayTotalsView(summary: sheet.summary)
+                }
                 ForEach(sheet.earnings) { earning in totalRow(earning.label, earning.amountCents) }
                 Divider(); totalRow("Total earnings", sheet.summary.earnedCents)
                 Text("Work uses completion dates; statement adjustments use the statement’s period-ending date. Amounts awaiting review are excluded.").font(.caption).foregroundStyle(.secondary)
@@ -1396,7 +1419,8 @@ struct OwnPaysheetSummaryView: View {
             if sheet.missingCount > 0 {
                 Text("\(sheet.missingCount) saved pay items could not be found. This work breakdown is incomplete; the saved statement total is shown above.").font(.subheadline).foregroundStyle(.orange)
             }
-        }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .modifier(WorkspacePanelSurface())
     }
     private func totalRow(_ label: String, _ value: Int) -> some View {
         HStack(alignment: .firstTextBaseline) { Text(label); Spacer(minLength: 12); Text(ownPayMoney(value)).fontWeight(.semibold).fixedSize(horizontal: true, vertical: false) }.font(.subheadline)
@@ -1425,7 +1449,8 @@ struct OwnPaysheetWorkView: View {
                     ForEach(day.routes) { route in routeView(route, day: day.id) }
                 }
             }
-        }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .modifier(WorkspacePanelSurface())
     }
     private func routeView(_ route: OwnPaysheet.Route, day: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1469,55 +1494,148 @@ struct OwnPaysheetWorkView: View {
 }
 
 struct TechnicianPaysheetView: View {
+    private enum Section: String, CaseIterable {
+        case paysheet = "Paysheet"
+        case history = "History"
+        case requests = "Requests"
+
+        var systemImage: String {
+            switch self {
+            case .paysheet: "doc.text"
+            case .history: "clock.arrow.circlepath"
+            case .requests: "tray"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .paysheet: .poolBlue
+            case .history: .poolGreen
+            case .requests: .orange
+            }
+        }
+    }
+
     let companyId: String
     @StateObject private var model = OwnPaysheetModel()
-    @State private var section = "Paysheet"
+    @State private var section: Section = .paysheet
     @State private var start = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
     @State private var end = Date()
     @State private var selectedPeriod = false
     @State private var issue: OwnPayIssue?
+
     var body: some View {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                Picker("My Pay sections", selection: $section) { Text("Paysheet").tag("Paysheet"); Text("History").tag("History"); Text("Requests").tag("Requests") }.pickerStyle(.segmented)
-                if section != "Requests" { periodPicker }
-                if model.loading { ProgressView("Loading your paysheet…").frame(maxWidth: .infinity).padding() }
+                listHeader
+                sectionPicker
+                if section != .requests { periodPicker }
+                if model.loading {
+                    ProgressView("Loading your paysheet…")
+                        .modifier(WorkspacePanelSurface())
+                }
                 if let error = model.error {
-                    VStack(alignment: .leading, spacing: 12) { Text("Your pay is unavailable. " + error).foregroundStyle(.red); Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()) }.padding()
+                    WorkspacePanel(title: "Paysheet Unavailable", systemImage: "exclamationmark.circle") {
+                        Text(error).foregroundStyle(.secondary)
+                        Button("Try Again") { Task { await load() } }
+                            .buttonStyle(WorkspaceOutlinedButtonStyle())
+                    }
                 }
-                if let sheet = model.sheet {
-                    if section == "Paysheet" {
-                        OwnPaysheetSummaryView(sheet: sheet)
+                switch section {
+                case .paysheet:
+                    if let sheet = model.sheet {
+                        OwnPaysheetSummaryView(sheet: sheet, showsPayTotals: false)
                         OwnPaysheetWorkView(sheet: sheet) { issue = $0 }
-                    } else if section == "History" { history(sheet) }
+                    }
+                case .history:
+                    if let sheet = model.sheet { history(sheet) }
+                case .requests:
+                    TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: "payout", ownPayChoices: payChoices)
                 }
-                if section == "Requests" {
-                    TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: "payout", ownPayChoices: (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? []))
-                }
-            }.padding(14)
-        }.background(Color.listColor).navigationTitle("Paysheet").navigationBarTitleDisplayMode(.inline)
-        .task(id: companyId) { await load() }.refreshable { await load() }
+            }
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationTitle("Paysheet")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: companyId) { await load() }
+        .refreshable { await load() }
         .sheet(item: $issue) { value in
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(value.title).font(.headline)
-                        TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: value.lineId.isEmpty ? "payout" : "payCorrection", ownPayChoices: (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? []), initialPayLineItemId: value.lineId, initialReason: "Please review pay for " + value.title + ". ")
+                        TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: value.lineId.isEmpty ? "payout" : "payCorrection", ownPayChoices: payChoices, initialPayLineItemId: value.lineId, initialReason: "Please review pay for " + value.title + ". ")
                     }.padding()
-                }.navigationTitle("Pay issue").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { issue = nil } } }
+                }
+                .background(Color.listColor.ignoresSafeArea())
+                .navigationTitle("Pay issue")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { issue = nil } } }
             }
         }
     }
+
+    private var listHeader: some View {
+        let summary = model.sheet?.summary
+
+        return WorkspaceListHeader(
+            title: "Paysheet",
+            subtitle: model.sheet?.periodLabel ?? (selectedPeriod ? "Selected pay period" : "Last 30 days"),
+            systemImage: "doc.text.magnifyingglass",
+            metrics: [
+                .init(title: "Earned", value: summary.map { ownPayMoney($0.earnedCents) } ?? "—", tint: .poolBlue),
+                .init(title: "Recorded Paid", value: summary.map { ownPayMoney($0.recordedPaidCents) } ?? "—", tint: .poolGreen),
+                .init(title: "Still Owed", value: summary.map { ownPayMoney($0.remainingCents) } ?? "—", tint: .orange)
+            ]
+        )
+    }
+
+    private var sectionPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Section.allCases, id: \.self) { option in
+                    Button {
+                        section = option
+                    } label: {
+                        WorkspaceFilterChip(
+                            title: option.rawValue,
+                            systemImage: option.systemImage,
+                            tint: option.tint,
+                            isSelected: section == option
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Paysheet sections")
+    }
+
+    private var payChoices: [OwnPaysheet.PayLine] {
+        (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? [])
+    }
+
     private var periodPicker: some View {
         DisclosureGroup {
             DatePicker("From", selection: $start, in: ...Date(), displayedComponents: .date)
             DatePicker("Through", selection: $end, in: ...Date(), displayedComponents: .date)
             Text("Choose up to 93 days. Use earlier dates to inspect previous work.").font(.caption).foregroundStyle(.secondary)
-            Button("View period") { selectedPeriod = true; section = "Paysheet"; Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()).disabled(model.loading)
+            Button("View period") { selectedPeriod = true; section = .paysheet; Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()).disabled(model.loading)
             Button("Last 30 days") { selectedPeriod = false; Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()).disabled(model.loading)
         } label: {
-            VStack(alignment: .leading, spacing: 4) { Text(selectedPeriod ? "Selected period" : "Last 30 days").font(.subheadline.bold()); if let sheet = model.sheet { Text(sheet.periodLabel).font(.caption).foregroundStyle(.secondary) } }
-        }.padding(14).background(.background, in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pay Period")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                Text(selectedPeriod ? "Custom dates" : "Last 30 days")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .modifier(WorkspacePanelSurface())
     }
     private func history(_ sheet: OwnPaysheet) -> some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1545,7 +1663,8 @@ struct TechnicianPaysheetView: View {
                     }
                 }
             }
-        }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .modifier(WorkspacePanelSurface())
     }
     @MainActor private func load() async {
         await model.load(companyId: companyId, start: selectedPeriod ? OwnPaysheet.key(start) : nil, end: selectedPeriod ? OwnPaysheet.key(end) : nil)
@@ -1561,9 +1680,22 @@ struct OwnPayStatementView: View {
                 if let error = model.error { Text(error).foregroundStyle(.red); Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()) }
                 if let sheet = model.sheet { OwnPaysheetSummaryView(sheet: sheet); OwnPaysheetWorkView(sheet: sheet) { issue in selectedIssue = issue } }
             }.padding(14)
-        }.background(Color.listColor).navigationTitle("Statement").task(id: statementId) { await load() }.refreshable { await load() }
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationTitle("Statement")
+        .task(id: statementId) { await load() }
+        .refreshable { await load() }
         .sheet(item: $selectedIssue) { issue in
-            NavigationStack { ScrollView { TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: issue.lineId.isEmpty ? "payout" : "payCorrection", ownPayChoices: (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? []), initialPayLineItemId: issue.lineId, initialReason: "Please review " + issue.title + ". ").padding() }.navigationTitle("Pay issue").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { selectedIssue = nil } } } }
+            NavigationStack {
+                ScrollView {
+                    TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: issue.lineId.isEmpty ? "payout" : "payCorrection", ownPayChoices: (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? []), initialPayLineItemId: issue.lineId, initialReason: "Please review " + issue.title + ". ")
+                        .padding(14)
+                }
+                .background(Color.listColor.ignoresSafeArea())
+                .navigationTitle("Pay issue")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { selectedIssue = nil } } }
+            }
         }
     }
     @State private var selectedIssue: OwnPayIssue?

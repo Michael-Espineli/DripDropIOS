@@ -81,9 +81,16 @@ struct CompanyEmailConfiguration:Identifiable,Codable {
     var emailBody : String
     var requirePhoto : Bool
     var serviceStopCategorySettings: [String: ServiceStopCategoryCompletionSettings]? = nil
+    var replyToEmail: String? = nil
+    var verifiedReplyToEmail: String? = nil
 }
 
 extension CompanyEmailConfiguration {
+    var verifiedReplyToInbox: String? {
+        guard let inbox = verifiedReplyToEmail, !inbox.isEmpty, inbox == replyToEmail else { return nil }
+        return inbox
+    }
+
     func resolvedCategorySettings(companyName: String = "your pool company") -> [String: ServiceStopCategoryCompletionSettings] {
         var settings = serviceStopCategorySettings ?? [:]
 
@@ -109,8 +116,10 @@ extension CompanyEmailConfiguration {
         for category: ServiceStopCategory,
         companyName: String = "your pool company"
     ) -> ServiceStopCategoryCompletionSettings {
-        resolvedCategorySettings(companyName: companyName)[category.rawValue]
+        var settings = resolvedCategorySettings(companyName: companyName)[category.rawValue]
         ?? ServiceStopCategoryCompletionSettings.defaultSettings(for: category, companyName: companyName)
+        settings.sendEmailOnFinish = settings.sendEmailOnFinish && emailIsOn && verifiedReplyToInbox != nil
+        return settings
     }
 }
 struct CustomerEmailConfiguration:Identifiable,Codable {
@@ -122,11 +131,15 @@ struct CustomerEmailConfiguration:Identifiable,Codable {
 @MainActor
 final class EmailConfigurationViewModel: ObservableObject {
     let dataService:any ProductionDataServiceProtocol
+    private var loadedCompanyId: String?
     init(dataService:any ProductionDataServiceProtocol){
         self.dataService = dataService
     }
     
     @Published var emailIsOn:Bool = false
+    @Published var replyToEmail = ""
+    @Published var verificationCode = ""
+    @Published private(set) var verificationChallengeId: String?
     @Published var isLoading:Bool = false
     @Published var requiresPhoto:Bool = false
 
@@ -143,14 +156,52 @@ final class EmailConfigurationViewModel: ObservableObject {
         categorySettings.values.contains { $0.sendEmailOnFinish }
     }
 
+    var verifiedReplyToInbox: String? { emailConfig?.verifiedReplyToInbox }
+
+    func clearVerificationChallenge() {
+        verificationChallengeId = nil
+        verificationCode = ""
+    }
+
+    func verifyReplyToInbox(companyId: String, confirm: Bool) async throws {
+        guard loadedCompanyId == companyId else { return }
+        isLoading = true
+        defer { if loadedCompanyId == companyId { isLoading = false } }
+        let request: [String: Any]
+        if confirm, let verificationChallengeId {
+            request = ["action": "confirm", "challengeId": verificationChallengeId, "code": verificationCode]
+        } else {
+            request = ["action": "request", "email": replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+        let result = try await FunctionsManager.shared.verifyCompanyReplyToEmail(companyId: companyId, request: request)
+        try Task.checkCancellation()
+        guard loadedCompanyId == companyId else { return }
+        if let verified = result["verifiedReplyToEmail"] as? String {
+            replyToEmail = verified
+            emailConfig?.replyToEmail = verified
+            emailConfig?.verifiedReplyToEmail = verified
+            let enabled = result["emailIsOn"] as? Bool ?? false
+            emailConfig?.emailIsOn = enabled
+            emailIsOn = enabled
+            clearVerificationChallenge()
+            checkChanges()
+        } else {
+            verificationChallengeId = result["challengeId"] as? String
+            verificationCode = ""
+        }
+    }
+
     func onLoad(companyId:String) async throws {
+        loadedCompanyId = companyId
         self.isLoading = true
+        clearVerificationChallenge()
 
         // get Standard Company Email Body
         self.emailConfig = try await dataService.getEmailConfigurationSettings(companyId: companyId)
         print("Got Email Config")
         if let emailConfig = self.emailConfig {
-            self.emailIsOn = emailConfig.emailIsOn
+            self.emailIsOn = emailConfig.emailIsOn && emailConfig.verifiedReplyToInbox != nil
+            self.replyToEmail = emailConfig.replyToEmail ?? ""
             self.emailBody = emailConfig.emailBody
             self.requiresPhoto = emailConfig.requirePhoto
             self.categorySettings = emailConfig.resolvedCategorySettings()
@@ -182,9 +233,9 @@ final class EmailConfigurationViewModel: ObservableObject {
         self.isLoading = true
 
         if let emailConfig = self.emailConfig {
-            let derivedEmailIsOn = hasAnyCategoryEmailOn
-            if emailConfig.emailIsOn != derivedEmailIsOn {
-                try await dataService.updateEmailConfigurationIsOn(companyId: companyId, emailIsOn: derivedEmailIsOn)
+            let enabled = emailIsOn && verifiedReplyToInbox != nil
+            if emailConfig.emailIsOn != enabled {
+                try await dataService.updateEmailConfigurationIsOn(companyId: companyId, emailIsOn: enabled)
             }
             if emailConfig.emailBody != self.emailBody {
                 try await dataService.updateEmailConfigurationBody(companyId: companyId, newBody: self.emailBody)
@@ -201,7 +252,7 @@ final class EmailConfigurationViewModel: ObservableObject {
             self.emailConfig = try await dataService.getEmailConfigurationSettings(companyId: companyId)
             print("Got Email Config")
             if let emailConfig = self.emailConfig {
-                self.emailIsOn = emailConfig.emailIsOn
+                self.emailIsOn = emailConfig.emailIsOn && emailConfig.verifiedReplyToInbox != nil
                 self.emailBody = emailConfig.emailBody
                 self.requiresPhoto = emailConfig.requirePhoto
                 self.categorySettings = emailConfig.resolvedCategorySettings()
@@ -212,24 +263,9 @@ final class EmailConfigurationViewModel: ObservableObject {
     func checkChanges(){
         print("Check Changes")
         if let emailConfig = self.emailConfig {
-            let derivedEmailIsOn = hasAnyCategoryEmailOn
-            let savedCategorySettings = emailConfig.resolvedCategorySettings()
-            if emailConfig.emailIsOn != derivedEmailIsOn && emailConfig.emailBody != self.emailBody {
-                self.hasChanges = true
-            } else if emailConfig.emailIsOn != derivedEmailIsOn {
-                print("Has Changes in email is on")
-                self.hasChanges = true
-            } else if emailConfig.emailBody != self.emailBody {
-                print("Has Changes In Email Body ")
-                self.hasChanges = true
-            } else if emailConfig.requirePhoto != self.requiresPhoto {
-                self.hasChanges = true
-            } else if savedCategorySettings != self.categorySettings {
-                self.hasChanges = true
-            } else {
-                self.hasChanges = false
-                print("Does Not Have Changes In Email Body")
-            }
+            let savedEnabled = emailConfig.emailIsOn && emailConfig.verifiedReplyToInbox != nil
+            self.hasChanges = savedEnabled != emailIsOn || emailConfig.emailBody != emailBody
+                || emailConfig.requirePhoto != requiresPhoto || emailConfig.resolvedCategorySettings() != categorySettings
         } else {
             print("Email Config DNE")
         }
@@ -237,7 +273,7 @@ final class EmailConfigurationViewModel: ObservableObject {
     func resetChanges(){
         if let emailConfig = self.emailConfig {
             
-            self.emailIsOn = emailConfig.emailIsOn
+            self.emailIsOn = emailConfig.emailIsOn && emailConfig.verifiedReplyToInbox != nil
             self.emailBody = emailConfig.emailBody
             self.requiresPhoto = emailConfig.requirePhoto
             self.categorySettings = emailConfig.resolvedCategorySettings()

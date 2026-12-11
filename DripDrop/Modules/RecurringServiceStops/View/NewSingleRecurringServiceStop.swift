@@ -59,6 +59,13 @@ final class NewSingleRecurringServiceStopViewModel:ObservableObject{
     
     @Published var showCompanyUserSelector: Bool = false
     @Published var showServiceLocationPicker: Bool = false
+    @Published var showCustomTask = false
+    @Published var showTaskGroup = false
+    @Published var customTasks: [JobTaskGroupItem] = []
+    @Published var groupTasks: [JobTaskGroupItem] = []
+    @Published var taskGroup: JobTaskGroup?
+    @Published private(set) var isSubmitting = false
+    private let recurringStopId = "comp_rss_" + UUID().uuidString
 
     func onLoad(companyId:String,customerId:String) {
         Task{
@@ -88,95 +95,68 @@ final class NewSingleRecurringServiceStopViewModel:ObservableObject{
         }
     }
     func submit(
-        companyId:String,
-        customerId:String,
+        companyId: String,
+        customerId: String,
         serviceStopTypeFields: ServiceStopTypeFields
-    ) {
-        Task{
-            if selectedUser.id != "" {
-                print("")
-                print("[NewSingleRecurringServiceStopViewModel][submit] selectedUserId: \(selectedUser.id)")
-                if selectedLocation.id != "" {
-                    print("")
-                    print("[NewSingleRecurringServiceStopViewModel][submit] selectedLocationId: \(selectedLocation.id)")
-                    do {
-                        var name = ""
-                        let customer = try await dataService.getCustomerById(companyId: companyId, customerId: customerId)
-                        if customer.displayAsCompany {
-                            name = customer.company ?? "Company Name"
-                        }else {
-                            name = customer.firstName + " " + customer.lastName
-                        }
-                        print("")
-                        print("[NewSingleRecurringServiceStopViewModel][submit] 1")
-                        let rssCount = try await dataService.getRecurringServiceStopCount(companyId: companyId)
-                        
-                        print("")
-                        print("[NewSingleRecurringServiceStopViewModel][submit] New Count \(rssCount)")
-                        let rss = RecurringServiceStop(
-                            id: "comp_rss_" + UUID().uuidString,
-                            internalId: "RSS" + String(rssCount),
-                            type: serviceStopTypeFields.type,
-                            typeId: serviceStopTypeFields.typeId,
-                            typeImage: serviceStopTypeFields.typeImage,
-                            customerName: name,
-                            customerId: customer.id,
-                            address: selectedLocation.address,
-                            tech: selectedUser.userName,
-                            techId: selectedUser.userId,
-                            dateCreated: Date(),
-                            startDate: startOn,
-                            endDate: nil,
-                            noEndDate: true,
-                            frequency: frequency,
-                            day: selectedDay,
-                            description: "",
-                            lastCreated: Date(),
-                            serviceLocationId: selectedLocation.id,
-                            estimatedTime: selectedLocation.estimatedTime ?? 15,
-                            otherCompany: false
-                        )
-                        print("")
-                        print("[NewSingleRecurringServiceStopViewModel][submit] rss \(rss)")
-                        let id = try await dataService.addNewRecurringServiceStop(companyId: companyId, recurringServiceStop: rss)
-                        try await ensurePlannedRouteContainsRecurringServiceStop(
-                            companyId: companyId,
-                            recurringServiceStop: rss,
-                            recurringServiceStopId: id ?? rss.id
-                        )
-                        
-                        print("")
-                        print("[NewSingleRecurringServiceStopViewModel][submit] successfully loaded RSS: \(String(describing: id))")
-                        
-//                        try await dataService.uploadRecurringServiceStop(companyId: companyId, recurringServiceStop: rss)
-                        //Developer Add RSS Tasks
-                        
-                        self.selectedUser = CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active, workerType: .employee)
-                        self.selectedDay = .monday
-                        self.startOn = Date()
-                        self.alertMessage = "Successfully Uplaoded"
-                        print(alertMessage)
-                        self.showAlert.toggle()
-                    } catch {
-                        print("")
-                        print("[NewSingleRecurringServiceStopViewModel][submit] Error \(error)")
-                        
-                        self.alertMessage = "Failed To Uplaoded"
-                        print(alertMessage)
-                        self.showAlert.toggle()
-                    }
-                } else {
-                    
-                    print("")
-                    print("[NewSingleRecurringServiceStopViewModel][submit] no selected Location Id")
-                }
+    ) async -> Bool {
+        guard !isSubmitting else { return false }
+        guard !selectedUser.userId.isEmpty, selectedUser.userId != "2", !selectedLocation.id.isEmpty else {
+            alertMessage = "Select a technician and service location."
+            showAlert = true
+            return false
+        }
+
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            let customer = try await dataService.getCustomerById(companyId: companyId, customerId: customerId)
+            let name = customer.displayAsCompany ? customer.company ?? "Company Name" : "\(customer.firstName) \(customer.lastName)"
+            let usesChecklist = taskGroup != nil || !customTasks.isEmpty
+            let internalId: String
+            if usesChecklist {
+                internalId = ""
             } else {
-                print("")
-                print("[NewSingleRecurringServiceStopViewModel][submit] no selected user Id")
-                
+                let count = try await dataService.getRecurringServiceStopCount(companyId: companyId)
+                internalId = "RSS" + String(count)
             }
+            let rss = RecurringServiceStop(
+                id: recurringStopId,
+                internalId: internalId,
+                type: serviceStopTypeFields.type,
+                typeId: serviceStopTypeFields.typeId,
+                typeImage: serviceStopTypeFields.typeImage,
+                customerName: name,
+                customerId: customer.id,
+                address: selectedLocation.address,
+                tech: selectedUser.userName,
+                techId: selectedUser.userId,
+                dateCreated: Date(),
+                startDate: startOn,
+                endDate: nil,
+                noEndDate: true,
+                frequency: frequency,
+                day: selectedDay,
+                description: "",
+                lastCreated: Date(),
+                serviceLocationId: selectedLocation.id,
+                estimatedTime: selectedLocation.estimatedTime ?? 15,
+                otherCompany: false
+            )
+            let id = try await dataService.addNewRecurringServiceStop(
+                companyId: companyId, recurringServiceStop: rss,
+                taskGroupId: taskGroup?.id, customTasks: customTasks
+            )
+            try await ensurePlannedRouteContainsRecurringServiceStop(
+                companyId: companyId, recurringServiceStop: rss, recurringServiceStopId: id ?? rss.id
+            )
+            return true
+        } catch {
+            alertMessage = error.userFacingMessage
+            showAlert = true
+            return false
         }
     }
+
     private func ensurePlannedRouteContainsRecurringServiceStop(
         companyId: String,
         recurringServiceStop: RecurringServiceStop,
@@ -250,12 +230,15 @@ struct NewSingleRecurringServiceStop: View {
                     WorkspaceCreateHeader(title: "New Recurring Service Stop", systemImage: "calendar.badge.plus")
                     detailsCard
                     serviceStopTypeCard
+                    checklistCard
                     snapshot
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
             }
         }
+        .disabled(VM.isSubmitting)
+        .interactiveDismissDisabled(VM.isSubmitting)
         .environment(\.workspaceUsesRaisedPanels, true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             WorkspaceCreateActionBar(cancel: { dismiss() }) {
@@ -282,6 +265,18 @@ struct NewSingleRecurringServiceStop: View {
             Button("OK", role: .cancel) { }
         }
         
+        .sheet(isPresented: $VM.showCustomTask) {
+            AddRecurringServiceStopTask(
+                dataService: dataService,
+                tasks: $VM.customTasks,
+                subtitle: "Add a custom task to the recurring checklist."
+            )
+        }
+        .sheet(isPresented: $VM.showTaskGroup) {
+            TaskGroupPickerView(dataService: dataService, tasks: $VM.groupTasks) { group in
+                VM.taskGroup = group
+            }
+        }
         .sheet(isPresented: $VM.showCompanyUserSelector) {
             CompanyUserPicker(
                 dataService: dataService,
@@ -310,17 +305,66 @@ extension NewSingleRecurringServiceStop {
                     selectedType: selectedCompanyServiceStopType,
                     useCase: serviceStopTypeUseCase
                 )
-                VM.submit(
-                    companyId: currentCompany.id,
-                    customerId: customerId,
-                    serviceStopTypeFields: typeFields
-                )
-                dismiss()
+                Task {
+                    if await VM.submit(
+                        companyId: currentCompany.id,
+                        customerId: customerId,
+                        serviceStopTypeFields: typeFields
+                    ) {
+                        dismiss()
+                    }
+                }
             }
         } label: {
-            Label("Add Recurring Stop", systemImage: "checkmark")
+            Label(VM.isSubmitting ? "Saving…" : "Add Recurring Stop", systemImage: "checkmark")
         }
         .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+        .disabled(VM.isSubmitting)
+    }
+
+    private var checklistCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Recurring Tasks", systemImage: "checklist")
+            Button {
+                VM.showTaskGroup = true
+            } label: {
+                Label(VM.taskGroup?.name ?? "Choose Task Group", systemImage: "square.stack.3d.up")
+            }
+            if VM.taskGroup != nil {
+                Button("Use Company Default Tasks") {
+                    VM.taskGroup = nil
+                    VM.groupTasks = []
+                }
+                ForEach(VM.groupTasks) { task in
+                    Text(task.name).font(.subheadline)
+                }
+            } else {
+                Text("Company default tasks are selected.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(VM.customTasks) { task in
+                HStack {
+                    Text(task.name).font(.subheadline)
+                    Spacer()
+                    Button(role: .destructive) {
+                        VM.customTasks.removeAll { $0.id == task.id }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel("Remove \(task.name)")
+                }
+            }
+            Button {
+                VM.showCustomTask = true
+            } label: {
+                Label("Add Custom Task", systemImage: "plus")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
     }
 
     var snapshot : some View {

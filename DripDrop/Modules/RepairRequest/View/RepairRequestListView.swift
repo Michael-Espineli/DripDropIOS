@@ -137,7 +137,7 @@ extension RepairRequestListView{
                 }
                 .sheet(isPresented: $showAddNewRequest) {
                     AddNewRepairRequest(dataService: dataService, isPresented: $showAddNewRequest, customer: nil)
-                        .presentationDetents([.large, .medium])
+                        .repairRequestSheetPresentation()
                 }
 
                 Button { showSearch.toggle() } label: {

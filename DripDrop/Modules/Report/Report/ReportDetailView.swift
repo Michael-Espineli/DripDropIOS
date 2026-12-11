@@ -22,12 +22,12 @@ struct ReportDetailView: View {
     private var selectedReport: ReportType { masterDataManager.selectedReport ?? .readings }
     private var regional: Bool { masterDataManager.featureFlagsLoaded && (masterDataManager.featureFlags["feature_flag_014"]?.enabled == true) }
     private var sessionKey: String { "\(masterDataManager.currentCompany?.id ?? ""):\(masterDataManager.user?.id ?? ""):\(masterDataManager.currentCompany?.ownerId ?? "")" }
-    private var allowedReports: [ReportType] { ReportType.allCases.filter { !$0.requiresPayroll || model.can("420") } }
+    private var allowedReports: [ReportType] { ReportType.allCases.filter { $0.canRun(model.can) } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                WorkspaceIdentityHeader(title: "Reports", eyebrow: "BOOKS", subtitle: "Operations, marketing, performance and finance reporting.")
+                WorkspaceIdentityHeader(title: "Reports", eyebrow: "BOOKS", subtitle: "Department, operations, marketing, performance and finance reports.")
                 if !model.ready {
                     if let error = model.error { Text(error).foregroundStyle(.red) }
                     else { ProgressView("Loading report access…") }
@@ -67,7 +67,7 @@ struct ReportDetailView: View {
         .onChange(of: regional) { _, _ in model.invalidate(); Task { await model.loadControls(type: selectedReport, regional: regional) } }
         .onChange(of: model.accessRevision) { _, _ in
             controls.selectedCustomerTags = []; savedId = nil
-            if selectedReport.requiresPayroll && !model.can("420") { masterDataManager.selectedReport = .readings }
+            if !selectedReport.canRun(model.can) { masterDataManager.selectedReport = .readings }
         }
         .onAppear { controls.reportType = selectedReport.webKey }
         .onDisappear { model.stop() }
@@ -101,7 +101,7 @@ struct ReportDetailView: View {
             }
             DatePicker("Start Date", selection: dateBinding(start: true), displayedComponents: .date)
             DatePicker("End Date", selection: dateBinding(start: false), displayedComponents: .date)
-            if !model.customerTags.isEmpty {
+            if selectedReport.usesCustomerTags && !model.customerTags.isEmpty {
                 Menu {
                     Button("All permitted customers") { controls.selectedCustomerTags = [] }
                     ForEach(model.customerTags, id: \.self) { tag in
@@ -125,7 +125,13 @@ struct ReportDetailView: View {
                     var rule = BooksReadingRule(); rule.templateId = model.templates.first?["id"] as? String ?? ""; controls.readingPerformanceStandards.append(rule)
                 }
             }
-            Button { Task { await model.generate(controls: controls, regional: regional) } } label: {
+            Button {
+                let user = masterDataManager.user
+                let name = [user?.firstName, user?.lastName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+                Task {
+                    await model.generate(controls: controls, regional: regional, companyName: masterDataManager.currentCompany?.name ?? "", preparedBy: name)
+                }
+            } label: {
                 Label(model.loading ? "Generating…" : "Generate Report", systemImage: "play.fill").frame(maxWidth: .infinity)
             }.buttonStyle(WorkspaceOutlinedButtonStyle(tone: .emerald)).disabled(model.loading || !model.can("870") || !masterDataManager.featureFlagsLoaded)
             HStack {
@@ -279,7 +285,7 @@ struct ReportDetailView: View {
             }
             if var rule = data["readingHealthFilters"] as? [String: Any] { rule["id"] = rule["id"] ?? UUID().uuidString; data["readingHealthFilters"] = rule }
             var decoded = try JSONDecoder().decode(BooksControls.self, from: JSONSerialization.data(withJSONObject: data))
-            guard let report = ReportType.allCases.first(where: { $0.webKey == decoded.reportType }), !report.requiresPayroll || model.can("420") else { return }
+            guard let report = ReportType.allCases.first(where: { $0.webKey == decoded.reportType }), report.canRun(model.can) else { return }
             if decoded.quickDateRange != "custom" { decoded.dateRange = .preset(decoded.quickDateRange) }
             controls = decoded; savedId = saved.id; savedTitle = saved.title; savedSubtitle = saved.subtitle
             masterDataManager.selectedReport = report

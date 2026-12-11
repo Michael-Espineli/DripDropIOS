@@ -94,6 +94,10 @@ struct SignUpView: View {
     @State private var firstName:String = ""
     @State private var lastName:String = ""
     @State private var company:String = ""
+    @State private var addressQuery = ""
+    @State private var companyAddress: Address?
+    @State private var websiteURL = ""
+    @State private var yelpURL = ""
     @State private var showingAlert:Bool = false
     @State private var alertMessage:String = ""
 
@@ -107,6 +111,7 @@ struct SignUpView: View {
     var body: some View {
         SignUpPage(title: "Create Company Account", systemImage: "building.2") {
             accountCard
+            companyCard
             WorkspacePanel(title: "Terms & Privacy", systemImage: "doc.text") {
                 agreements
             }
@@ -140,15 +145,15 @@ struct SignUpView: View {
             case .firstName:
                 focusedField = .lastName
             case .lastName:
-                focusedField = .companyName
-            case .companyName:
                 focusedField = .email
+            case .companyName:
+                focusedField = nil
             case .email:
                 focusedField = .password
             case .password:
                 focusedField = .confirmPassword
             case .confirmPassword:
-                submit()
+                focusedField = .companyName
             case .none:
                 focusedField = .firstName
             }
@@ -160,13 +165,6 @@ private extension SignUpView {
     var accountCard: some View {
         WorkspacePanel(title: "Account Information", systemImage: "person.text.rectangle") {
             nameFields
-
-            signUpTextField(
-                placeholder: "Company Name",
-                text: $company,
-                focusedValue: .companyName,
-                submitLabel: .next
-            )
 
             signUpTextField(
                 placeholder: "Email address",
@@ -188,9 +186,36 @@ private extension SignUpView {
                 placeholder: "Confirm Password",
                 text: $confirmPassword,
                 focusedValue: .confirmPassword,
-                submitLabel: .done
+                submitLabel: .next
             )
             SignUpPasswordChecklist(validation: passwordValidation)
+        }
+    }
+
+    var companyCard: some View {
+        WorkspacePanel(title: "Company Details", systemImage: "building.2") {
+            WorkspaceEditField(title: "Company Name") {
+                TextField("Company name", text: $company)
+                    .textContentType(.organizationName)
+                    .textInputAutocapitalization(.words)
+                    .focused($focusedField, equals: .companyName)
+            }
+            AddressAutocompleteView(text: $addressQuery, selectedAddress: $companyAddress,
+                                    placeholder: "Search company address", horizontalInset: 0, clearsSelectionOnEdit: true)
+                .zIndex(1)
+            companyURLField("Website URL (Optional)", text: $websiteURL)
+            companyURLField("Yelp URL (Optional)", text: $yelpURL)
+        }
+    }
+
+    func companyURLField(_ title: String, text: Binding<String>) -> some View {
+        WorkspaceEditField(title: title) {
+            TextField("https://", text: text)
+                .accessibilityLabel(title)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
         }
     }
 
@@ -373,6 +398,11 @@ private extension SignUpView {
             return
         }
 
+        guard let companyAddress, companyAddress.isCompleteCompanyAddress else {
+            showAlert("Select a complete company address from the search results.")
+            return
+        }
+
         if !agreeToTerms {
             showAlert("Please agree to the Terms and Conditions.")
             return
@@ -394,6 +424,9 @@ private extension SignUpView {
                     firstName: trimmedFirstName,
                     lastName: trimmedLastName,
                     company: trimmedCompany,
+                    address: companyAddress,
+                    websiteURL: websiteURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                    yelpURL: yelpURL.trimmingCharacters(in: .whitespacesAndNewlines),
                     serviceZipCodes: serviceZipCodes,
                     services: services
                 )

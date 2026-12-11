@@ -1370,7 +1370,7 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
 
     func updateCatalogProduct(companyId: String, productID: String, changes: [String: Any]) async throws {}
 
-    func uploadNewTaskGroup(companyId:String,taskGroup:JobTaskGroup) async throws {
+    func uploadNewTaskGroup(companyId: String, taskGroup: JobTaskGroup, tasks: [JobTaskGroupItem]) async throws {
     }
     func getAllTaskGroupById(companyId:String,taskGroupId:String) async throws -> JobTaskGroup {
         return JobTaskGroup(id: "",  name: "", description: "", defaultServiceStopTypeId: "", defaultServiceStopTypeName: "", numberOfTasks: 0, estimatedMinutes: 0, estimatedLaborCents: 0, isActive: false, createdAt: Date(), createdByUserId: "")
@@ -1886,8 +1886,11 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     ) async throws ->(String?){
         return ""
     }
-    func addNewRecurringServiceStop(companyId: String, recurringServiceStop: RecurringServiceStop) async throws -> (String?) {
-        return ""
+    func addNewRecurringServiceStop(
+        companyId: String, recurringServiceStop: RecurringServiceStop,
+        taskGroupId: String?, customTasks: [JobTaskGroupItem]
+    ) async throws -> String? {
+        recurringServiceStop.id
     }
     
     

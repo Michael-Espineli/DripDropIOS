@@ -407,6 +407,8 @@
 		6D2E81CC2C59FAB3008543CB /* SingleLaborContractDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D2E81CB2C59FAB3008543CB /* SingleLaborContractDetailViewModel.swift */; };
 		6D2E81CE2C5C629D008543CB /* Vow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D2E81CD2C5C629D008543CB /* Vow.swift */; };
 		6D38CD862C194427003EB3DB /* DripDropApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CD852C194427003EB3DB /* DripDropApp.swift */; };
+		4E527725BFAC48A0AF5061AD /* AlertPushAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E527725BFAC48A0AF5061AC /* AlertPushAppDelegate.swift */; };
+		4E527725BFAC48A0AF5061AE /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 4E527725BFAC48A0AF5061AF /* FirebaseMessaging */; };
 		6D38CD8E2C19442B003EB3DB /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D38CD8D2C19442B003EB3DB /* Preview Assets.xcassets */; };
 		6D38CD962C1944C9003EB3DB /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 6D38CD952C1944C9003EB3DB /* FirebaseAuth */; };
 		6D38CD982C1944C9003EB3DB /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 6D38CD972C1944C9003EB3DB /* FirebaseFirestore */; };
@@ -1870,6 +1872,7 @@
 		6D38CE462C194552003EB3DB /* JobView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobView.swift; sourceTree = "<group>"; };
 		6D38CE482FCE0110003EB3DB /* JobPurchasedItemSelectorView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobPurchasedItemSelectorView.swift; sourceTree = "<group>"; };
 		6D38CE492C194552003EB3DB /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		4E527725BFAC48A0AF5061AC /* AlertPushAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertPushAppDelegate.swift; sourceTree = "<group>"; };
 		6D38CE4A2C194552003EB3DB /* LocationDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LocationDelegate.swift; sourceTree = "<group>"; };
 		6D38CE4B2C194552003EB3DB /* LocationManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LocationManager.swift; sourceTree = "<group>"; };
 		6D38CE4C2C194552003EB3DB /* LocationViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LocationViewController.swift; sourceTree = "<group>"; };
@@ -2586,6 +2589,7 @@
 				6D38CD9C2C1944C9003EB3DB /* FirebaseStorage in Frameworks */,
 				6D38CD982C1944C9003EB3DB /* FirebaseFirestore in Frameworks */,
 				6D38CD9A2C1944C9003EB3DB /* FirebaseFirestoreSwift in Frameworks */,
+				4E527725BFAC48A0AF5061AE /* FirebaseMessaging in Frameworks */,
 				6D38D1E62C1953F1003EB3DB /* StripePaymentSheet in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -4897,6 +4901,7 @@
 				6DAAD4362F294C1D00E68FC1 /* LaborContractRepository.swift */,
 				6DAAD4342F294AC300E68FC1 /* EnvironmentBanner.swift */,
 				6D38CE492C194552003EB3DB /* AppDelegate.swift */,
+				4E527725BFAC48A0AF5061AC /* AlertPushAppDelegate.swift */,
 				6DAAD4322F2949FE00E68FC1 /* AppEnvironment.swift */,
 				6DAAD4302F29498700E68FC1 /* FirebaseManager.swift */,
 			);
@@ -5283,6 +5288,7 @@
 			);
 			name = DripDrop;
 			packageProductDependencies = (
+				4E527725BFAC48A0AF5061AF /* FirebaseMessaging */,
 				6D38CD952C1944C9003EB3DB /* FirebaseAuth */,
 				6D38CD972C1944C9003EB3DB /* FirebaseFirestore */,
 				6D38CD992C1944C9003EB3DB /* FirebaseFirestoreSwift */,
@@ -5311,6 +5317,9 @@
 					};
 					6D38CD812C194427003EB3DB = {
 						CreatedOnToolsVersion = 15.4;
+						SystemCapabilities = {
+							com.apple.Push = {enabled = 1; };
+						};
 					};
 				};
 			};
@@ -6972,6 +6981,7 @@
 				6D38D07A2C194553003EB3DB /* StopDataRow.swift in Sources */,
 				6D38CFA32C194552003EB3DB /* AddNewCustomerView.swift in Sources */,
 				6D38CD862C194427003EB3DB /* DripDropApp.swift in Sources */,
+				4E527725BFAC48A0AF5061AD /* AlertPushAppDelegate.swift in Sources */,
 				6D86C7AB2D02B79A00DD844A /* Equipment+ProductionDataService+Extension.swift in Sources */,
 				6DC8CD0A2D067F8F00EDAB55 /* AddNewTaskGroup.swift in Sources */,
 				6D38D0672C194553003EB3DB /* ServiceStopsViewModel.swift in Sources */,
@@ -7381,6 +7391,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
@@ -7443,6 +7454,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
@@ -7572,6 +7584,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
@@ -7693,6 +7706,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 66;
 				DEAD_CODE_STRIPPING = YES;
@@ -7828,6 +7842,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 6D38CD942C1944C8003EB3DB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFirestoreSwift;
+		};
+		4E527725BFAC48A0AF5061AF /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6D38CD942C1944C8003EB3DB /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 		6D38CD9B2C1944C9003EB3DB /* FirebaseStorage */ = {
 			isa = XCSwiftPackageProductDependency;

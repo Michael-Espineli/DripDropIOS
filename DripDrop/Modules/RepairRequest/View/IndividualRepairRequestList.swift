@@ -163,6 +163,7 @@ extension IndividualRepairRequestList{
                     .padding(10)
                     .sheet(isPresented: $showAddNewRequest, content: {
                         AddNewRepairRequest(dataService: dataService,isPresented: $showAddNewRequest, customer: nil)
+                            .repairRequestSheetPresentation()
                     })
                     Button(action: {
                         showSearch.toggle()

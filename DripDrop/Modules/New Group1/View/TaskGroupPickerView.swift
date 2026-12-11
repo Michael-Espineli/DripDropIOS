@@ -38,18 +38,18 @@
             }
         }
 
-        func onChangeOfTaskGroup(companyId: String) {
-            guard let selectedTaskGroup else { return }
-
+        func select(_ group: JobTaskGroup, companyId: String) {
+            selectedTaskGroup = group
+            taskGroupItems = []
+            isLoadingItems = true
             Task {
                 do {
-                    isLoadingItems = true
-                    self.taskGroupItems = try await dataService.getAllTaskGroupItems(
-                        companyId: companyId,
-                        taskGroupId: selectedTaskGroup.id
-                    )
+                    let items = try await dataService.getAllTaskGroupItems(companyId: companyId, taskGroupId: group.id)
+                    guard selectedTaskGroup?.id == group.id else { return }
+                    taskGroupItems = items
                     isLoadingItems = false
                 } catch {
+                    guard selectedTaskGroup?.id == group.id else { return }
                     isLoadingItems = false
                     print(error)
                 }
@@ -59,6 +59,7 @@
         func clearSelectedGroup() {
             selectedTaskGroup = nil
             taskGroupItems = []
+            isLoadingItems = false
             didSelectGroup = false
         }
     }
@@ -71,7 +72,11 @@
         @StateObject var VM: TaskGroupPickerViewModel
         @Binding var tasks: [JobTaskGroupItem]
 
-        init(dataService: any ProductionDataServiceProtocol, tasks: Binding<[JobTaskGroupItem]>) {
+        let onSelected: (JobTaskGroup) -> Void
+
+        init(dataService: any ProductionDataServiceProtocol, tasks: Binding<[JobTaskGroupItem]>,
+             onSelected: @escaping (JobTaskGroup) -> Void = { _ in }) {
+            self.onSelected = onSelected
             _VM = StateObject(wrappedValue: TaskGroupPickerViewModel(dataService: dataService))
             self._tasks = tasks
         }
@@ -97,19 +102,12 @@
             .task {
                 reloadTaskGroups()
             }
-            .onChange(of: VM.selectedTaskGroup) { _ in
-                if let currentCompany = masterDataManager.currentCompany {
-                    VM.onChangeOfTaskGroup(companyId: currentCompany.id)
+            .sheet(isPresented: $VM.showAddNewTaskGroup) {
+                AddNewTaskGroup(dataService: VM.dataService) { group in
+                    guard let company = masterDataManager.currentCompany else { return }
+                    reloadTaskGroups()
+                    VM.select(group, companyId: company.id)
                 }
-            }
-            .sheet(isPresented: $VM.showAddNewTaskGroup, onDismiss: {
-                reloadTaskGroups()
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                #endif
-            }) {
-                AddNewTaskGroup(dataService: dataService)
             }
         }
     }
@@ -169,53 +167,40 @@
 
         var list: some View {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    sectionHeader("Available Groups", systemImage: "square.stack.3d.up")
+                sectionHeader("Available Groups", systemImage: "square.stack.3d.up")
 
-                    Spacer()
-
+                if masterDataManager.hasCompanyPermission("822") {
                     Button {
                         VM.showAddNewTaskGroup.toggle()
                     } label: {
-                        Label("New", systemImage: "plus")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        HStack(spacing: 12) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 30, height: 30)
+                                .background(.thinMaterial, in: Circle())
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Create New Task Group")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+
+                                Text("Build a reusable checklist from this picker.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(12)
+                        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
-
-                Button {
-                    VM.showAddNewTaskGroup.toggle()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 30, height: 30)
-                            .background(.thinMaterial, in: Circle())
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Create New Task Group")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-
-                            Text("Add a new saved group, then choose it here.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(12)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
 
                 if VM.isLoadingGroups {
                     loadingState("Loading task groups...")
@@ -230,7 +215,9 @@
                         ForEach(VM.taskGroupList) { group in
                             Button {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                                    VM.selectedTaskGroup = group
+                                    if let company = masterDataManager.currentCompany {
+                                        VM.select(group, companyId: company.id)
+                                    }
                                 }
                             } label: {
                                 taskGroupRow(group)
@@ -331,7 +318,9 @@
         }
 
         func selectGroupAndDismiss() {
+            guard let group = VM.selectedTaskGroup, !VM.isLoadingItems, !VM.taskGroupItems.isEmpty else { return }
             tasks = VM.taskGroupItems
+            onSelected(group)
 
             withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                 VM.didSelectGroup = true

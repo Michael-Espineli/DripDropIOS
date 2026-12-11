@@ -29,6 +29,8 @@ struct EmailConfigurationView: View {
                     ProgressView("Updating email settings…")
                 }
 
+                replyToSettings
+
                 ForEach(ServiceStopCategory.allCases) { category in
                     categorySettingsRow(for: category)
                 }
@@ -75,6 +77,60 @@ struct EmailConfigurationView: View {
             Button("OK", role: .cancel) { }
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    private var replyToSettings: some View {
+        WorkspacePanel(title: "Customer email sending", systemImage: "envelope.badge") {
+            Toggle("Send customer emails", isOn: $viewModel.emailIsOn)
+                .disabled(viewModel.verifiedReplyToInbox == nil)
+                .onChange(of: viewModel.emailIsOn) { _, _ in viewModel.checkChanges() }
+
+            emailField("Reply-to email address") {
+                TextField("office@example.com", text: $viewModel.replyToEmail)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: viewModel.replyToEmail) { _, _ in viewModel.clearVerificationChallenge() }
+            }
+            if let inbox = viewModel.verifiedReplyToInbox {
+                Text("Verified reply-to inbox: \(inbox)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Verify a reply-to inbox before turning on customer emails.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            let draft = viewModel.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !draft.isEmpty && draft != viewModel.verifiedReplyToInbox {
+                Button(viewModel.verificationChallengeId == nil ? "Send verification code" : "Resend code") {
+                    verifyReplyToInbox(confirm: false)
+                }
+            }
+            if viewModel.verificationChallengeId != nil {
+                emailField("Code sent to \(draft)") {
+                    TextField("Six-digit code", text: $viewModel.verificationCode)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                }
+                Button("Verify inbox") { verifyReplyToInbox(confirm: true) }
+                    .disabled(viewModel.verificationCode.count != 6)
+            }
+        }
+    }
+
+    private func verifyReplyToInbox(confirm: Bool) {
+        guard let companyId = masterDataManager.currentCompany?.id else { return }
+        Task {
+            do {
+                try await viewModel.verifyReplyToInbox(companyId: companyId, confirm: confirm)
+            } catch {
+                if !Task.isCancelled && masterDataManager.currentCompany?.id == companyId {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 

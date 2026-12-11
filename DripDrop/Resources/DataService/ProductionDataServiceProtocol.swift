@@ -656,7 +656,10 @@ protocol ProductionDataServiceProtocol: Equatable {
     func uploadRecurringServiceStop(companyId:String,recurringServiceStop : RecurringServiceStop) async throws
     func uploadRoute(companyId:String,recurringRoute:RecurringRoute) async throws
     func updatePlannedRouteDescription(companyId: String, routeId: String, description: String) async throws
-    func addNewRecurringServiceStop(companyId:String,recurringServiceStop:RecurringServiceStop) async throws ->(String?)
+    func addNewRecurringServiceStop(
+        companyId: String, recurringServiceStop: RecurringServiceStop,
+        taskGroupId: String?, customTasks: [JobTaskGroupItem]
+    ) async throws -> String?
     
     func addNewRecurringServiceStopFromLaborContract(
         companyId:String,
@@ -1299,7 +1302,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     func saveTaskGroupEdits(companyId: String, group: JobTaskGroup, name: String, description: String,
                             originalTasks: [JobTaskGroupItem], tasks: [JobTaskGroupItem]) async throws -> JobTaskGroup
     func updateCatalogProduct(companyId: String, productID: String, changes: [String: Any]) async throws
-    func uploadNewTaskGroup(companyId:String,taskGroup:JobTaskGroup) async throws 
+    func uploadNewTaskGroup(companyId: String, taskGroup: JobTaskGroup, tasks: [JobTaskGroupItem]) async throws
     func uploadNewTaskGroupItem(companyId:String,taskGroupId:String,taskGroupItem:JobTaskGroupItem) async throws 
     //READ
     func getTaskGroupItemById(companyId:String, taskGroupId:String,taskItemId:String) async throws -> JobTaskGroupItem
@@ -1589,6 +1592,12 @@ protocol ProductionDataServiceProtocol: Equatable {
 }
 
 extension ProductionDataServiceProtocol {
+    func addNewRecurringServiceStop(companyId: String, recurringServiceStop: RecurringServiceStop) async throws -> String? {
+        try await addNewRecurringServiceStop(
+            companyId: companyId, recurringServiceStop: recurringServiceStop, taskGroupId: nil, customTasks: []
+        )
+    }
+
     // Mock/test providers retain their existing implementation. The production
     // provider overrides this requirement with one atomic server command.
     func moveServiceStops(companyId:String,serviceStops:[ServiceStop],serviceDate:Date,companyUser:CompanyUser) async throws {

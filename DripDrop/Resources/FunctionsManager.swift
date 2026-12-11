@@ -135,6 +135,14 @@ final class FunctionsManager {
         return try await technicianWorkflow("manageTechnicianWork", payload: payload)
     }
 
+    func verifyCompanyReplyToEmail(companyId: String, request: [String: Any]) async throws -> [String: Any] {
+        var payload = request
+        payload["companyId"] = companyId
+        let result = try await functions.httpsCallable("verifyCompanyReplyToEmail").call(payload)
+        guard let data = result.data as? [String: Any] else { throw FireBaseRead.unableToRead }
+        return data
+    }
+
     func refreshServiceStopPayroll(companyId: String, serviceStopId: String) async throws {
         _ = try await functions.httpsCallable("refreshServiceStopPayroll").call([
             "companyId": companyId, "serviceStopId": serviceStopId
@@ -357,7 +365,8 @@ final class FunctionsManager {
         // MARK: createFirstRecurringServiceStop
     func createFirstRecurringServiceStop(
         companyId: String, recurringServiceStop: RecurringServiceStop,
-        destinationRouteId: String? = nil, syncRoute: Bool = true
+        destinationRouteId: String? = nil, syncRoute: Bool = true,
+        taskGroupId: String? = nil, customTasks: [JobTaskGroupItem] = []
     ) async throws {
         var payload: [String: Any] = [
             "companyId": companyId,
@@ -400,6 +409,20 @@ final class FunctionsManager {
         if let destinationRouteId { payload["destinationRouteId"] = destinationRouteId }
         if !syncRoute { payload["syncRoute"] = false }
         
+        if taskGroupId != nil || !customTasks.isEmpty {
+            payload["checklist"] = [
+                "taskGroupId": taskGroupId ?? "",
+                "customTasks": customTasks.map { task in
+                    [
+                        "name": task.name,
+                        "description": task.description,
+                        "type": task.type.rawValue,
+                        "estimatedTime": task.estimatedTime
+                    ] as [String: Any]
+                }
+            ] as [String: Any]
+        }
+
         let callable = functions.httpsCallable("createFirstRecurringServiceStop2")
         let result = try await callable.call(payload)
         guard let json = result.data as? [String: Any], json["status"] as? Int == 200,

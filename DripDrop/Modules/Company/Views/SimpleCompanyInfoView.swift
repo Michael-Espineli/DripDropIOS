@@ -350,13 +350,8 @@ struct SimpleCompanyInfoView: View {
                 }
                 .buttonStyle(WorkspaceOutlinedButtonStyle())
             } else {
-                switch company.stripeConnectAccountStatus {
-                case .connected:
-                    WorkspaceDetailField(title: "Account Status", value: "Connected")
-                case .failed:
-                    WorkspaceDetailField(title: "Account Status", value: "Failed")
-                case .notStarted:
-                    WorkspaceDetailField(title: "Account Status", value: "Not Started")
+                WorkspaceDetailField(title: "Account Status", value: company.stripeConnectAccountStatus.rawValue)
+                if company.stripeConnectAccountStatus == .notStarted {
                     Button {
                         guard let user = masterDataManager.user else { return }
                         VM.setUpStripeAccount(company: company, user: user)

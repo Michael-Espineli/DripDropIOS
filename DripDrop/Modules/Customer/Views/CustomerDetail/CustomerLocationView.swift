@@ -59,6 +59,7 @@ struct CustomerLocationView: View {
                                 removeLocation(deletedLocationId)
                             }
                         )
+                        .id(selectedLocation.id)
                     } else {
                         unavailableCard(
                             title: locations.isEmpty ? "No Locations Yet" : "Select a Location",

@@ -73,10 +73,11 @@ struct AddBodyOfWaterView: View {
         }
         .environment(\.workspaceUsesRaisedPanels, true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            WorkspaceCreateActionBar(cancel: { dismiss() }) {
+            WorkspaceCreateActionBar(cancel: isSaving ? nil : { dismiss() }) {
                 submitButton
             }
         }
+        .interactiveDismissDisabled(isSaving)
         .alert(alertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
         }
@@ -250,20 +251,30 @@ extension AddBodyOfWaterView {
 
     func saveBodyOfWater() {
         guard !isSaving else { return }
+        guard let company = masterDataManager.currentCompany else {
+            alertMessage = "Select a company before adding a body of water."
+            showAlert = true
+            return
+        }
+        guard masterDataManager.hasCompanyPermission("52") else {
+            alertMessage = PermissionErrorPresentation.companyPermission("52", action: "create bodies of water").userFacingMessage
+            showAlert = true
+            return
+        }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            alertMessage = "Enter a name for this body of water."
+            showAlert = true
+            return
+        }
 
+        isSaving = true
         Task {
+            defer { isSaving = false }
             do {
-                guard let company = masterDataManager.currentCompany else {
-                    alertMessage = "No Company Selected"
-                    showAlert = true
-                    return
-                }
-
-                isSaving = true
-
                 try await bodyofWaterVM.addBOWToLocationWithValidation(serviceLocation: serviceLocation,
                                                                        companyId: company.id,
-                                                                       name: name,
+                                                                       name: trimmedName,
                                                                        gallons: gallons,
                                                                        material: material,
                                                                        customerId: serviceLocation.customerId,
@@ -274,20 +285,12 @@ extension AddBodyOfWaterView {
                                                                        depth: [depth1,depth2],
                                                                        width: [width1,width2],
                                                                        lastFilled: lastFilled)
-                isSaving = false
-                alertMessage = "Successfully Updated"
-                print(alertMessage)
-                showAlert = true
                 dismiss()
             } catch BodyOfWaterError.invalidCustomerId {
-                isSaving = false
-                alertMessage = "Invalid Customer Selected"
-                print(alertMessage)
+                alertMessage = "This service location is missing its customer."
                 showAlert = true
-            } catch  {
-                isSaving = false
-                alertMessage = "Invalid Something"
-                print(alertMessage)
+            } catch {
+                alertMessage = "Unable to add this body of water. \(error.userFacingMessage)"
                 showAlert = true
             }
         }

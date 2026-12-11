@@ -8,25 +8,25 @@
 import SwiftUI
 
 struct SignUpTypePicker: View {
-    @EnvironmentObject private var dataService: ProductionDataService
+    let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
         SignUpPage(title: "Sign Up", systemImage: "person.badge.plus") {
-            if UIDevice.isIPhone {
-                NavigationLink {
-                    TechSignUpPicker()
-                } label: {
-                    WorkspaceSettingsRow(title: "Individual", systemImage: "person.crop.circle")
-                }
-                .buttonStyle(.plain)
-            } else {
-                NavigationLink {
-                    IndustryTypePicker(dataService: dataService)
-                } label: {
-                    WorkspaceSettingsRow(title: "New Company", systemImage: "building.2")
-                }
-                .buttonStyle(.plain)
+            NavigationLink {
+                IndustryTypePicker(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Set Up a Company", systemImage: "building.2",
+                                     subtitle: "Create a login and a company workspace.")
             }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                TechSignUpView(dataService: dataService)
+            } label: {
+                WorkspaceSettingsRow(title: "Create an Account Only", systemImage: "person.crop.circle",
+                                     subtitle: "Go to the Tech Hub. You can create or join a company later.")
+            }
+            .buttonStyle(.plain)
         }
     }
 }

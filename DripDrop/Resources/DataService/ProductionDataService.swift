@@ -739,9 +739,16 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         jobId: String,
         tasks: [JobTask]
     ) async throws {
-        for task in tasks {
-            try workOrderTaskDocument(companyId: companyId, workOrderId: jobId, taskId: task.id)
-            .setData(from: task, merge: true)
+        let encoder = Firestore.Encoder()
+        let payloads = try tasks.map { task in
+            (workOrderTaskDocument(companyId: companyId, workOrderId: jobId, taskId: task.id), try encoder.encode(task))
+        }
+        for start in stride(from: 0, to: payloads.count, by: 500) {
+            let batch = db.batch()
+            for (document, fields) in payloads[start..<min(start + 500, payloads.count)] {
+                batch.setData(fields, forDocument: document, merge: true)
+            }
+            try await batch.commit()
         }
     }
 

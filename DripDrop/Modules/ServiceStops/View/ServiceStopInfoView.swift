@@ -98,6 +98,7 @@ struct ServiceStopInfoView: View {
                 .padding()
             }
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if serviceStop != nil, masterDataManager.hasCompanyPermission("244") {
@@ -159,7 +160,7 @@ private extension ServiceStopInfoView {
     }
 
     func linksSection(_ stop: ServiceStop) -> some View {
-        ServiceStopInfoSection(title: "Links & Location", systemImage: "link") {
+        WorkspacePanel(title: "Links & Location", systemImage: "link") {
             customerLinkRow(stop)
 
             if shouldShowRelatedWorkRow(for: stop) {
@@ -173,7 +174,7 @@ private extension ServiceStopInfoView {
     }
 
     func timingSection(_ stop: ServiceStop) -> some View {
-        ServiceStopInfoSection(title: "Timing", systemImage: "clock") {
+        WorkspacePanel(title: "Timing", systemImage: "clock") {
             ServiceStopInfoLine(
                 icon: "calendar",
                 title: "Service Date",
@@ -216,7 +217,7 @@ private extension ServiceStopInfoView {
     }
 
     func workDetailsSection(_ stop: ServiceStop) -> some View {
-        ServiceStopInfoSection(title: "Work Details", systemImage: "doc.text") {
+        WorkspacePanel(title: "Work Details", systemImage: "doc.text") {
             ServiceStopInfoLine(
                 icon: "number",
                 title: "Service Stop ID",
@@ -244,13 +245,13 @@ private extension ServiceStopInfoView {
     }
 
     func contactSection(_ stop: ServiceStop) -> some View {
-        ServiceStopInfoSection(title: "Contact", systemImage: "phone") {
+        WorkspacePanel(title: "Contact", systemImage: "phone") {
             ServiceLocationContactInfo(dataService: dataService, locationId: stop.serviceLocationId)
         }
     }
 
     func notesSection(_ stop: ServiceStop) -> some View {
-        ServiceStopInfoSection(title: "Description", systemImage: "text.alignleft") {
+        WorkspacePanel(title: "Description", systemImage: "text.alignleft") {
             Text(nonEmpty(stop.description, fallback: "No description provided."))
                 .font(.subheadline)
                 .foregroundStyle(stop.description.isEmpty ? .secondary : .primary)
@@ -440,66 +441,29 @@ private struct ServiceStopInfoHero: View {
     let techText: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 48, height: 48)
-                    .background(Color.poolBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        VStack(spacing: 8) {
+            WorkspaceIdentityHeader(
+                title: title,
+                eyebrow: "Service Stop",
+                subtitle: subtitle,
+                systemImage: icon,
+                compact: true
+            )
 
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    Text(subtitle)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 8)
-
-                ServiceStopStatusPill(text: status, color: statusColor)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { metadata }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { metadata }
             }
-
-            HStack(spacing: 8) {
-                ServiceStopMetaPill(systemImage: "calendar", text: dateText)
-                ServiceStopMetaPill(systemImage: "person.crop.circle", text: techText)
-            }
+            .modifier(WorkspacePanelSurface())
         }
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
-private struct ServiceStopInfoSection<Content: View>: View {
-    let title: String
-    let systemImage: String
-    let content: Content
-
-    init(
-        title: String,
-        systemImage: String,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.systemImage = systemImage
-        self.content = content()
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.primary)
-
-            content
-        }
-        .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    @ViewBuilder
+    private var metadata: some View {
+        ServiceStopStatusPill(text: status, color: statusColor)
+        ServiceStopMetaPill(systemImage: "calendar", text: dateText)
+        ServiceStopMetaPill(systemImage: "person.crop.circle", text: techText)
     }
 }
 

@@ -112,9 +112,9 @@ struct CreateCompanyView: View {
                     .textContentType(.organizationName)
                     .textInputAutocapitalization(.words)
             }
-            WorkspaceEditField(title: "Address") {
-                AddressAutocompleteView(text: $addressQuery, selectedAddress: $vm.address)
-            }
+            AddressAutocompleteView(text: $addressQuery, selectedAddress: $vm.address,
+                                    placeholder: "Search company address", horizontalInset: 0, clearsSelectionOnEdit: true)
+                .zIndex(1)
             WorkspaceEditField(title: "Phone Number") {
                 PhoneNumberField("Phone number", text: $vm.phoneNumber, showsValidation: true)
             }

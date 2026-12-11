@@ -78,7 +78,7 @@ extension ReportListView {
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text("Operations, marketing, performance and finance reporting.")
+                    Text("Department, operations, marketing, performance and finance reports.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -95,7 +95,7 @@ extension ReportListView {
                     .padding(.vertical, 7)
                     .background(Color.poolBlue.opacity(0.12), in: Capsule())
 
-                Label("4 Categories", systemImage: "folder.fill")
+                Label("\(Set(permittedReports.map(\.category)).count) Categories", systemImage: "folder.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
@@ -197,7 +197,7 @@ extension ReportListView {
         }
     }
 
-    var permittedReports: [ReportType] { access.can("870") ? ReportType.allCases.filter { !$0.requiresPayroll || access.can("420") } : [] }
+    var permittedReports: [ReportType] { access.can("870") ? ReportType.allCases.filter { $0.canRun(access.can) } : [] }
 
     var filteredReports: [ReportType] {
         let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

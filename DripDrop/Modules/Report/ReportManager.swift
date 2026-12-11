@@ -31,10 +31,13 @@ enum ReportType: Int, CaseIterable, Identifiable {
     case pnl
     case tax
     case pipeline // Append to preserve existing integer identities.
+    case routeCompletion, unbilledWork, jobBudget, cashCollections, equipmentMaintenance, leadConversion
+    case departmentHr, departmentFinance, departmentOperations, departmentManagement, departmentAcquisitions, departmentSales, departmentOffice
 }
 
 extension ReportType {
     enum Category: String, CaseIterable, Identifiable {
+        case departments = "Department Reports"
         case operations = "Operations"
         case marketing = "Marketing"
         case performance = "Performance"
@@ -61,30 +64,63 @@ extension ReportType {
         case .pnl: return "pnl"
         case .tax: return "tax"
         case .pipeline: return "pipeline"
+        case .routeCompletion: return "routeCompletion"
+        case .unbilledWork: return "unbilledWork"
+        case .jobBudget: return "jobBudget"
+        case .cashCollections: return "cashCollections"
+        case .equipmentMaintenance: return "equipmentMaintenance"
+        case .leadConversion: return "leadConversion"
+        case .departmentHr: return "departmentHr"
+        case .departmentFinance: return "departmentFinance"
+        case .departmentOperations: return "departmentOperations"
+        case .departmentManagement: return "departmentManagement"
+        case .departmentAcquisitions: return "departmentAcquisitions"
+        case .departmentSales: return "departmentSales"
+        case .departmentOffice: return "departmentOffice"
         }
     }
     var title: String { ReportCatalogEntry.all.first { $0.value == webKey }?.label ?? webKey }
     var source: String { ReportCatalogEntry.all.first { $0.value == webKey }?.source ?? "" }
-    var requiresPayroll: Bool { self == .payroll || self == .futurePayroll }
-    var hasFixedGrouping: Bool { [.funReadingsDosages, .readingHealth, .readingPerformance, .pnlPerPool, .pipeline, .users, .vehicle].contains(self) }
+    private var permissionGroups: [[String]] {
+        ReportCatalogEntry.all.first { $0.value == webKey }?.permissionGroups ?? []
+    }
+    func canRun(_ can: (String) -> Bool) -> Bool {
+        if (self == .payroll || self == .futurePayroll) && !can("420") { return false }
+        return permissionGroups.allSatisfy { $0.contains(where: can) }
+    }
+    var hasFixedGrouping: Bool {
+        !permissionGroups.isEmpty || [.funReadingsDosages, .readingHealth, .readingPerformance, .pnlPerPool, .pipeline, .users, .vehicle].contains(self)
+    }
+    var usesCustomerTags: Bool {
+        ![.departmentHr, .departmentManagement, .departmentAcquisitions].contains(self)
+    }
     var category: Category {
         switch self {
-        case .funReadingsDosages, .readings, .readingHealth, .chemicals, .users, .job, .vehicle:
+        case .departmentHr, .departmentFinance, .departmentOperations, .departmentManagement, .departmentAcquisitions, .departmentSales, .departmentOffice:
+            return .departments
+        case .funReadingsDosages, .readings, .readingHealth, .chemicals, .users, .job, .vehicle, .routeCompletion, .equipmentMaintenance:
             return .operations
-        case .pipeline: return .marketing
-        case .readingPerformance, .pnlPerPool, .waste:
+        case .pipeline, .leadConversion: return .marketing
+        case .readingPerformance, .pnlPerPool, .waste, .jobBudget:
             return .performance
-        case .purchases, .payroll, .futurePayroll, .pnl, .tax:
+        case .purchases, .payroll, .futurePayroll, .pnl, .tax, .unbilledWork, .cashCollections:
             return .finance
         }
     }
 
     var isNativeGenerationReady: Bool { true }
-    var generationStatusTitle: String { "Ready" }
+    var generationStatusTitle: String { ReportCatalogEntry.all.first { $0.value == webKey }?.status ?? "Ready" }
 
     var systemImage: String {
         switch self {
-        case .pipeline: return "line.3.horizontal.decrease.circle"
+        case .departmentHr, .departmentFinance, .departmentOperations, .departmentManagement, .departmentAcquisitions, .departmentSales, .departmentOffice:
+            return "doc.text"
+        case .pipeline, .leadConversion: return "line.3.horizontal.decrease.circle"
+        case .routeCompletion: return "map"
+        case .unbilledWork: return "doc.text"
+        case .jobBudget: return "chart.bar"
+        case .cashCollections: return "dollarsign.circle"
+        case .equipmentMaintenance: return "wrench.and.screwdriver"
         case .funReadingsDosages:
             return "sparkles"
         case .readings:
@@ -120,15 +156,16 @@ extension ReportType {
 
     var tint: Color {
         switch self {
-        case .funReadingsDosages, .readings, .chemicals, .purchases:
+        case .funReadingsDosages, .readings, .chemicals, .purchases, .routeCompletion, .departmentHr, .departmentFinance,
+            .departmentOperations, .departmentManagement, .departmentAcquisitions, .departmentSales, .departmentOffice:
             return .poolBlue
-        case .readingHealth, .users, .pnl, .futurePayroll:
+        case .readingHealth, .users, .pnl, .futurePayroll, .cashCollections:
             return .poolGreen
-        case .readingPerformance, .pnlPerPool, .waste:
+        case .readingPerformance, .pnlPerPool, .waste, .equipmentMaintenance:
             return .teal
-        case .job, .tax:
+        case .job, .tax, .jobBudget, .unbilledWork:
             return .orange
-        case .pipeline: return .indigo
+        case .pipeline, .leadConversion: return .indigo
         case .vehicle:
             return .gray
         case .payroll:
@@ -142,6 +179,8 @@ struct ReportCatalogEntry: Decodable {
     let value: String
     let label: String
     let source: String
+    let status: String?
+    let permissionGroups: [[String]]?
     static let all: [ReportCatalogEntry] = {
         guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "ReportRuntime"),
               let data = try? Data(contentsOf: url), let catalog = try? JSONDecoder().decode([ReportCatalogEntry].self, from: data) else { return [] }
@@ -355,6 +394,10 @@ final class BooksViewModel: ObservableObject {
         options["companyId"] = companyId; options["role"] = role; options["userAccess"] = userAccess
         options["canViewPayrollInformation"] = can("420"); options["regionalAccessEnabled"] = regional
         options["includeLegacyPipeline"] = can("910")
+        let reportPermissions = Set(ReportCatalogEntry.all.flatMap { $0.permissionGroups?.flatMap { $0 } ?? [] })
+            .union(["30", "40", "210", "230", "260", "324", "332", "630"])
+        options["reportPermissions"] = reportPermissions.filter { can($0) }.sorted()
+        options["asOf"] = ISO8601DateFormatter().string(from: Date())
         return options
     }
     func loadControls(type: ReportType, regional: Bool) async {
@@ -379,32 +422,49 @@ final class BooksViewModel: ObservableObject {
             }
         } catch { if session == token, revision == accessRevision { self.error = error.userFacingMessage } }
     }
-    func generate(controls: BooksControls, regional: Bool) async {
+    private func readReportSource(_ source: [String: Any], companyId: String, range: BooksDateRange) async throws -> Any {
+        let path = source["path"] as! String
+        do {
+            if source["kind"] as? String == "document" {
+                return try await Firestore.firestore().document(path).getDocument().data() ?? [:]
+            }
+            var query: Query = Firestore.firestore().collection(path)
+            if source["companyFilter"] as? Bool == true { query = query.whereField("companyId", isEqualTo: companyId) }
+            if source["dateFilter"] as? Bool == true {
+                let end = Calendar.current.date(byAdding: .day, value: 1, to: BooksDateRange.date(range.end))!
+                query = query.whereField("date", isGreaterThanOrEqualTo: BooksDateRange.date(range.start)).whereField("date", isLessThan: end)
+            }
+            return try await query.getDocuments().documents.map { var data = $0.data(); data["id"] = $0.documentID; return data }
+        } catch { throw BooksFailure.message("Could not read \(source["key"] as? String ?? "report data"): \(error.userFacingMessage)") }
+    }
+    func generate(controls: BooksControls, regional: Bool, companyName: String, preparedBy: String) async {
         guard can("870"), !loading else { return }
         invalidate(); loading = true
         let token = request, sessionToken = session
         defer { if request == token { loading = false } }
         do {
-            let options = try options(controls, regional: regional), engine = try runtime()
+            var options = try options(controls, regional: regional)
+            options["companyName"] = companyName
+            options["preparedBy"] = preparedBy
+            let engine = try runtime()
             let planJSON = try engine.call("sourcePlanJSON", arguments: [BooksEngine.json(options)])
             let plan = try JSONSerialization.jsonObject(with: Data(planJSON.utf8)) as! [[String: Any]]
             var sources: [String: Any] = [:]
             for source in plan {
                 guard request == token, session == sessionToken else { return }
-                let path = source["path"] as! String
-                do {
-                    if source["kind"] as? String == "document" {
-                        sources[source["key"] as! String] = try await Firestore.firestore().document(path).getDocument().data() ?? [:]
-                    } else {
-                        var query: Query = Firestore.firestore().collection(path)
-                        if source["companyFilter"] as? Bool == true { query = query.whereField("companyId", isEqualTo: companyId) }
-                        if source["dateFilter"] as? Bool == true {
-                            let end = Calendar.current.date(byAdding: .day, value: 1, to: BooksDateRange.date(controls.dateRange.end))!
-                            query = query.whereField("date", isGreaterThanOrEqualTo: BooksDateRange.date(controls.dateRange.start)).whereField("date", isLessThan: end)
-                        }
-                        sources[source["key"] as! String] = try await query.getDocuments().documents.map { var data = $0.data(); data["id"] = $0.documentID; return data }
-                    }
-                } catch { throw BooksFailure.message("Could not read \(source["key"] as? String ?? "report data"): \(error.userFacingMessage)") }
+                sources[source["key"] as! String] = try await readReportSource(source, companyId: companyId, range: controls.dateRange)
+            }
+            guard request == token, session == sessionToken else { return }
+            let preliminaryInput = try BooksEngine.json(["options": options, "sources": sources])
+            let followUpJSON = try engine.call("followUpSourcesJSON", arguments: [preliminaryInput])
+            let followUp = try JSONSerialization.jsonObject(with: Data(followUpJSON.utf8)) as! [[String: Any]]
+            for source in followUp {
+                guard request == token, session == sessionToken else { return }
+                let key = source["key"] as! String
+                let value = try await readReportSource(source, companyId: companyId, range: controls.dateRange)
+                var records = sources[key] as? [String: Any] ?? [:]
+                records[source["parentId"] as! String] = value
+                sources[key] = records
             }
             guard request == token, session == sessionToken else { return }
             let input = try BooksEngine.json(["options": options, "sources": sources])
@@ -432,13 +492,15 @@ final class BooksViewModel: ObservableObject {
                 let data = doc.data()
                 var controls = data["controls"] as? [String: Any] ?? [:]
                 if controls["reportType"] == nil { controls["reportType"] = data["reportType"] }
-                if !can("420"), ["payroll", "futurePayroll"].contains(controls["reportType"] as? String ?? "") { return nil }
+                guard let type = ReportType.allCases.first(where: { $0.webKey == controls["reportType"] as? String }),
+                      type.canRun(can) else { return nil }
                 return BooksSavedReport(id: doc.documentID, title: data["title"] as? String ?? "Custom Report", subtitle: data["subtitle"] as? String ?? "", controls: controls)
             }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         } catch { if session == token, revision == accessRevision { self.error = error.userFacingMessage } }
     }
     func save(controls: BooksControls, title: String, subtitle: String, existingId: String?, userId: String) async -> Bool {
-        guard !busySaving, can(existingId == nil ? "872" : "874"), !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard ReportType.allCases.first(where: { $0.webKey == controls.reportType })?.canRun(can) == true,
+              !busySaving, can(existingId == nil ? "872" : "874"), !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         busySaving = true; let token = session, revision = accessRevision
         defer { if token == session { busySaving = false } }
         do {

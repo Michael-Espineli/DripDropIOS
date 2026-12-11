@@ -16,6 +16,9 @@
         }
 
         @Published var taskItems: [JobTaskGroupItem] = []
+        @Published var newTaskGroupId: String?
+        private var pendingTaskIds: [String: String] = [:]
+        @Published private(set) var savingTasks = false
         @Published private(set) var RSSTasks: [RecurringServiceStopTask] = []
 
         @Published var showAddTask: Bool = false
@@ -164,32 +167,38 @@
         }
 
         func addNewTasks(companyId: String, recurringServiceStopId: String) {
+            guard !savingTasks, !taskItems.isEmpty else { return }
+            savingTasks = true
             Task {
+                defer { savingTasks = false }
                 do {
                     for task in taskItems {
+                        let id = pendingTaskIds[task.id] ?? ("comp_rss_task_" + UUID().uuidString)
+                        pendingTaskIds[task.id] = id
                         let recurringTask = RecurringServiceStopTask(
+                            id: id,
                             name: task.name,
                             description: task.description,
                             type: task.type,
                             estimatedTime: task.estimatedTime,
                             status: .unassigned,
-                            isTaskGroup: false,
-                            taskGroupId: "",
-                            taskGroupTaskId: ""
+                            isTaskGroup: newTaskGroupId != nil,
+                            taskGroupId: newTaskGroupId ?? "",
+                            taskGroupTaskId: newTaskGroupId == nil ? "" : task.id
                         )
-
-                        RSSTasks.append(recurringTask)
-
                         try await dataService.uploadRecurringServiceStopTask(
                             companyId: companyId,
                             recurringServiceStopId: recurringServiceStopId,
                             task: recurringTask
                         )
+                        RSSTasks.append(recurringTask)
+                        taskItems.removeAll { $0.id == task.id }
+                        pendingTaskIds[task.id] = nil
                     }
-
-                    self.taskItems = []
+                    newTaskGroupId = nil
                 } catch {
-                    print(error)
+                    saveErrorMessage = error.userFacingMessage
+                    showSaveError = true
                 }
             }
         }
@@ -606,7 +615,8 @@
                             } label: {
                                 actionButtonLabel("Add Task", systemImage: "plus")
                             }
-                            .sheet(isPresented: $VM.showAddTask) {
+                            .disabled(!VM.taskItems.isEmpty || VM.savingTasks)
+                            .sheet(isPresented: $VM.showAddTask, onDismiss: savePendingTasks) {
                                 AddRecurringServiceStopTask(dataService: dataService, tasks: $VM.taskItems)
                             }
 
@@ -615,14 +625,12 @@
                             } label: {
                                 actionButtonLabel("Add Group", systemImage: "square.stack.3d.up")
                             }
-                            .disabled(!VM.taskItems.isEmpty)
+                            .disabled(!VM.taskItems.isEmpty || VM.savingTasks)
                             .opacity(VM.taskItems.isEmpty ? 1 : 0.45)
-                            .sheet(isPresented: $VM.showAddTaskGroup, onDismiss: {
-                                if let currentCompany = masterDataManager.currentCompany {
-                                    VM.addNewTasks(companyId: currentCompany.id, recurringServiceStopId: RSS.id)
+                            .sheet(isPresented: $VM.showAddTaskGroup, onDismiss: savePendingTasks) {
+                                TaskGroupPickerView(dataService: dataService, tasks: $VM.taskItems) { group in
+                                    VM.newTaskGroupId = group.id
                                 }
-                            }) {
-                                TaskGroupPickerView(dataService: dataService, tasks: $VM.taskItems)
                             }
                         }
                     }
@@ -639,7 +647,7 @@
                     }
                 }
 
-                if !VM.taskItems.isEmpty {
+                if VM.savingTasks {
                     HStack(spacing: 8) {
                         ProgressView()
 
@@ -649,11 +657,18 @@
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
+                } else if !VM.taskItems.isEmpty {
+                    Button("Retry Saving Tasks", action: savePendingTasks)
                 }
             }
             .padding(16)
             .background(.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .animation(.spring(response: 0.28, dampingFraction: 0.9), value: VM.isEdit)
+        }
+
+        func savePendingTasks() {
+            guard let company = masterDataManager.currentCompany else { return }
+            VM.addNewTasks(companyId: company.id, recurringServiceStopId: RSS.id)
         }
 
         func sectionHeader(_ title: String, systemImage: String) -> some View {

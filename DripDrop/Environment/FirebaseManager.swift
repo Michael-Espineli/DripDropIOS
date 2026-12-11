@@ -24,9 +24,9 @@ final class FirebaseManager {
         }
 
         let plistName = switch AppEnvironment.current {
-//        case .dev: "GoogleService-Info-Dev"
+        case .dev: "GoogleService-Info-Dev"
 
-        case .dev: "GoogleService-Info-prod"
+//        case .dev: "GoogleService-Info-prod"
         case .prod: "GoogleService-Info-prod"
         }
 

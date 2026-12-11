@@ -28,6 +28,8 @@ struct AddressAutocompleteView: View {
 
     var placeholder: String = "Search Address"
     var showsPinIcon: Bool = true
+    var horizontalInset: CGFloat = 16
+    var clearsSelectionOnEdit = false
 
     @State private var completer = MKLocalSearchCompleter()
     @State private var suggestions: [MKLocalSearchCompletion] = []
@@ -87,7 +89,7 @@ struct AddressAutocompleteView: View {
                         .stroke(Color(.separator), lineWidth: 0.5)
                 )
                 .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 6)
-                .padding(.horizontal)
+                .padding(.horizontal, horizontalInset)
                 .padding(.top, 56)
                 .frame(maxHeight: 280, alignment: .top)
                 .clipped()
@@ -100,7 +102,13 @@ struct AddressAutocompleteView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                TextField(placeholder, text: $text)
+                TextField(placeholder, text: Binding(
+                    get: { text },
+                    set: { newValue in
+                        if clearsSelectionOnEdit && newValue != text { selectedAddress = nil }
+                        text = newValue
+                    }
+                ))
                     .textFieldStyle(.plain)
                     .focused($searchField)
                     .padding(.vertical, 10)
@@ -140,7 +148,7 @@ struct AddressAutocompleteView: View {
                         }
                     }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, horizontalInset)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(.secondarySystemBackground))

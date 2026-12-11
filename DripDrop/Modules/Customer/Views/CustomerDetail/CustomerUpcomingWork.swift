@@ -615,6 +615,7 @@
                     isPresented: $addRepairRequest,
                     customer: customer
                 )
+                .repairRequestSheetPresentation()
             }
         }
 

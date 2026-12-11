@@ -79,24 +79,52 @@ struct BodyOfWater:Identifiable, Codable,Equatable,Hashable{
         self.isActive = isActive
 
     }
-        enum CodingKeys:String, CodingKey {
-            case id = "id"
-            case name = "name"
-            case gallons = "gallons"
-            case material = "material"
-            case customerId = "customerId"
-            case serviceLocationId = "serviceLocationId"
-            case notes = "notes"
-            case shape = "shape"
-            case length = "length"
-            case depth = "depth"
-            case width = "width"
-            case photoUrls = "photoUrls"
-            case lastFilled = "lastFilled"
-            case fieldSurveyProfile
-            case isActive = "isActive"
+    enum CodingKeys: String, CodingKey {
+        case id, name, gallons, material, customerId, serviceLocationId
+        case notes, shape, length, depth, width, photoUrls, lastFilled, fieldSurveyProfile, isActive
+    }
 
+    private enum LegacyCodingKeys: String, CodingKey {
+        case active
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        gallons = try container.decode(String.self, forKey: .gallons)
+        material = try container.decode(String.self, forKey: .material)
+        customerId = try container.decode(String.self, forKey: .customerId)
+        serviceLocationId = try container.decode(String.self, forKey: .serviceLocationId)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        shape = try container.decodeIfPresent(String.self, forKey: .shape)
+        length = try container.decodeIfPresent([String].self, forKey: .length)
+        depth = try container.decodeIfPresent([String].self, forKey: .depth)
+        width = try container.decodeIfPresent([String].self, forKey: .width)
+        photoUrls = try container.decodeIfPresent([DripDropStoredImage].self, forKey: .photoUrls)
+        lastFilled = try container.decodeIfPresent(Date.self, forKey: .lastFilled)
+        fieldSurveyProfile = try container.decodeIfPresent(FieldSurveyWaterProfile.self, forKey: .fieldSurveyProfile)
+        isActive = Self.decodeStatus(.isActive, from: container) ?? Self.decodeStatus(.active, from: legacy) ?? true
+    }
+
+    private static func decodeStatus<Key: CodingKey>(_ key: Key, from container: KeyedDecodingContainer<Key>) -> Bool? {
+        if let value = try? container.decode(Bool.self, forKey: key) {
+            return value
         }
+        if let value = try? container.decode(Double.self, forKey: key) {
+            return value != 0
+        }
+        if let value = try? container.decode(String.self, forKey: key) {
+            switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "true", "yes", "1": return true
+            case "false", "no", "0": return false
+            default: break
+            }
+        }
+        return nil
+    }
 }
 
 struct BodyOfWaterHistory: Identifiable, Codable, Equatable, Hashable {

@@ -55,8 +55,11 @@ extension ProductionDataService {
    
 
     func getEmailConfigurationSettings(companyId:String) async throws -> CompanyEmailConfiguration {
-        return try await CompanyEmailConfigurationDocument(companyId: companyId)
-            .getDocument(as:CompanyEmailConfiguration.self)
+        let snapshot = try await CompanyEmailConfigurationDocument(companyId: companyId).getDocument()
+        guard snapshot.exists else {
+            return CompanyEmailConfiguration(id: companyId, emailIsOn: false, emailBody: "", requirePhoto: false)
+        }
+        return try snapshot.data(as: CompanyEmailConfiguration.self)
     }
     func getCustomerEmailConfigurationSettings(companyId:String) async throws -> [CustomerEmailConfiguration] {
         return try await CompanyEmailConfigurationCollection(companyId: companyId)

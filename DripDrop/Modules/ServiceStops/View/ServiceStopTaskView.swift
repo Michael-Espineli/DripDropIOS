@@ -336,9 +336,8 @@ final class ServiceStopTaskViewModel: ObservableObject {
                 var newlyCreatedTasks: [ServiceStopTask] = []
 
                 for item in pendingCurrentStopTasks {
-                    let serviceStopTask = makeServiceStopTask(
+                    let serviceStopTask = Self.makeServiceStopTask(
                         from: item,
-                        companyId: companyId,
                         serviceStop: serviceStop,
                         workerId: workerId,
                         workerType: workerType,
@@ -431,9 +430,8 @@ final class ServiceStopTaskViewModel: ObservableObject {
                     }
 
                     for futureStop in targetStops {
-                        let serviceStopTask = makeServiceStopTask(
+                        let serviceStopTask = Self.makeServiceStopTask(
                             from: item,
-                            companyId: companyId,
                             serviceStop: futureStop,
                             workerId: futureStop.techId,
                             workerType: .employee,
@@ -481,17 +479,17 @@ final class ServiceStopTaskViewModel: ObservableObject {
         )
     }
 
-    func makeServiceStopTask(
+    static func makeServiceStopTask(
         from item: JobTaskGroupItem,
-        companyId: String,
         serviceStop: ServiceStop,
         workerId: String = "",
         workerType: WorkerTypeEnum = .employee,
         workerName: String = "",
-        recurringServiceStopTaskId: String = ""
+        recurringServiceStopTaskId: String = "",
+        id: String = "comp_ss_task_" + UUID().uuidString
     ) -> ServiceStopTask {
         ServiceStopTask(
-            id: "comp_ss_task_" + UUID().uuidString,
+            id: id,
             name: item.name,
             type: item.type,
             status: .scheduled,
@@ -730,6 +728,7 @@ struct ServiceStopTaskView: View {
                 customerId: serviceStop?.customerId,
                 serviceLocationId: serviceStop?.serviceLocationId
             )
+            .repairRequestSheetPresentation()
         }
         .sheet(isPresented: $showJobMaterials) {
             if let serviceStop {

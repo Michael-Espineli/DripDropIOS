@@ -13,13 +13,14 @@ import BackgroundTasks
 @main
 struct DripDropApp: App {
   
-    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @UIApplicationDelegateAdaptor(AlertPushAppDelegate.self) var appDelegate
     @Environment(\.scenePhase) private var phase
 
     @StateObject private var navigationManager = NavigationStateManager()
     @StateObject private var masterDataManager = MasterDataManager(dataService: ProductionDataService())
     @StateObject private var dataService = ProductionDataService()
     @StateObject private var masterRoleManager = MasterRoleManager(dataService: ProductionDataService())
+    @State private var pushedAlert: AlertPushRoute?
 //    @StateObject private var dataService = MockDataService()
 
     static let fleetDataService = FleetManager()
@@ -39,6 +40,16 @@ struct DripDropApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .dripDropNotificationRouteRequested)) { notification in
                     handleNotificationRoute(notification.userInfo)
                 }
+                .onReceive(appDelegate.$pendingAlert) { _ in
+                    Task { @MainActor in openPendingAlert() }
+                }
+                .onChange(of: masterDataManager.showSignInView) { showingSignIn in
+                    if showingSignIn { pushedAlert = nil }
+                    else { openPendingAlert() }
+                }
+                .sheet(item: $pushedAlert) { route in
+                    PushedAlertView(route: route)
+                }
             //                .onOpenURL { incomingURL in
             //                    let stripeHandled = StripeAPI.handleURLCallback(with: incomingURL)
             //                    if (!stripeHandled) {
@@ -56,12 +67,22 @@ struct DripDropApp: App {
                 .onChange(of: phase) { newPhase in
                         switch newPhase {
                         case .background: background()
-                        case .active: foreground()
+                        case .active:
+                            foreground()
+                            appDelegate.refreshAlertRegistration()
                         default: break
                         }
                     }
            
         }
+    }
+
+    @MainActor
+    private func openPendingAlert() {
+        guard !masterDataManager.showSignInView, let user = masterDataManager.user,
+              let route = appDelegate.pendingAlert else { return }
+        appDelegate.pendingAlert = nil
+        if route.recipientUserId == user.id { pushedAlert = route }
     }
 
     private func handleIncomingURL(_ incomingURL: URL) {

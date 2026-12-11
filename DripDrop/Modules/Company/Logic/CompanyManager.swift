@@ -30,6 +30,8 @@ enum StripeConnectedAccountStatus: String, CaseIterable, Identifiable, Codable {
     case connected = "Connected"
     case failed = "Failed"
     case notStarted = "Not Started"
+    case ready = "Ready"
+    case needsAttention = "Needs Attention"
 }
 struct Company:Identifiable, Codable,Equatable,Hashable{
     let id :String

@@ -25,11 +25,15 @@ let fixtureData = try Data(contentsOf: URL(fileURLWithPath: CommandLine.argument
 var fixture = try JSONSerialization.jsonObject(with: fixtureData) as! [String: Any]
 var options = fixture["options"] as! [String: Any]
 let catalog = try JSONSerialization.jsonObject(with: Data(call("catalogJSON", []).utf8)) as! [[String: Any]]
+options["reportPermissions"] = Array(Set(catalog.flatMap { ($0["permissionGroups"] as? [[String]] ?? []).flatMap { $0 } }))
+options["asOf"] = "2026-12-08T12:00:00"
 var checks = 0
 for entry in catalog {
     for mode in ["summary", "detail"] {
         for group in ["company", "user", "customer"] {
-            options["reportType"] = entry["value"]; options["mode"] = mode; options["groupBy"] = group
+            let type = entry["value"] as? String
+            options["reportType"] = type; options["mode"] = mode; options["groupBy"] = group
+            options["selectedCustomerTags"] = type == "regionalManager" ? ["North"] : []
             fixture["options"] = options
             let json = String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
             let output = try call("generateJSON", [json])

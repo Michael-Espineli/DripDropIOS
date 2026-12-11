@@ -28,6 +28,39 @@ extension ProductionDataService {
         try serviceStopTaskDocument(serviceStopId: serviceStopId, companyId: companyId, taskId: task.id)
             .setData(from:task, merge: false)
     }
+
+    func createRouteStopTask(companyId: String, stop: ServiceStop, task: ServiceStopTask) async throws {
+        let stopRef = serviceStopDocument(serviceStopId: stop.id, companyId: companyId)
+        let taskRef = serviceStopTaskDocument(serviceStopId: stop.id, companyId: companyId, taskId: task.id)
+        let data = try Firestore.Encoder().encode(task)
+
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(stopRef)
+                guard snapshot.exists else { throw RouteStopTaskError.stopUnavailable }
+
+                let current = try snapshot.data(as: ServiceStop.self)
+                guard current.techId == stop.techId,
+                      current.customerId == stop.customerId,
+                      current.serviceLocationId == stop.serviceLocationId,
+                      current.jobId == stop.jobId,
+                      current.recurringServiceStopId == stop.recurringServiceStopId,
+                      Calendar.current.isDate(current.serviceDate, inSameDayAs: stop.serviceDate),
+                      current.operationStatus == .notFinished else {
+                    throw RouteStopTaskError.stopUnavailable
+                }
+
+                if try !transaction.getDocument(taskRef).exists {
+                    transaction.setData(data, forDocument: taskRef)
+                }
+                return true
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+    }
+
     //Read
     func getServiceStopTasks(companyId:String,serviceStopId:String) async throws -> [ServiceStopTask] {
         return try await serviceStopTaskCollection(companyId: companyId, serviceStopId: serviceStopId)
@@ -68,5 +101,13 @@ extension ProductionDataService {
             taskId: taskId
         )
         .delete()
+    }
+}
+
+private enum RouteStopTaskError: LocalizedError {
+    case stopUnavailable
+
+    var errorDescription: String? {
+        "This stop is no longer available for new tasks. Choose another stop on your route."
     }
 }

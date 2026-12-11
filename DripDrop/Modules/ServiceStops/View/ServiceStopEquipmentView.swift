@@ -339,6 +339,7 @@ struct EquipmentCard: View {
                     equipment: equipment,
                     description: "Repair request for \(equipment.name)"
                 )
+                .repairRequestSheetPresentation()
             }
             .sheet(isPresented: $showJobSheet) {
                 AddNewJobView(

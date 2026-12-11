@@ -68,9 +68,20 @@ extension ProductionDataService {
           TaskGroupCollection(companyId: companyId).document(taskGroupId)
      }
     //CREATE
-    func uploadNewTaskGroup(companyId:String,taskGroup:JobTaskGroup) async throws {
-        try TaskGroupDocument(companyId: companyId, taskGroupId: taskGroup.id)
-            .setData(from:taskGroup, merge: false)
+    func uploadNewTaskGroup(companyId: String, taskGroup: JobTaskGroup, tasks: [JobTaskGroupItem]) async throws {
+        guard tasks.count < 500 else {
+            throw NSError(domain: "TaskGroup", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "A task group can have up to 499 tasks."
+            ])
+        }
+        let group = TaskGroupDocument(companyId: companyId, taskGroupId: taskGroup.id)
+        let batch = db.batch()
+        let encoder = Firestore.Encoder()
+        batch.setData(try encoder.encode(taskGroup), forDocument: group)
+        for task in tasks {
+            batch.setData(try encoder.encode(task), forDocument: group.collection("taskItems").document(task.id))
+        }
+        try await batch.commit()
     }
     //READ
     func getAllTaskGroupById(companyId:String,taskGroupId:String) async throws -> JobTaskGroup {

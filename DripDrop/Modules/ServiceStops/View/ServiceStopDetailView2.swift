@@ -16,6 +16,7 @@ struct ServiceStopDetailView2: View {
         _VM = StateObject(wrappedValue: ServiceStopDetailViewModel(dataService: dataService))
         _serviceStopId = State(wrappedValue: serviceStopId)
     }
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject private var dataService: ProductionDataService
     @EnvironmentObject private var navigationManager : NavigationStateManager
@@ -175,7 +176,9 @@ struct ServiceStopDetailView2: View {
         .environmentObject(VM)
         .sheet(isPresented: $showServiceStopInfo) {
             NavigationStack {
-                ServiceStopInfoView(dataService: dataService, serviceStopId: serviceStopId)
+                ServiceStopInfoView(dataService: dataService, serviceStopId: serviceStopId, initialStop: serviceStop)
+                    .navigationTitle("Service Stop Info")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") {
@@ -185,6 +188,8 @@ struct ServiceStopDetailView2: View {
                     }
             }
             .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color.listColor)
         }
         .sheet(isPresented: $showCustomerNotes) {
             ServiceStopCustomerNotesSheet(
@@ -425,9 +430,14 @@ struct ServiceStopDetailView2: View {
             showServiceStopInfo = true
         } label: {
             Image(systemName: "info.circle")
-                .font(.body.weight(.semibold))
-                .frame(width: 30, height: 30)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WorkspaceTone.blue.foreground(in: colorScheme))
+                .frame(width: 32, height: 32)
+                .background(WorkspaceTone.blue.background(in: colorScheme), in: RoundedRectangle(cornerRadius: 8))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Service stop info")
         .disabled(isFinishingOrSkippingStop)
     }
@@ -1395,6 +1405,7 @@ private struct ServiceStopFollowUpView: View {
                 serviceLocationId: serviceStop.serviceLocationId,
                 description: "Follow-up repair request from \(serviceStop.internalId)"
             )
+            .repairRequestSheetPresentation()
         }
         .sheet(isPresented: $showJobSheet, onDismiss: {
             Task { await onRefresh() }

@@ -1,5 +1,113 @@
 [
   {
+    "value": "departmentHr",
+    "label": "Human Resources",
+    "source": "Workforce and onboarding with a list of HR items that require manual reporting.",
+    "permissionGroups": [
+      [
+        "260"
+      ]
+    ],
+    "departmentNumber": "01",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
+    "value": "departmentFinance",
+    "label": "Finance",
+    "source": "Issued revenue, recorded labor and purchases, and the current receivables position.",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ],
+    "departmentNumber": "02",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
+    "value": "departmentOperations",
+    "label": "Operations",
+    "source": "Recurring route assignments, open work, and repair requests.",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "240"
+      ]
+    ],
+    "departmentNumber": "03",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
+    "value": "departmentManagement",
+    "label": "General Management",
+    "source": "Open and overdue team action items, plus management items that require manual reporting.",
+    "permissionGroups": [
+      [
+        "310"
+      ]
+    ],
+    "departmentNumber": "04",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
+    "value": "departmentAcquisitions",
+    "label": "Mergers & Acquisitions",
+    "source": "Monthly acquisition report with fields for information maintained outside Drip Drop.",
+    "permissionGroups": [
+      [
+        "870"
+      ]
+    ],
+    "departmentNumber": "05",
+    "category": "departments",
+    "status": "Manual"
+  },
+  {
+    "value": "departmentSales",
+    "label": "Sales",
+    "source": "Potential monthly revenue from open recurring proposals and recorded monthly rate changes from service agreements.",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "400",
+        "404",
+        "430",
+        "628"
+      ]
+    ],
+    "departmentNumber": "06",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
+    "value": "departmentOffice",
+    "label": "Office Administration",
+    "source": "Current invoice balances and collections exceptions, with billing and audit coverage.",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ],
+    "departmentNumber": "07",
+    "category": "departments",
+    "status": "Ready"
+  },
+  {
     "value": "funReadingsDosages",
     "label": "Fun Readings & Dosages",
     "status": "Ready",
@@ -105,10 +213,161 @@
     "category": "finance"
   },
   {
+    "value": "regionalManager",
+    "label": "Regional Manager Report",
+    "status": "Ready",
+    "source": "Account and service activity for one customer tag, with issued billing, recorded labor and materials, and regional expense allocations.",
+    "category": "finance",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "20"
+      ],
+      [
+        "40"
+      ],
+      [
+        "50"
+      ],
+      [
+        "100"
+      ],
+      [
+        "240"
+      ],
+      [
+        "420"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ]
+  },
+  {
     "value": "tax",
     "label": "Tax",
     "status": "Ready",
     "source": "Recorded purchase tax and issued Sales invoice tax in the selected dates. Legacy purchases without saved tax use an 8.5% estimate; review before filing.",
     "category": "finance"
+  },
+  {
+    "value": "routeCompletion",
+    "label": "Route Completion & Coverage",
+    "status": "Ready",
+    "source": "Scheduled visits by week, route and technician, with completion, skipped and overdue visits and open coverage offers.",
+    "category": "operations",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "240"
+      ]
+    ]
+  },
+  {
+    "value": "unbilledWork",
+    "label": "Unbilled Work & Parts",
+    "status": "Ready",
+    "source": "Completed jobs, installed billable parts and recurring part charges still waiting for an issued invoice or recorded external billing.",
+    "category": "finance",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "20"
+      ],
+      [
+        "100"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ]
+  },
+  {
+    "value": "jobBudget",
+    "label": "Job Budget vs. Actual",
+    "status": "Ready",
+    "source": "Jobs completed in the selected dates, comparing saved labor and material budgets with earned payroll, receipt costs and recorded margin.",
+    "category": "performance",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "20"
+      ],
+      [
+        "100"
+      ],
+      [
+        "420"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ]
+  },
+  {
+    "value": "cashCollections",
+    "label": "Cash Collected & Open Balances",
+    "status": "Ready",
+    "source": "Posted receipts, refunds and reversals for the selected dates, with current open invoice balances by age and currency.",
+    "category": "finance",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "400",
+        "404"
+      ]
+    ]
+  },
+  {
+    "value": "equipmentMaintenance",
+    "label": "Equipment Maintenance & Repeat Repairs",
+    "status": "Ready",
+    "source": "Current equipment due for maintenance, scheduled work, and recorded repairs in the selected dates by equipment and model.",
+    "category": "operations",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "60"
+      ],
+      [
+        "20"
+      ]
+    ]
+  },
+  {
+    "value": "leadConversion",
+    "label": "Lead Conversion & Time to First Service",
+    "status": "Ready",
+    "source": "Leads received in the selected dates, conversion by source, elapsed time to acceptance and first service, and current onboarding blockers.",
+    "category": "marketing",
+    "permissionGroups": [
+      [
+        "10"
+      ],
+      [
+        "610"
+      ],
+      [
+        "400",
+        "404",
+        "430",
+        "628"
+      ]
+    ]
   }
 ]

@@ -40,6 +40,9 @@ final class ScheduleServiceStopViewModel: ObservableObject {
 
     @Published var showCompanyUserSelector: Bool = false
     @Published var showAddTask: Bool = false
+    @Published var showTaskGroup = false
+    @Published var taskGroupItems: [JobTaskGroupItem] = []
+    @Published private(set) var addingTaskGroup = false
 
     @Published var isLoading: Bool = false
     @Published var showRouteSnapShot: Bool = false
@@ -148,6 +151,31 @@ final class ScheduleServiceStopViewModel: ObservableObject {
         }
 
         estimateTime(tasks: selectedJobTaskList)
+    }
+
+    func addTaskGroup(companyId: String, jobId: String, serviceLocationId: String) async {
+        guard !taskGroupItems.isEmpty, !addingTaskGroup else { return }
+        addingTaskGroup = true
+        defer { addingTaskGroup = false }
+        let tasks = taskGroupItems.map { item in
+            JobTask(
+                name: item.name, type: item.type, contractedRate: 0,
+                estimatedTime: item.estimatedTime, status: .unassigned, customerApproval: false,
+                actualTime: 0, workerId: "", workerType: .notAssigned, workerName: "", laborContractId: "",
+                serviceStopId: IdInfo(id: "", internalId: ""), equipmentId: "",
+                serviceLocationId: serviceLocationId, bodyOfWaterId: "", dataBaseItemId: ""
+            )
+        }
+        do {
+            try await dataService.saveJobTasks(companyId: companyId, jobId: jobId, tasks: tasks)
+            jobTaskList.append(contentsOf: tasks)
+            selectedJobTaskList.append(contentsOf: tasks)
+            estimateTime(tasks: selectedJobTaskList)
+        } catch {
+            alertMessage = error.userFacingMessage
+            showAlert = true
+        }
+        taskGroupItems = []
     }
 
     func applyPlannedServiceStop(_ plannedStop: JobPlannedServiceStop?) {
@@ -1109,6 +1137,14 @@ struct ScheduleServiceStopView: View {
             )
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $VM.showTaskGroup, onDismiss: {
+            Task {
+                guard let company = masterDataManager.currentCompany else { return }
+                await VM.addTaskGroup(companyId: company.id, jobId: job.id, serviceLocationId: serviceLocationId)
+            }
+        }) {
+            TaskGroupPickerView(dataService: dataService, tasks: $VM.taskGroupItems)
+        }
         .sheet(isPresented: $VM.showRouteSnapShot) {
             routeSnapshotSheet
                 .presentationDetents([.fraction(0.5), .medium, .large])
@@ -1523,6 +1559,21 @@ extension ScheduleServiceStopView {
                 )
             }
             .buttonStyle(.plain)
+            .disabled(VM.addingTaskGroup)
+
+            if masterDataManager.hasCompanyPermission("24") {
+                Button {
+                    VM.showTaskGroup = true
+                } label: {
+                    actionRow(
+                        title: VM.addingTaskGroup ? "Adding Task Group…" : "Add Task Group",
+                        subtitle: "Add a saved checklist and select its tasks for this service stop.",
+                        systemImage: "square.stack.3d.up"
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(VM.addingTaskGroup)
+            }
         }
         .padding(16)
         .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1536,20 +1587,21 @@ extension ScheduleServiceStopView {
     var scheduleButtonBar: some View {
         Group {
             if isEditingScheduledStop {
-                WorkspaceEditActions(isSaving: VM.isLoading, cancel: { dismiss() }, save: scheduleServiceStop)
+                WorkspaceEditActions(isSaving: VM.isLoading || VM.addingTaskGroup, cancel: { dismiss() }, save: scheduleServiceStop)
             } else {
                 WorkspaceCreateActionBar(cancel: { dismiss() }) {
                     Button(action: scheduleServiceStop) {
                         Label("Schedule", systemImage: "checkmark")
                     }
                     .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
-                    .disabled(VM.isLoading)
+                    .disabled(VM.isLoading || VM.addingTaskGroup)
                 }
             }
         }
     }
 
     func scheduleServiceStop() {
+        guard !VM.addingTaskGroup, VM.taskGroupItems.isEmpty else { return }
         Task {
             if let currentCompany = masterDataManager.currentCompany {
                 do {

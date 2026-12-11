@@ -321,8 +321,14 @@ extension ProductionDataService {
 
         return pushRecurring.id
     }
-    func addNewRecurringServiceStop(companyId:String,recurringServiceStop:RecurringServiceStop) async throws ->(String?){
-        try await FunctionsManager.shared.createFirstRecurringServiceStop(companyId: companyId, recurringServiceStop: recurringServiceStop)
+    func addNewRecurringServiceStop(
+        companyId: String, recurringServiceStop: RecurringServiceStop,
+        taskGroupId: String?, customTasks: [JobTaskGroupItem]
+    ) async throws -> String? {
+        try await FunctionsManager.shared.createFirstRecurringServiceStop(
+            companyId: companyId, recurringServiceStop: recurringServiceStop,
+            taskGroupId: taskGroupId, customTasks: customTasks
+        )
         return recurringServiceStop.id
     }
 //    func addNewRecurringServiceStop(companyId:String,recurringServiceStop:RecurringServiceStop) async throws ->(String?){

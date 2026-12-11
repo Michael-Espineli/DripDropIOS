@@ -108,7 +108,7 @@ private extension SignInView {
             }
 
             NavigationLink {
-                IndustryTypePicker(dataService: dataService)
+                SignUpTypePicker(dataService: dataService)
             } label: {
                 WorkspaceSettingsRow(title: "Sign Up", systemImage: "person.badge.plus")
             }

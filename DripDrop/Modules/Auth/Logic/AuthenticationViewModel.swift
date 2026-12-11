@@ -91,7 +91,8 @@ final class AuthenticationViewModel: ObservableObject{
 
     func signUpWithEmailAndCreateCompany(
         email: String, password: String, firstName: String, lastName: String,
-        company: String, serviceZipCodes: [String], services: [String]
+        company: String, address: Address, websiteURL: String, yelpURL: String,
+        serviceZipCodes: [String], services: [String]
     ) async throws {
         let account: AuthDataResultModel
         if let pending = companySignupAccount, pending.email?.caseInsensitiveCompare(email) == .orderedSame,
@@ -119,6 +120,9 @@ final class AuthenticationViewModel: ObservableObject{
             "ownerId": account.uid,
             "ownerName": "\(firstName) \(lastName)",
             "companyName": company,
+            "address": address.companyCreationFields,
+            "websiteURL": websiteURL,
+            "yelpURL": yelpURL,
             "email": account.email ?? email,
             "phoneNumber": "",
             "zipCodes": serviceZipCodes,

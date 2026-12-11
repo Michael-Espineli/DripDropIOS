@@ -90,7 +90,7 @@ struct ServiceLocationDetailView: View {
     }
         //Variables for use
     @State var showEditSheet:Bool = false
-    @State var showAddSheet:Bool = false
+    @State private var bodyOfWaterLocation: ServiceLocation?
     @State var isLoading:Bool = false
     @State var showLocationSetUp:Bool = false
     @State var scheduleLocationSetUp:Bool = false
@@ -469,16 +469,18 @@ extension ServiceLocationDetailView {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     if VM.bodiesOfWater.count == 0 {
-                        Button(action: {
-                            showAddSheet = true
-                        }, label: {
-                            Label("Add Body", systemImage: "plus.circle.fill")
-                                .font(.caption.weight(.semibold))
-                                .padding(.vertical, 8)
-                                .padding(.horizontal, 10)
-                                .background(Color.poolGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        })
-                        .buttonStyle(.plain)
+                        if masterDataManager.hasCompanyPermission("52") {
+                            Button {
+                                bodyOfWaterLocation = location
+                            } label: {
+                                Label("Add Body", systemImage: "plus.circle.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 10)
+                                    .background(Color.poolGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
 
                         Button(action: {
                             scheduleLocationSetUp.toggle()
@@ -511,15 +513,18 @@ extension ServiceLocationDetailView {
                         })
 
                     } else {
-                        Button(action: {
-                            showAddSheet = true
-                        }, label: {
-                            Image(systemName: "plus")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .padding(10)
-                            .background(Circle().fill(Color.primary.opacity(0.08)))
-                        })
+                        if masterDataManager.hasCompanyPermission("52") {
+                            Button {
+                                bodyOfWaterLocation = location
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.primary)
+                                    .padding(10)
+                                    .background(Circle().fill(Color.primary.opacity(0.08)))
+                            }
+                            .accessibilityLabel("Add Body of Water")
+                        }
 
                         ForEach(VM.bodiesOfWater) { BOW in
                             Button(action: {
@@ -574,14 +579,10 @@ extension ServiceLocationDetailView {
                 .padding(.vertical, 6)
             }
         }
-        .sheet(isPresented: $showAddSheet, onDismiss: {
-            refreshBodiesOfWaterAfterSheet()
-        }, content: {
-            if let location = masterDataManager.selectedServiceLocation {
-                AddBodyOfWaterView(dataService: dataService, serviceLocation: location)
-                    .presentationDetents([.medium, .large])
-            }
-        })
+        .sheet(item: $bodyOfWaterLocation, onDismiss: refreshBodiesOfWaterAfterSheet) { location in
+            AddBodyOfWaterView(dataService: dataService, serviceLocation: location)
+                .presentationDetents([.medium, .large])
+        }
 //        .ddCard()
     }
 
@@ -613,14 +614,12 @@ extension ServiceLocationDetailView {
     private func refreshBodiesOfWaterAfterSheet() {
         Task {
             do {
-                guard let currentCompany = masterDataManager.currentCompany,
-                      let location = masterDataManager.selectedServiceLocation else {
-                    return
-                }
+                guard let currentCompany = masterDataManager.currentCompany else { return }
 
                 let selectedBodyId = VM.selectedBOW?.id
                 try await VM.getAllBodiesOfWaterByServiceLocation(companyId: currentCompany.id, serviceLocation: location)
 
+                guard masterDataManager.selectedServiceLocation?.id == location.id else { return }
                 if let selectedBodyId,
                    let selectedBody = VM.bodiesOfWater.first(where: { $0.id == selectedBodyId }) {
                     VM.selectedBOW = selectedBody

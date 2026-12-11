@@ -73,8 +73,8 @@ final class CreateCompanyViewModel: ObservableObject {
             errorMessage = "Company Name is required."
             return
         }
-        guard address != nil else {
-            errorMessage = "Address is required."
+        guard let address, address.isCompleteCompanyAddress else {
+            errorMessage = "Select a complete company address from the search results."
             return
         }
         guard let user = auth.currentUser else {
@@ -93,13 +93,13 @@ final class CreateCompanyViewModel: ObservableObject {
                 "ownerId": user.uid,
                 "ownerName": dbUser.firstName + " " + dbUser.lastName,
                 "companyName": name,
-                "address": addressDictionary(address), // helper below
+                "address": address.companyCreationFields,
                 "email": email,
                 "phoneNumber": phoneNumber,
                 "zipCodes": parseZipCodes(serviceZipCodes),
                 "services": selectedServices.map { $0.value },
-                "websiteURL": websiteURL,
-                "yelpURL": yelpURL
+                "websiteURL": websiteURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                "yelpURL": yelpURL.trimmingCharacters(in: .whitespacesAndNewlines)
             ]
 
             let callable = functions.httpsCallable("createCompanyAfterSignUp")
@@ -122,18 +122,6 @@ final class CreateCompanyViewModel: ObservableObject {
         }
     }
 
-    // Convert whatever your Address type is to a Firestore-friendly dictionary
-    private func addressDictionary(_ address: Address?) -> [String: Any] {
-        guard let address else { return [:] }
-        // Replace with your actual fields
-        return [
-            "line1": address.streetAddress,
-            "city": address.city,
-            "state": address.state,
-            "postalCode": address.zip,
-        ]
-    }
-
     private func parseZipCodes(_ input: String) -> [String] {
         input.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -150,6 +138,27 @@ final class CreateCompanyViewModel: ObservableObject {
                 print("  [CreateNewCompanyViewModel][updateRecentlySelectedCompany] Error \(error)")
             }
         }
+    }
+}
+
+extension Address {
+    var isCompleteCompanyAddress: Bool {
+        [streetAddress, city, state, zip].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    var companyCreationFields: [String: Any] {
+        [
+            "streetAddress": streetAddress,
+            "line1": streetAddress,
+            "city": city,
+            "state": state,
+            "zipCode": zip,
+            "postalCode": zip,
+            "latitude": latitude,
+            "longitude": longitude,
+        ]
     }
 }
 

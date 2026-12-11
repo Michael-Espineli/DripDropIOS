@@ -324,7 +324,7 @@ struct WorkspaceEditField<Content: View>: View {
 struct WorkspaceFilterChip: View {
     let title: String
     let systemImage: String
-    let count: Int
+    var count: Int? = nil
     let tint: Color
     let isSelected: Bool
 
@@ -333,15 +333,17 @@ struct WorkspaceFilterChip: View {
             Label(title, systemImage: systemImage)
                 .font(.caption.weight(.bold))
 
-            Text(count.formatted())
-                .font(.caption2.weight(.bold))
-                .monospacedDigit()
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(
-                    isSelected ? AnyShapeStyle(Color.white.opacity(0.22)) : AnyShapeStyle(.thinMaterial),
-                    in: Capsule()
-                )
+            if let count {
+                Text(count.formatted())
+                    .font(.caption2.weight(.bold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(
+                        isSelected ? AnyShapeStyle(Color.white.opacity(0.22)) : AnyShapeStyle(.thinMaterial),
+                        in: Capsule()
+                    )
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(isSelected ? .white : tint)
@@ -349,7 +351,7 @@ struct WorkspaceFilterChip: View {
         .padding(.vertical, 9)
         .background(isSelected ? tint : tint.opacity(0.10), in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(count.formatted())")
+        .accessibilityLabel(count.map { "\(title), \($0.formatted())" } ?? title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

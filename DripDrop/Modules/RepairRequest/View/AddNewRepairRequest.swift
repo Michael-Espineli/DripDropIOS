@@ -10,12 +10,14 @@ import SwiftUI
 import Darwin
 
 struct AddNewRepairRequest: View {
+    private enum Field {
+        case description, customerNote
+    }
+
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var model = CameraDataModel()
     @EnvironmentObject var masterDataManager: MasterDataManager
     @EnvironmentObject var dataService: ProductionDataService
 
-    @StateObject var settingsVM = SettingsViewModel(dataService: ProductionDataService())
     @StateObject var VM: AddRepairRequestViewModel
 
     @Binding var isPresented: Bool
@@ -43,34 +45,25 @@ struct AddNewRepairRequest: View {
         self.initialDescription = description
     }
 
-    @FocusState var descriptionField: Bool
+    @FocusState private var focusedField: Field?
 
     var body: some View {
-        ZStack {
-            Color.listColor.ignoresSafeArea()
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
-                    headerCard
-                    customerCard
-                    photosCard
-                    descriptionCard
-                    customerNoteCard
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 96)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                headerCard
+                customerCard
+                photosCard
+                descriptionCard
+                customerNoteCard
             }
-
-            VStack {
-                Spacer()
-                bottomActionBar
-            }
-
-            if VM.screenLoading {
-                loadingOverlay
-            }
+            .padding(14)
+            .disabled(VM.screenLoading)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomActionBar }
+        .interactiveDismissDisabled(VM.screenLoading)
         .navigationTitle("Add Repair Request")
         .navigationBarTitleDisplayMode(.inline)
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {
@@ -114,6 +107,21 @@ struct AddNewRepairRequest: View {
                 }
             }
         }
+    }
+
+    func repairRequestSheetPresentation() -> some View {
+        modifier(RepairRequestSheetPresentation())
+    }
+}
+
+private struct RepairRequestSheetPresentation: ViewModifier {
+    @State private var detent: PresentationDetent = .large
+
+    func body(content: Content) -> some View {
+        content
+            .presentationDetents([.medium, .large], selection: $detent)
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color.listColor)
     }
 }
 
@@ -216,9 +224,7 @@ extension AddNewRepairRequest {
     }
 
     var customerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Request Details", systemImage: "person.text.rectangle")
-
+        WorkspacePanel(title: "Request Details", systemImage: "person.text.rectangle") {
             pickerRow(
                 title: "Customer",
                 value: VM.selectedCustomer.id == "" ? "Select Customer" : "\(VM.selectedCustomer.firstName) \(VM.selectedCustomer.lastName)",
@@ -298,12 +304,12 @@ extension AddNewRepairRequest {
                     RepairRequestEquipmentStatusPicker(
                         status: $VM.selectedEquipmentStatus
                     )
-                    .presentationDetents([.fraction(0.3), .fraction(0.5)])
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Color.listColor)
                 }
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var photosCard: some View {
@@ -323,18 +329,20 @@ extension AddNewRepairRequest {
 
             PhotoContentView(selectedImages: $VM.selectedDripDropPhotos)
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface())
     }
 
     var descriptionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader("Description", systemImage: "text.alignleft")
-
-            Picker("Priority", selection: $VM.issuePriority) {
-                ForEach(JobIssuePriorityLevel.allCases) { priority in
-                    Text(priority.displayName).tag(priority)
+        WorkspacePanel(title: "Description", systemImage: "text.alignleft") {
+            WorkspaceEditField(title: "Priority") {
+                Picker("Priority", selection: $VM.issuePriority) {
+                    ForEach(JobIssuePriorityLevel.allCases) { priority in
+                        Text(priority.displayName).tag(priority)
+                    }
                 }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             TextField(
@@ -345,19 +353,13 @@ extension AddNewRepairRequest {
             .font(.subheadline)
             .lineLimit(5, reservesSpace: true)
             .submitLabel(.return)
-            .focused($descriptionField)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
+            .focused($focusedField, equals: .description)
+            .modifier(WorkspaceInputSurface())
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     var customerNoteCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader("Customer Note", systemImage: "text.bubble")
-
+        WorkspacePanel(title: "Customer Note", systemImage: "text.bubble") {
             Picker("Audience", selection: $VM.customerNoteAudience) {
                 ForEach(CustomerNoteAudience.allCases) { audience in
                     Label(audience.title, systemImage: audience.systemImage)
@@ -374,11 +376,9 @@ extension AddNewRepairRequest {
             .font(.subheadline)
             .lineLimit(4, reservesSpace: true)
             .submitLabel(.return)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .focused($focusedField, equals: .customerNote)
+            .modifier(WorkspaceInputSurface())
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -387,86 +387,27 @@ extension AddNewRepairRequest {
 extension AddNewRepairRequest {
 
     var bottomActionBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.35)
-
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        WorkspaceCreateActionBar(cancel: VM.screenLoading ? nil : { dismiss() }) {
+            Button {
+                if focusedField != nil {
+                    focusedField = nil
+                } else {
+                    submitRepairRequest()
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    if descriptionField {
-                        descriptionField = false
-                    } else {
-                        submitRepairRequest()
-                    }
-                } label: {
+            } label: {
+                if VM.screenLoading {
                     HStack(spacing: 8) {
-                        if VM.screenLoading {
-                            ProgressView()
-                                .tint(.white)
-                        } else if descriptionField {
-                            Image(systemName: "keyboard.chevron.compact.down")
-                        } else {
-                            Image(systemName: "checkmark")
-                        }
-
-                        Text(primaryActionTitle)
+                        ProgressView().tint(.white)
+                        Text("Submitting…")
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        VM.screenLoading ? Color.blue.opacity(0.65) : Color.blue,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
+                } else if focusedField != nil {
+                    Label("Done", systemImage: "keyboard.chevron.compact.down")
+                } else {
+                    Label("Submit", systemImage: "checkmark")
                 }
-                .buttonStyle(.plain)
-                .disabled(VM.screenLoading)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            .background(.regularMaterial)
-        }
-    }
-
-    var primaryActionTitle: String {
-        if VM.screenLoading {
-            return "Submitting"
-        }
-
-        if descriptionField {
-            return "Done"
-        }
-
-        return "Submit"
-    }
-
-    var loadingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.12)
-                .ignoresSafeArea()
-
-            VStack(spacing: 12) {
-                ProgressView()
-
-                Text("Submitting request...")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+            .disabled(VM.screenLoading)
         }
     }
 }
@@ -587,12 +528,8 @@ private struct RepairRequestEquipmentStatusPicker: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Equipment Status")
-                            .font(.title3.weight(.semibold))
-
-                        Text("Choose the status to save with this request.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        WorkspaceSectionHeading(title: "Equipment Status", systemImage: "gauge.with.dots.needle.33percent")
+                            .accessibilityAddTraits(.isHeader)
                     }
 
                     Spacer()
@@ -607,9 +544,9 @@ private struct RepairRequestEquipmentStatusPicker: View {
                             .background(.thinMaterial, in: Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
                 }
-                .padding(16)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .modifier(WorkspacePanelSurface())
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 10) {
@@ -634,6 +571,7 @@ private struct RepairRequestEquipmentStatusPicker: View {
             }
             .padding(14)
         }
+        .environment(\.workspaceUsesRaisedPanels, true)
     }
 
     func statusRow(title: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -660,10 +598,10 @@ private struct RepairRequestEquipmentStatusPicker: View {
                         .foregroundStyle(Color.poolGreen)
                 }
             }
-            .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .modifier(WorkspacePanelSurface())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     func statusIcon(for status: EquipmentStatus) -> String {
