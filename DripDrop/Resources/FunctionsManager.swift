@@ -554,6 +554,49 @@ func sendJobEstimate(companyId:String, jobId:String) async throws {
     }
 }
 
+    struct FieldAgreementWorkflow {
+        struct Template: Identifiable {
+            let id: String
+            let name: String
+        }
+
+        let agreementId: String
+        let canCreate: Bool
+        let canSend: Bool
+        let hasPrice: Bool
+        let oneTime: Bool
+        let templates: [Template]
+    }
+
+    func fieldAgreementWorkflow(
+        companyId: String,
+        stopId: String,
+        templateId: String? = nil,
+        serviceCadence: String = "weekly"
+    ) async throws -> FieldAgreementWorkflow {
+        var payload = ["companyId": companyId, "serviceStopId": stopId, "action": "load"]
+        if let templateId {
+            payload["action"] = "create"
+            payload["templateId"] = templateId
+            payload["serviceCadence"] = serviceCadence
+        }
+        let result = try await functions.httpsCallable("manageFieldServiceAgreement").call(payload)
+        guard let data = result.data as? [String: Any], let id = data["agreementId"] as? String else {
+            throw FireBaseRead.unableToRead
+        }
+        return FieldAgreementWorkflow(
+            agreementId: id,
+            canCreate: data["canCreate"] as? Bool == true,
+            canSend: data["canSend"] as? Bool == true,
+            hasPrice: data["hasPrice"] as? Bool == true,
+            oneTime: data["oneTime"] as? Bool == true,
+            templates: (data["templates"] as? [[String: String]] ?? []).compactMap { template in
+                guard let id = template["id"], let name = template["name"] else { return nil }
+                return FieldAgreementWorkflow.Template(id: id, name: name)
+            }
+        )
+    }
+
     // MARK: sendServiceAgreement
     func sendServiceAgreement(
         companyId: String,

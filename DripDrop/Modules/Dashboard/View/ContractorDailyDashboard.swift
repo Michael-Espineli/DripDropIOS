@@ -28,7 +28,7 @@ struct ContractorDailyDashboard: View {
     
     @State var showRepairSheet:Bool = false
     @State var showNewServiceStop:Bool = false
-    @State var showMilage:Bool = false
+    @State private var editingMileage = false
     
     @State var enableReorder:Bool = false
     @State var enableMove:Bool = false
@@ -37,10 +37,6 @@ struct ContractorDailyDashboard: View {
     @State var recievdJobId:String? = nil
     @State var isLoading : Bool = false
 
-    @State var startMilage : String = "0"
-    @State var endMilage : String = "0"
-    
-    @State var startTime : Date = Date()
     @State var stopList:[ServiceStop] = []
     @State var selectedStopList:[ServiceStop] = []
 
@@ -84,16 +80,7 @@ struct ContractorDailyDashboard: View {
                     }, content: { person in
                         Text("\(person.id)")
                     })
-                Text("")
-//                    .sheet(isPresented: $showMilage, onDismiss: {
-//
-//                    }, content: {
-//                        startMilageView
-//                            .presentationDetents([.fraction(0.3),.fraction(0.4)])
-//                    })
-                    .sheet(isPresented: $showMilage, content: {
-                        startMilageView
-                    })
+
             }
         }
         .navigationTitle("Contractor Dash")
@@ -107,34 +94,19 @@ struct ContractorDailyDashboard: View {
                 }
             }
         }
-        .task{
+        .task(id: selectedDate) {
             if let company = masterDataManager.currentCompany, let user = masterDataManager.user {
-                do {
-                    
-//                    try await VM.initalLoad(companyId: company.id, user: user, date:selectedDate)
-                    startTime = VM.activeRoute?.startTime ?? Date()
-                    startMilage = String(VM.activeRoute?.startMilage ?? 0)
-                    masterDataManager.selectedActiveRoute = VM.activeRoute
-                } catch {
-                    print(error)
-                }
+                VM.start(companyId: company.id, user: user, date: selectedDate)
             }
         }
-
-        .onChange(of: selectedDate, perform: { date in
-            Task{
-                if let company = masterDataManager.currentCompany, let user = masterDataManager.user {
-                    do {
-//                        try await VM.initalLoad(companyId: company.id, user: user,date:date)
-                        startTime = VM.startTime ?? Date()
-                    } catch {
-                        print("\(error)")
-                    }
-                 }
-            }
-        })
-         
+        .onDisappear { VM.stop() }
+        .sheet(isPresented: $VM.showMilage) {
+            mileageSheet
+                .alert(VM.alertMessage, isPresented: $VM.showAlert) { Button("OK", role: .cancel) {} }
+        }
+        .alert(VM.alertMessage, isPresented: $VM.showAlert) { Button("OK", role: .cancel) {} }
     }
+
     func getColor(status:String)->Color{
         switch status {
         case "In Progress":
@@ -449,14 +421,14 @@ extension ContractorDailyDashboard {
                             .foregroundColor(Color.reverseFontText)
 
                         Button(action: {
-                            showMilage.toggle()
+                            openMileage(editing: true)
                         }, label: {
                             Image(systemName: "square.and.pencil")
                                 .modifier(BlueButtonModifier())
                         })
                     } else {
                         Button(action: {
-                            showMilage.toggle()
+                            openMileage(editing: true)
                         }, label: {
                             Text("Add Distance")
                         })
@@ -468,8 +440,7 @@ extension ContractorDailyDashboard {
                     .foregroundColor(Color.reverseFontText)
                     .bold()
                 Button(action: {
-                    showMilage.toggle()
-//                    idItem = IdInfo(id: "Hello", internalId: "")
+                    handleRouteAction()
                 }, label: {
                     if VM.activeRoute?.status == .didNotStart {
                         Text("Start !")
@@ -482,9 +453,17 @@ extension ContractorDailyDashboard {
                 })
 
                 
+                if let route = VM.activeRoute {
+                    Button("Vehicle & Mileage") { openMileage(editing: true) }
+                    if route.status != .didNotStart && !route.needsReopening &&
+                        !VM.shouldPromptForRouteMileage(for: masterDataManager.companyUser?.workerType) {
+                        Button("Finish with Mileage") { openMileage(editing: false) }
+                    }
+                }
+
                 Spacer()
                 //Map
-                if let activeRoute = masterDataManager.selectedActiveRoute {
+                if let activeRoute = VM.activeRoute {
                         NavigationLink(value: Route.routeOverview(route: activeRoute,dataService: dataService), label: {
                         Image(systemName: "map")
                                 .modifier(BlueButtonModifier())
@@ -593,114 +572,74 @@ extension ContractorDailyDashboard {
         )
         .padding(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 8))
     }
-    var startMilageView: some View {
-        VStack{
-            Spacer()
-            VStack{
-                HStack{
-                    Text("Start Milage: ")
-                    if VM.activeRoute?.startMilage == nil {
-                        TextField(text: $startMilage, prompt: Text("Milage"), label: {
-                            Text("Milage: ")
-                        })
-                        .keyboardType(.decimalPad)
-                        .modifier(TextFieldModifier())
-                    } else {
-                        Text("\(startMilage)")
-                    }
-                    Spacer()
-                }
-                HStack{
-                    Text("End Milage: ")
-                    if VM.activeRoute?.endMilage == nil || VM.activeRoute?.endMilage == 0 {
-                        TextField(text: $endMilage, prompt: Text("Milage"), label: {
-                            Text("Milage: ")
-                        })
-                        .keyboardType(.decimalPad)
-                        .modifier(TextFieldModifier())
-                    } else {
-                        Text("\(endMilage)")
-                    }
-                    Spacer()
-                }
-                HStack{
-                    Button(action: {
-                        if startMilage != "0" {
-                            if let company = masterDataManager.currentCompany,
-                               let activeRoute = VM.activeRoute {
-                                startTime = Date()
-                                VM.updateActiveRoute(
-                                    companyId: company.id,
-                                    activeRoute: activeRoute,
-                                    name: activeRoute.name,
-                                    date: activeRoute.date,
-                                    serviceStopsIds: activeRoute.serviceStopsIds,
-                                    startTime: Date(),
-                                    endTime: nil,
-                                    startMilage:startMilage,
-                                    endMilage:nil,
-                                    techId: activeRoute.techId,
-                                    techName: activeRoute.techName,
-                                    traineeId: activeRoute.traineeId,
-                                    traineeName: activeRoute.traineeName,
-                                    durationSeconds: activeRoute.durationMin,
-                                    distanceMiles: activeRoute.distanceMiles,
-                                    status: .inProgress,
-                                    vehical: VM.selectedVehical
-                                )
-                                showMilage = false
-                            } else {
-                                print("Error in Updating Route")
-                            }
-                        } else {
-                            print("Milage is 0")
-                        }
-                    },
-                           label: {
-                        Text("Start Route")
-                    })
-                    .modifier(BlueButtonModifier())
+    private func openMileage(editing: Bool) {
+        guard let route = VM.activeRoute else { return }
+        editingMileage = editing
+        VM.prepareRouteMileage(route)
+        VM.showMilage = true
+    }
 
-                    Spacer()
-                    Button(action: {
-                        if endMilage != "0" {
-                            if let company = masterDataManager.currentCompany,
-                               let activeRoute = VM.activeRoute {
-                                VM.updateActiveRoute(companyId: company.id,
-                                                     activeRoute: activeRoute,
-                                                     name: activeRoute.name,
-                                                     date: activeRoute.date,
-                                                     serviceStopsIds: activeRoute.serviceStopsIds,
-                                                     startTime: activeRoute.startTime ?? Date(),
-                                                     endTime: Date(),
-                                                     startMilage: String(activeRoute.startMilage ?? 0),
-                                                     endMilage:endMilage,
-                                                     techId: activeRoute.techId,
-                                                     techName: activeRoute.techName,
-                                                     traineeId: activeRoute.traineeId,
-                                                     traineeName: activeRoute.traineeName,
-                                                     durationSeconds: activeRoute.durationMin,
-                                                     distanceMiles: activeRoute.distanceMiles,
-                                                     status: .inProgress,
-                                                     vehical: VM.selectedVehical)
-                                showMilage = false
-                                print("Succesffully got end Milage")
-                            } else {
-                                print("Error in Updating Route")
-                            }
-                        } else {
-                            print("Milage is 0")
+    private func handleRouteAction() {
+        guard let route = VM.activeRoute else { return }
+        if route.needsReopening || VM.shouldPromptForRouteMileage(for: masterDataManager.companyUser?.workerType) {
+            openMileage(editing: route.needsReopening)
+        } else if route.status == .didNotStart {
+            VM.startActiveRoute(companyId: masterDataManager.currentCompany?.id, companyName: masterDataManager.currentCompany?.name,
+                                user: masterDataManager.user, showMileageSheet: false)
+        } else {
+            saveMileage(route, starting: false, finishing: true, includeReadings: false, includeVehicle: false)
+        }
+    }
+
+    private var mileageSheet: some View {
+        NavigationStack {
+            Form {
+                if let route = VM.activeRoute {
+                    let starting = route.status == .didNotStart && !editingMileage
+                    let finishing = !starting && !editingMileage
+                    let required = finishing && VM.requiresRouteMileage(for: masterDataManager.companyUser?.workerType)
+                    RouteVehicleField(viewModel: VM, route: route, dataService: dataService)
+                    RouteMileageEntryFields(
+                        start: $VM.inputStartMilage,
+                        end: $VM.inputEndMilage,
+                        includeEnd: finishing || route.needsReopening,
+                        required: required,
+                        isSaving: VM.isChangingRouteState,
+                        submitTitle: starting ? "Start Route" : finishing ? "Finish Route" : "Save Mileage",
+                        allowsEmpty: VM.selectedRouteVehicle != nil
+                    ) { saveMileage(route, starting: starting, finishing: finishing, includeReadings: true) }
+                    if !editingMileage && !required {
+                        Button("Continue Without Mileage") {
+                            saveMileage(route, starting: starting, finishing: finishing, includeReadings: false)
                         }
-                    },
-                           label: {
-                        Text("End Route")
-                    })
-                    .modifier(DismissButtonModifier())
+                        .disabled(VM.isChangingRouteState)
+                    }
                 }
             }
-            Spacer()
+            .navigationTitle("Vehicle & Mileage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { VM.showMilage = false }
+                }
+            }
         }
-        .padding(20)
+    }
+
+    private func saveMileage(_ route: ActiveRoute, starting: Bool, finishing: Bool, includeReadings: Bool, includeVehicle: Bool = true) {
+        let company = masterDataManager.currentCompany
+        let user = masterDataManager.user
+        if starting {
+            VM.startRouteWithMileage(companyId: company?.id, companyName: company?.name, user: user,
+                                     route: route, includeReadings: includeReadings)
+        } else {
+            Task {
+                if await VM.saveRouteMileage(companyId: company?.id, companyName: company?.name, user: user,
+                                             route: route, finish: finishing, includeReadings: includeReadings, includeVehicle: includeVehicle) {
+                    VM.showMilage = false
+                }
+            }
+        }
     }
 
     var listOfStops: some View {

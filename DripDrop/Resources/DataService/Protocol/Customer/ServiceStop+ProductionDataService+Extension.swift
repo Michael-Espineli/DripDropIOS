@@ -354,6 +354,20 @@ extension ProductionDataService {
         print("[ProductionDataService][getAllServiceStopsByDayAndTech] decodedStops: \(serviceStops.count)")
         return serviceStops
     }
+    func getInitialSurveys(companyId: String, locationId: String, customerId: String) async throws -> [ServiceStop] {
+        let snapshot = try await serviceStopCollection(companyId: companyId)
+            .whereField(ServiceStop.CodingKeys.serviceLocationId.rawValue, isEqualTo: locationId)
+            .getDocuments()
+        return snapshot.documents.compactMap { document -> ServiceStop? in
+            guard var stop = try? document.data(as: ServiceStop.self),
+                  stop.customerId.isEmpty || stop.customerId == customerId,
+                  stop.fieldSurvey != nil || stop.resolvedCategory == .serviceAgreementEstimate else { return nil }
+            stop.id = document.documentID
+            return stop
+        }
+        .sorted { $0.serviceDate > $1.serviceDate }
+    }
+
     func getServiceStopByServiceLocationId(companyId: String, serviceLocationId: String) async throws -> [ServiceStop] {
         let calendar = Calendar.current
         let components = calendar.dateComponents([.year, .month, .day], from: Date())

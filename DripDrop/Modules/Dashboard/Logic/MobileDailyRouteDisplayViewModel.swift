@@ -214,9 +214,14 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
     @Published var startTime: Date = Date()
     @Published var endTime: Date = Date()
 
-    @Published var showVehicalPicker: Bool = false
-    @Published var selectedVehical: Vehical = Vehical(id: "", nickName: "", vehicalType: .truck, year: "", make: "", model: "", color: "", plate: "", datePurchased: Date(), miles: 1, status: .active)
-    
+    @Published private(set) var selectedRouteVehicle: RouteVehicleOption?
+    @Published private(set) var routeVehicleChoices: RouteVehicleChoices?
+    @Published private(set) var routeVehicleError: String?
+    private(set) var mileageDraftCompanyId: String?
+    private var mileageDraftRouteId: String?
+    private var lastSuggestedMileage = ""
+    private var routeVehicleRequest = UUID()
+
     @Published private(set) var shoppingListCount: Int? = nil
 
     
@@ -227,10 +232,6 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
     @Published private(set) var endMilage: Double = 0
     @Published var inputStartMilage: String = ""
     @Published var inputEndMilage: String = ""
-    
-    var selectedVehicleIsPersonal: Bool {
-        selectedVehical.id.hasPrefix("personal:")
-    }
     
     // Cached context for background uploads
     private var cachedCompanyId: String?
@@ -331,121 +332,7 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
             self.recentActiveRoutes = []
         }
     }
-    func updateVehicalMilage(companyId:String,vehicalId:String,miles:Double) async throws {
-        try await dataService.updateVehicalMilage(companyId: companyId, vehicalId: vehicalId, miles: miles)
-    }
-    
-    func updateActiveRoute(
-        companyId:String,
-        activeRoute:ActiveRoute,
-        name: String,
-        date: Date,
-        serviceStopsIds: [String],
-        startTime: Date?,
-        endTime: Date?,
-        startMilage:String?,
-        endMilage:String?,
-        techId: String,
-        techName: String,
-        traineeId: String?,
-        traineeName: String?,
-        durationSeconds: Int,
-        distanceMiles: Double,
-        status: ActiveRouteStatus,
-        vehical: Vehical
-    ) {
-        print("startTime")
-        print(fullDateAndTime(date: startTime))
-        print("endTime")
-        print(fullDateAndTime(date: endTime))
 
-        print("Updating Active Route")
-        if activeRoute.name != name {
-            dataService.updateActiveRouteName(companyId: companyId, activeRouteId: activeRoute.id, name: name)
-        } else {
-            print("Did not update name, it is the same")
-        }
-        if activeRoute.date != date {
-            dataService.updateActiveRouteDate(companyId: companyId, activeRouteId: activeRoute.id, date: date)
-        } else {
-            print("Did not update date, it is the same")
-        }
-        if startTime != activeRoute.startTime {
-            if let startTime {
-                print("Updaing Start Time")
-                dataService.updateActiveRouteStartTime(companyId: companyId, activeRouteId: activeRoute.id, startTime: startTime)
-            }
-        } else {
-            print("Did not update startTime, it is the same")
-        }
-        if activeRoute.endTime != endTime {
-            if let time = endTime{
-                if let endTime {
-                    dataService.updateActiveRouteEndTime(companyId: companyId, activeRouteId: activeRoute.id, endTime: endTime)
-                }
-            } else {
-                print("End Time is Nil")
-            }
-        } else {
-            print("Did not update endTime, it is the same")
-        }
-        if let milage = Double(startMilage ?? "0") {
-            
-            if activeRoute.startMilage != milage {
-                print("Updaing Start Milage")
-                
-                dataService.updateActiveRouteStartMilage(companyId: companyId, activeRouteId: activeRoute.id, startMilage: milage)
-            } else {
-                print("Start Milage is Nil")
-            }
-        } else {
-            print("Did not update startMilage, it is the same")
-        }
-        
-        if let milage = Double(endMilage ?? "0") {
-            print("Updating End Milage")
-            
-            if activeRoute.endMilage != milage {
-                print("End Milage is Different")
-                
-                dataService.updateActiveRouteEndMilage(companyId: companyId, activeRouteId: activeRoute.id, endMilage: milage)
-            }
-            else {
-                print("End Mialge is Nil")
-            }
-        } else {
-            print("Did not update endMilage, it is the same")
-        }
-        if let start = Double(startMilage ?? "0"), let end = Double(endMilage ?? "0") {
-            let distance = end - start
-            if distance != activeRoute.distanceMiles {
-                dataService.updateActiveRouteDistnace(companyId: companyId, activeRouteId: activeRoute.id, distance: distance)
-            }
-        }
-        
-        if let start = startTime, let end = endTime {
-            let duration = minBetween(start: start, end: end)
-            
-            if duration != activeRoute.durationMin {
-                dataService.updateActiveRouteDuration(companyId: companyId, activeRouteId: activeRoute.id, duration: duration)
-            }
-        }
-        if activeRoute.status != status {
-            dataService.updateActiveRouteStatus(companyId: companyId, activeRouteId: activeRoute.id, status: status)
-        } else {
-            print("Did not update status, it is the same")
-        }
-        if vehical.id != activeRoute.vehicalId {
-            dataService.updateActiveRouteCompanyFleetVehicle(companyId: companyId, activeRouteId: activeRoute.id, vehical: vehical)
-        }else {
-            print("Did not update status, it is the same")
-        }
-        
-    }
-    
-
-    
-//    Works well on start but not on day change
     func start(
         companyId: String,
         user: DBUser,
@@ -481,9 +368,6 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         ) { [weak self] route in
             guard let self else { return }
             self.activeRoute = route
-            if let route {
-                self.loadSelectedVehicleForActiveRoute(companyId: companyId, activeRoute: route)
-            }
             print("")
             print("[MobileDailyRouteDisplayViewModel][start] Active Route Listener:", route?.id ?? "nil")
             self.refreshRoutePresentationFromCurrentState()
@@ -869,7 +753,8 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         companyName: String?,
         user: DBUser?,
         route: ActiveRoute,
-        showMileageSheet: Bool = false
+        showMileageSheet: Bool = false,
+        mileageFields: [String: Any]? = nil
     ) {
         guard let companyId, let companyName, let user,
               !route.id.isEmpty, !isChangingRouteState else { return }
@@ -882,11 +767,16 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         Task {
             defer { isChangingRouteState = false }
             do {
-                let savedRoute = try await dataService.startOrResumeActiveRoute(
-                    companyId: companyId,
-                    activeRouteId: route.id,
-                    startTime: Date()
-                )
+                let savedRoute: ActiveRoute
+                if let mileageFields {
+                    savedRoute = try await writeRouteMileage(companyId: companyId, route: route, action: "start", fields: mileageFields)
+                } else {
+                    savedRoute = try await dataService.startOrResumeActiveRoute(
+                        companyId: companyId,
+                        activeRouteId: route.id,
+                        startTime: Date()
+                    )
+                }
                 // A response from a previously selected day/company must not
                 // replace the route now on screen or restart its tracking.
                 guard activeRoute?.id == selectedRouteId,
@@ -899,7 +789,10 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
                 inputEndMilage = ""
                 showEndMilage = false
                 if showMileageSheet && savedRoute.startMilage == nil {
+                    prepareRouteMileage(savedRoute)
                     showMilage = true
+                } else if mileageFields != nil {
+                    showMilage = false
                 }
                 routeLocationManager.startTracking()
                 Task {
@@ -958,102 +851,109 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         routeLocationManager.requestAlwaysAuthorization()
     }
     
-    private func personalVehicleForCurrentUser(withMiles miles: Double? = nil) -> PersonalVehicle? {
-        guard var personalVehicle = currentCompanyUser?.personalVehicle else { return nil }
-        
-        if let miles {
-            personalVehicle.miles = miles
-        }
-        
-        return personalVehicle
-    }
-    
-    private func loadSelectedVehicleForActiveRoute(companyId: String, activeRoute: ActiveRoute) {
-        if activeRoute.vehicleSource == "Personal",
-           let personalVehicle = activeRoute.personalVehicle,
-           let ownerId = activeRoute.personalVehicleOwnerId ?? currentCompanyUser?.userId {
-            selectedVehical = personalVehicle.asVehical(ownerId: ownerId)
-            return
-        }
-        
-        guard !activeRoute.vehicalId.isEmpty else { return }
-        
-        Task {
-            do {
-                let vehicle = try await dataService.getVehical(companyId: companyId, vehicalId: activeRoute.vehicalId)
-                await MainActor.run {
-                    self.selectedVehical = vehicle
-                }
-            } catch {
-                print("[MobileDailyRouteDisplayViewModel][loadSelectedVehicleForActiveRoute] \(error)")
-            }
-        }
-    }
-    
-    private func updateActiveRouteSelectedVehicle(companyId: String, activeRouteId: String, miles: Double? = nil) {
-        guard !selectedVehical.id.isEmpty else { return }
-        
-        if selectedVehicleIsPersonal {
-            if let personalVehicle = personalVehicleForCurrentUser(withMiles: miles),
-               let ownerId = currentCompanyUser?.userId {
-                dataService.updateActiveRoutePersonalVehicle(
-                    companyId: companyId,
-                    activeRouteId: activeRouteId,
-                    ownerId: ownerId,
-                    personalVehicle: personalVehicle
-                )
-            }
-            return
-        }
-        
-        dataService.updateActiveRouteCompanyFleetVehicle(
-            companyId: companyId,
-            activeRouteId: activeRouteId,
-            vehical: selectedVehical
-        )
-    }
-    
-    private func updateSelectedCompanyFleetMileage(companyId: String, miles: Double) {
-        guard !selectedVehical.id.isEmpty,
-              !selectedVehicleIsPersonal
-        else { return }
-        
-        Task {
-            do {
-                try await dataService.updateVehicalMilage(companyId: companyId, vehicalId: selectedVehical.id, miles: miles)
-            } catch {
-                print(error)
-            }
-        }
-    }
-
-    func attachSelectedRouteVehicle(companyId: String?, routeId: String) async {
-        guard let companyId, activeRoute?.id == routeId, !isChangingRouteState else { return }
-        isChangingRouteState = true
-        defer { isChangingRouteState = false }
-        updateActiveRouteSelectedVehicle(companyId: companyId, activeRouteId: routeId)
-        do {
-            try await Firestore.firestore().waitForPendingWrites()
-        } catch {
-            alertMessage = error.userFacingMessage
-            showAlert = true
-        }
-    }
-
-    func updateRouteStartMilage(companyId: String?){
-        print("  [MobileDailyRouteDisplayViewModel][updateRouteStartMilage]")
-        guard let companyId else {return}
-        guard let activeRoute else {return}
-        guard let milage = Double(inputStartMilage) else {return}
-        //Update Route
-        dataService.updateActiveRouteStartMilage(companyId: companyId, activeRouteId: activeRoute.id, startMilage: milage)
-        updateActiveRouteSelectedVehicle(companyId: companyId, activeRouteId: activeRoute.id, miles: milage)
-        updateSelectedCompanyFleetMileage(companyId: companyId, miles: milage)
-    }
-    
     func prepareRouteMileage(_ route: ActiveRoute) {
+        mileageDraftCompanyId = cachedCompanyId
+        mileageDraftRouteId = route.id
         inputStartMilage = route.startMilage.map { String($0) } ?? ""
         inputEndMilage = route.endMilage.map { String($0) } ?? ""
+        selectedRouteVehicle = nil
+        lastSuggestedMileage = ""
+        routeVehicleChoices = nil
+        routeVehicleError = nil
+        routeVehicleRequest = UUID()
+        Task { await loadRouteVehicles(route) }
+    }
+
+    func loadRouteVehicles(_ route: ActiveRoute, selectPersonal: Bool = false) async {
+        guard let companyId = mileageDraftCompanyId, cachedCompanyId == companyId, mileageDraftRouteId == route.id else { return }
+        let request = UUID()
+        routeVehicleRequest = request
+        routeVehicleError = nil
+        do {
+            let fields = try await FunctionsManager.shared.technicianWorkflow("updateRouteMileage", payload: [
+                "companyId": companyId, "routeId": route.id, "action": "vehicles",
+                "timeZone": TimeZone.current.identifier
+            ])
+            let choices = try JSONDecoder().decode(RouteVehicleChoices.self, from: JSONSerialization.data(withJSONObject: fields))
+            guard routeVehicleRequest == request, cachedCompanyId == companyId else { return }
+            routeVehicleChoices = choices
+            let selected = selectPersonal && choices.personalAllowed && !choices.selectionLocked ? "personal"
+                : selectedRouteVehicle?.selection ?? route.routeVehicleSelection
+            let option = selected == "none" && !choices.selectionLocked
+                ? RouteVehicleOption.noVehicle : choices.options.first { $0.selection == selected }
+            selectRouteVehicle(option, for: route)
+        } catch {
+            guard routeVehicleRequest == request, cachedCompanyId == companyId else { return }
+            routeVehicleError = error.userFacingMessage
+        }
+    }
+
+    func selectRouteVehicle(_ option: RouteVehicleOption?, for route: ActiveRoute) {
+        guard mileageDraftRouteId == route.id, mileageDraftCompanyId == cachedCompanyId else { return }
+        selectedRouteVehicle = option
+        if route.startMilage == nil && (inputStartMilage.isEmpty || inputStartMilage == lastSuggestedMileage) {
+            lastSuggestedMileage = option?.previousMileage.map { String($0) } ?? ""
+            inputStartMilage = lastSuggestedMileage
+        }
+    }
+
+    func startRouteWithMileage(companyId: String?, companyName: String?, user: DBUser?, route: ActiveRoute, includeReadings: Bool) {
+        guard activeRoute?.id == route.id, mileageDraftRouteId == route.id, mileageDraftCompanyId == companyId else { return }
+        if route.status != .didNotStart {
+            Task {
+                if await saveRouteMileage(companyId: companyId, companyName: companyName, user: user, route: route,
+                                          finish: false, includeReadings: includeReadings) {
+                    showMilage = false
+                }
+            }
+            return
+        }
+        activateRoute(companyId: companyId, companyName: companyName, user: user, route: route,
+                      mileageFields: mileageFields(route, includeReadings: includeReadings, includeVehicle: true))
+    }
+
+    private func mileageFields(_ route: ActiveRoute, includeReadings: Bool, includeVehicle: Bool) -> [String: Any] {
+        guard mileageDraftRouteId == route.id, mileageDraftCompanyId == cachedCompanyId else { return [:] }
+        var fields: [String: Any] = [:]
+        if includeReadings {
+            if let start = Double(inputStartMilage), start != route.startMilage { fields["startMileage"] = start }
+            if let end = Double(inputEndMilage), end != route.endMilage { fields["endMileage"] = end }
+        }
+        if includeVehicle, let option = selectedRouteVehicle, option.selection != (route.routeVehicleSelection.isEmpty ? "none" : route.routeVehicleSelection) {
+            fields["vehicleSelection"] = option.selection
+        }
+        return fields
+    }
+
+    private func writeRouteMileage(companyId: String, route: ActiveRoute, action: String, fields: [String: Any]) async throws -> ActiveRoute {
+        var payload = fields
+        payload["companyId"] = companyId
+        payload["routeId"] = route.id
+        payload["action"] = action
+        payload["timeZone"] = TimeZone.current.identifier
+        let result = try await FunctionsManager.shared.technicianWorkflow("updateRouteMileage", payload: payload)
+        guard let values = result["route"] as? [String: Any] else { throw FireBaseRead.unableToRead }
+        var saved = route
+        saved.status = ActiveRouteStatus(rawValue: values["status"] as? String ?? "") ?? route.status
+        saved.startMilage = (values["startMilage"] ?? values["startMileage"]) as? Double
+        saved.endMilage = (values["endMilage"] ?? values["endMileage"]) as? Double
+        saved.distanceMiles = (values["distanceMiles"] ?? values["distance"]) as? Double ?? route.distanceMiles
+        if let started = values["startTime"] as? Double { saved.startTime = Date(timeIntervalSince1970: started / 1000) }
+        if let ended = values["endTime"] as? Double { saved.endTime = Date(timeIntervalSince1970: ended / 1000) }
+        saved.vehicalId = values["vehicalId"] as? String ?? route.vehicalId
+        saved.vehicleSource = values["vehicleSource"] as? String
+        saved.vehicleLabel = values["vehicleLabel"] as? String
+        saved.personalVehicleOwnerId = values["personalVehicleOwnerId"] as? String
+        saved.vehiclePlate = values["vehiclePlate"] as? String
+        saved.vehicleKind = values["vehicleKind"] as? String
+        saved.vehicleMake = values["vehicleMake"] as? String
+        saved.vehicleModel = values["vehicleModel"] as? String
+        if let vehicle = values["personalVehicle"] as? [String: Any] {
+            saved.personalVehicle = try? JSONDecoder().decode(PersonalVehicle.self, from: JSONSerialization.data(withJSONObject: vehicle))
+        } else if values["personalVehicle"] is NSNull {
+            saved.personalVehicle = nil
+        }
+        return saved
     }
 
     func saveRouteMileage(
@@ -1062,32 +962,17 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         user: DBUser?,
         route: ActiveRoute,
         finish: Bool,
-        includeReadings: Bool = true
+        includeReadings: Bool = true,
+        includeVehicle: Bool = true
     ) async -> Bool {
         guard let companyId, let user, !isChangingRouteState else { return false }
         let isSelectedRoute = route.id == activeRoute?.id
         isChangingRouteState = true
         defer { isChangingRouteState = false }
         do {
-            var fields: [String: Any] = [
-                "companyId": companyId, "routeId": route.id,
-                "action": finish ? "finish" : "mileage",
-                "timeZone": TimeZone.current.identifier
-            ]
-            if includeReadings {
-                if let start = Double(inputStartMilage), start != route.startMilage { fields["startMileage"] = start }
-                if let end = Double(inputEndMilage), end != route.endMilage { fields["endMileage"] = end }
-            }
-            let result = try await FunctionsManager.shared.technicianWorkflow("updateRouteMileage", payload: fields)
-            guard let values = result["route"] as? [String: Any] else { throw FireBaseRead.unableToRead }
+            let fields = mileageFields(route, includeReadings: includeReadings, includeVehicle: includeVehicle)
+            let saved = try await writeRouteMileage(companyId: companyId, route: route, action: finish ? "finish" : "mileage", fields: fields)
             guard cachedCompanyId == companyId, cachedUser?.id == user.id else { return true }
-
-            var saved = route
-            saved.status = ActiveRouteStatus(rawValue: values["status"] as? String ?? "") ?? route.status
-            saved.startMilage = (values["startMilage"] ?? values["startMileage"]) as? Double
-            saved.endMilage = (values["endMilage"] ?? values["endMileage"]) as? Double
-            saved.distanceMiles = values["distanceMiles"] as? Double ?? route.distanceMiles
-            if let ended = values["endTime"] as? Double { saved.endTime = Date(timeIntervalSince1970: ended / 1000) }
 
             recentActiveRoutes = recentActiveRoutes.map { $0.id == saved.id ? saved : $0 }
             previousRoutesNeedingReview = previousRoutesNeedingReview.filter { $0.id != saved.id || saved.endTime == nil }

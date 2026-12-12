@@ -854,6 +854,11 @@ private extension ServiceStopDetailView2 {
         ServiceStopAgreementWorkflowView(
             dataService: dataService,
             serviceStop: stop,
+            isSelected: selectedTab == "Agreement",
+            saveSurvey: {
+                try await surveyProfileAutosave.flush()
+                try await surveyEstimateAutosave.flush()
+            },
             onOpenSurvey: {
                 selectedTab = "Survey"
             }
@@ -3109,13 +3114,20 @@ private struct ServiceStopJobCommentsView: View {
 private struct ServiceStopAgreementWorkflowView: View {
     let dataService: any ProductionDataServiceProtocol
     let serviceStop: ServiceStop
+    let isSelected: Bool
+    let saveSurvey: @MainActor () async throws -> Void
     let onOpenSurvey: () -> Void
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
 
-    @State private var agreements: [SalesAgreement] = []
+    @State private var workflow: FunctionsManager.FieldAgreementWorkflow?
+    @State private var linkedAgreement: SalesAgreement?
+    @State private var selectedTemplateId = ""
+    @State private var serviceCadence = "weekly"
+    @State private var isCreating = false
     @State private var isLoading: Bool = false
     @State private var isSending: Bool = false
+    @State private var sendError: String?
     @State private var message: String? = nil
     @State private var showPreview: Bool = false
     @State private var showSendSheet: Bool = false
@@ -3126,30 +3138,9 @@ private struct ServiceStopAgreementWorkflowView: View {
         masterDataManager.currentCompany?.id ?? serviceStop.companyId
     }
 
-    private var linkedAgreement: SalesAgreement? {
-        let linkedAgreementId = [
-            serviceStop.serviceAgreementId,
-            serviceStop.salesAgreementId,
-            serviceStop.agreementId
-        ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-
-        if let linkedAgreementId,
-           let linked = agreements.first(where: { $0.id == linkedAgreementId }) {
-            return linked
-        }
-
-        return agreements
-            .filter(linksServiceStop)
-            .sorted(by: agreementSort)
-            .first
-    }
-
     private var canSendAgreement: Bool {
-        hasRolePermission("400") ||
-        hasRolePermission("438") ||
-        hasRolePermission("628")
+        workflow?.canSend == true && !["accepted", "superseded", "canceled", "rejected", "expired"]
+            .contains(linkedAgreement?.status.rawValue ?? "")
     }
 
     private var hasLinkedInspectionReport: Bool {
@@ -3172,16 +3163,7 @@ private struct ServiceStopAgreementWorkflowView: View {
     }
 
     private var reviewUrlText: String {
-        let deliveryUrl = linkedAgreement?.emailDelivery?.agreementUrl ?? ""
-        let preferredUrl = lastSentAgreementUrl.isEmpty ? deliveryUrl : lastSentAgreementUrl
-        let trimmedPreferred = preferredUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if !trimmedPreferred.isEmpty {
-            return trimmedPreferred
-        }
-
-        guard let linkedAgreement else { return "" }
-        return "https://dripdrop-poolapp.com/customer/service-agreements/\(linkedAgreement.id)"
+        lastSentAgreementUrl.isEmpty ? linkedAgreement?.emailDelivery?.agreementUrl ?? "" : lastSentAgreementUrl
     }
 
     private var textMessageBody: String {
@@ -3197,7 +3179,7 @@ private struct ServiceStopAgreementWorkflowView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
 
-                    if isLoading && agreements.isEmpty {
+                    if isLoading && linkedAgreement == nil {
                         ProgressView("Loading agreement")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 28)
@@ -3218,8 +3200,10 @@ private struct ServiceStopAgreementWorkflowView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .task(id: serviceStop.id) {
-            await reloadAgreements()
+        .task(id: isSelected) {
+            if isSelected {
+                await reloadAgreements()
+            }
         }
         .refreshable {
             await reloadAgreements()
@@ -3245,6 +3229,7 @@ private struct ServiceStopAgreementWorkflowView: View {
                 ServiceAgreementMobileSendSheet(
                     agreement: agreement,
                     sending: isSending,
+                    errorMessage: sendError,
                     includeInspectionReport: shouldIncludeInspectionReport,
                     hasLinkedInspectionReport: hasLinkedInspectionReport,
                     onCancel: {
@@ -3337,24 +3322,52 @@ private struct ServiceStopAgreementWorkflowView: View {
 
     private var emptyAgreementState: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("No Agreement Draft Linked", systemImage: "doc.badge.plus")
+            Label("Service Agreement Draft", systemImage: "doc.badge.plus")
                 .font(.headline.weight(.semibold))
 
-            Text("Complete the survey recommendation, then connect or create the agreement draft so it can be previewed and sent here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button {
-                onOpenSurvey()
-            } label: {
-                Label("Open Survey", systemImage: "list.clipboard")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+            if let workflow, workflow.canCreate {
+                if !workflow.hasPrice {
+                    Text("Add a recommended price on the survey to create the agreement.")
+                    Button("Add Survey Price", action: onOpenSurvey)
+                        .buttonStyle(.borderedProminent)
+                } else if workflow.templates.isEmpty {
+                    Text("A company terms template for this type of service is required.")
+                } else {
+                    Picker("Terms Template", selection: $selectedTemplateId) {
+                        Text("Select Terms").tag("")
+                        ForEach(workflow.templates) { template in
+                            Text(template.name).tag(template.id)
+                        }
+                    }
+                    if !workflow.oneTime {
+                        Picker("Service Frequency", selection: $serviceCadence) {
+                            Text("Weekly").tag("weekly")
+                            Text("Twice Weekly").tag("twiceWeekly")
+                            Text("Three Times Weekly").tag("threeTimesWeekly")
+                            Text("Every Other Week").tag("biweekly")
+                            Text("Monthly").tag("monthly")
+                            Text("Daily").tag("daily")
+                        }
+                    }
+                    Button {
+                        Task { await createAgreement() }
+                    } label: {
+                        if isCreating {
+                            ProgressView()
+                        } else {
+                            Label("Create Agreement Draft", systemImage: "doc.badge.plus")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selectedTemplateId.isEmpty || isCreating || isLoading)
+                }
+            } else if workflow != nil {
+                Text("A team member with agreement creation permission can prepare the draft for this survey.")
             }
-            .buttonStyle(.borderedProminent)
         }
+        .font(.subheadline)
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -3436,6 +3449,7 @@ private struct ServiceStopAgreementWorkflowView: View {
 
             HStack(spacing: 10) {
                 Button {
+                    sendError = nil
                     showSendSheet = true
                 } label: {
                     if isSending {
@@ -3458,10 +3472,10 @@ private struct ServiceStopAgreementWorkflowView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(reviewUrlText.isEmpty)
+                .disabled(workflow?.canSend != true || reviewUrlText.isEmpty)
             }
 
-            if !canSendAgreement {
+            if workflow?.canSend != true {
                 Label("Your role can preview this agreement but cannot send it.", systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -3613,25 +3627,51 @@ private struct ServiceStopAgreementWorkflowView: View {
     }
 
     @MainActor
-    private func reloadAgreements() async {
-        guard !companyId.isEmpty else {
-            agreements = []
-            return
-        }
-
+    private func reloadAgreements(preservingMessage: Bool = false) async {
+        guard !companyId.isEmpty, !isLoading, !isCreating else { return }
         isLoading = true
         defer { isLoading = false }
 
         do {
-            agreements = try await dataService.getSalesAgreements(
-                companyId: companyId,
-                customerId: serviceStop.customerId
-            )
-            message = nil
+            try await saveSurvey()
+            let loaded = try await FunctionsManager.shared.fieldAgreementWorkflow(companyId: companyId, stopId: serviceStop.id)
+            try Task.checkCancellation()
+            try await showWorkflow(loaded)
+            if !preservingMessage { message = nil }
+        } catch is CancellationError {
+            return
         } catch {
-            agreements = []
-            message = "Could not load service agreement"
-            print("[ServiceStopAgreementWorkflowView][reloadAgreements] \(error)")
+            message = error.userFacingMessage
+        }
+    }
+
+    @MainActor
+    private func createAgreement() async {
+        guard !isCreating, !selectedTemplateId.isEmpty else { return }
+        isCreating = true
+        defer { isCreating = false }
+
+        do {
+            try await saveSurvey()
+            let loaded = try await FunctionsManager.shared.fieldAgreementWorkflow(
+                companyId: companyId, stopId: serviceStop.id,
+                templateId: selectedTemplateId, serviceCadence: serviceCadence
+            )
+            try await showWorkflow(loaded)
+            message = "Agreement draft ready to preview."
+        } catch {
+            message = error.userFacingMessage
+        }
+    }
+
+    @MainActor
+    private func showWorkflow(_ loaded: FunctionsManager.FieldAgreementWorkflow) async throws {
+        let agreement = loaded.agreementId.isEmpty ? nil : try await dataService.getSalesAgreement(id: loaded.agreementId)
+        if linkedAgreement?.id != agreement?.id { lastSentAgreementUrl = "" }
+        linkedAgreement = agreement
+        workflow = loaded
+        if !loaded.templates.contains(where: { $0.id == selectedTemplateId }) {
+            selectedTemplateId = loaded.templates.count == 1 ? loaded.templates[0].id : ""
         }
     }
 
@@ -3641,11 +3681,13 @@ private struct ServiceStopAgreementWorkflowView: View {
         primaryEmail: String,
         additionalEmails: [String]
     ) async {
+        guard !isSending else { return }
         guard canSendAgreement else {
-            message = "Drip Drop permission denied: Your company role does not allow you to send agreements. Ask a company administrator to review your access."
+            sendError = "This agreement is unavailable to send."
             return
         }
 
+        sendError = nil
         isSending = true
         defer { isSending = false }
 
@@ -3655,50 +3697,17 @@ private struct ServiceStopAgreementWorkflowView: View {
                 agreementId: agreement.id,
                 primaryEmail: primaryEmail,
                 additionalEmails: additionalEmails,
-                includeInspectionReport: shouldIncludeInspectionReport
+                includeInspectionReport: shouldIncludeInspectionReport,
+                agreementBaseUrl: AppEnvironment.current == .dev ? "https://the-pool-app-dev.web.app" : "https://dripdrop-poolapp.com"
             )
             lastSentAgreementUrl = result.agreementUrl
             message = result.userFacingMessage
             showSendSheet = false
-            await reloadAgreements()
+            await reloadAgreements(preservingMessage: true)
         } catch {
-            message = error.userFacingMessage.isEmpty ? "Could not send service agreement" : error.userFacingMessage
+            sendError = error.userFacingMessage.isEmpty ? "Could not send service agreement" : error.userFacingMessage
             print("[ServiceStopAgreementWorkflowView][sendAgreement] \(error)")
         }
-    }
-
-    private func linksServiceStop(_ agreement: SalesAgreement) -> Bool {
-        let stopId = serviceStop.id.trimmingCharacters(in: .whitespacesAndNewlines)
-        let locationId = serviceStop.serviceLocationId.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let directIds = [
-            agreement.sourceId,
-            agreement.serviceAgreementEstimateServiceStopId,
-            agreement.inspectionServiceStopId,
-            agreement.jobId,
-            agreement.workOrderId
-        ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-        if !stopId.isEmpty && directIds.contains(stopId) {
-            return true
-        }
-
-        if agreement.serviceStopIds?.contains(stopId) == true {
-            return true
-        }
-
-        return agreement.sourceType == .serviceAgreementSurvey &&
-        !locationId.isEmpty &&
-        agreement.serviceLocationIds.contains(locationId)
-    }
-
-    private func agreementSort(_ lhs: SalesAgreement, _ rhs: SalesAgreement) -> Bool {
-        (lhs.updatedAt ?? lhs.createdAt ?? .distantPast) > (rhs.updatedAt ?? rhs.createdAt ?? .distantPast)
-    }
-
-    private func hasRolePermission(_ permissionId: String) -> Bool {
-        masterDataManager.role?.permissionIdList.contains(permissionId) == true
     }
 
     private func statusTint(_ status: SalesAgreementStatus) -> Color {
@@ -3877,6 +3886,7 @@ private struct ServiceStopAgreementWorkflowView: View {
 private struct ServiceAgreementMobileSendSheet: View {
     let agreement: SalesAgreement
     let sending: Bool
+    let errorMessage: String?
     let includeInspectionReport: Bool
     let hasLinkedInspectionReport: Bool
     let onCancel: () -> Void
@@ -3888,6 +3898,7 @@ private struct ServiceAgreementMobileSendSheet: View {
     init(
         agreement: SalesAgreement,
         sending: Bool,
+        errorMessage: String?,
         includeInspectionReport: Bool,
         hasLinkedInspectionReport: Bool,
         onCancel: @escaping () -> Void,
@@ -3895,6 +3906,7 @@ private struct ServiceAgreementMobileSendSheet: View {
     ) {
         self.agreement = agreement
         self.sending = sending
+        self.errorMessage = errorMessage
         self.includeInspectionReport = includeInspectionReport
         self.hasLinkedInspectionReport = hasLinkedInspectionReport
         self.onCancel = onCancel
@@ -3952,6 +3964,12 @@ private struct ServiceAgreementMobileSendSheet: View {
                         Text(agreement.title.isEmpty ? "Service Agreement" : agreement.title)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.poolRed)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {

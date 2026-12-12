@@ -83,11 +83,12 @@ struct CompanyEmailConfiguration:Identifiable,Codable {
     var serviceStopCategorySettings: [String: ServiceStopCategoryCompletionSettings]? = nil
     var replyToEmail: String? = nil
     var verifiedReplyToEmail: String? = nil
+    var sendGridVerifiedEmail: String? = nil
 }
 
 extension CompanyEmailConfiguration {
     var verifiedReplyToInbox: String? {
-        guard let inbox = verifiedReplyToEmail, !inbox.isEmpty, inbox == replyToEmail else { return nil }
+        guard let inbox = verifiedReplyToEmail, !inbox.isEmpty, inbox == replyToEmail, inbox == sendGridVerifiedEmail else { return nil }
         return inbox
     }
 
@@ -138,8 +139,11 @@ final class EmailConfigurationViewModel: ObservableObject {
     
     @Published var emailIsOn:Bool = false
     @Published var replyToEmail = ""
+    @Published private(set) var verificationTestInbox = ""
     @Published var verificationCode = ""
     @Published private(set) var verificationChallengeId: String?
+    @Published private(set) var sendGridPending = false
+    @Published private(set) var changingSender = false
     @Published var isLoading:Bool = false
     @Published var requiresPhoto:Bool = false
 
@@ -161,9 +165,31 @@ final class EmailConfigurationViewModel: ObservableObject {
     func clearVerificationChallenge() {
         verificationChallengeId = nil
         verificationCode = ""
+        sendGridPending = false
     }
 
-    func verifyReplyToInbox(companyId: String, confirm: Bool) async throws {
+    func startSenderChange() {
+        clearVerificationChallenge()
+        replyToEmail = verificationTestInbox
+        changingSender = true
+    }
+
+    func cancelSenderChange(companyId: String) async throws {
+        guard loadedCompanyId == companyId else { return }
+        if let verificationChallengeId {
+            isLoading = true
+            defer { if loadedCompanyId == companyId { isLoading = false } }
+            _ = try await FunctionsManager.shared.verifyCompanyReplyToEmail(companyId: companyId, request: [
+                "action": "cancel", "challengeId": verificationChallengeId
+            ])
+        }
+        guard loadedCompanyId == companyId else { return }
+        clearVerificationChallenge()
+        replyToEmail = verifiedReplyToInbox ?? verificationTestInbox
+        changingSender = false
+    }
+
+    func verifyReplyToInbox(companyId: String, confirm: Bool, register: Bool = false) async throws {
         guard loadedCompanyId == companyId else { return }
         isLoading = true
         defer { if loadedCompanyId == companyId { isLoading = false } }
@@ -171,7 +197,7 @@ final class EmailConfigurationViewModel: ObservableObject {
         if confirm, let verificationChallengeId {
             request = ["action": "confirm", "challengeId": verificationChallengeId, "code": verificationCode]
         } else {
-            request = ["action": "request", "email": replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)]
+            request = ["action": "request", "email": replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines), "register": register]
         }
         let result = try await FunctionsManager.shared.verifyCompanyReplyToEmail(companyId: companyId, request: request)
         try Task.checkCancellation()
@@ -180,12 +206,15 @@ final class EmailConfigurationViewModel: ObservableObject {
             replyToEmail = verified
             emailConfig?.replyToEmail = verified
             emailConfig?.verifiedReplyToEmail = verified
+            emailConfig?.sendGridVerifiedEmail = verified
             let enabled = result["emailIsOn"] as? Bool ?? false
             emailConfig?.emailIsOn = enabled
             emailIsOn = enabled
+            changingSender = false
             clearVerificationChallenge()
             checkChanges()
         } else {
+            sendGridPending = result["sendGridPending"] as? Bool ?? false
             verificationChallengeId = result["challengeId"] as? String
             verificationCode = ""
         }
@@ -194,7 +223,9 @@ final class EmailConfigurationViewModel: ObservableObject {
     func onLoad(companyId:String) async throws {
         loadedCompanyId = companyId
         self.isLoading = true
+        changingSender = false
         clearVerificationChallenge()
+        verificationTestInbox = ""
 
         // get Standard Company Email Body
         self.emailConfig = try await dataService.getEmailConfigurationSettings(companyId: companyId)
@@ -205,6 +236,13 @@ final class EmailConfigurationViewModel: ObservableObject {
             self.emailBody = emailConfig.emailBody
             self.requiresPhoto = emailConfig.requirePhoto
             self.categorySettings = emailConfig.resolvedCategorySettings()
+        }
+        if AppEnvironment.current == .dev {
+            let setup = try? await FunctionsManager.shared.verifyCompanyReplyToEmail(companyId: companyId, request: ["action": "setup"])
+            try Task.checkCancellation()
+            guard loadedCompanyId == companyId else { return }
+            verificationTestInbox = setup?["testInbox"] as? String ?? ""
+            if verifiedReplyToInbox == nil && !verificationTestInbox.isEmpty { replyToEmail = verificationTestInbox }
         }
         var customerList = try await dataService.getCustomersActive(companyId: companyId, active: true)
         customerList.sort(by: {$0.lastName < $1.lastName})

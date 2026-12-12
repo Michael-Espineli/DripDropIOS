@@ -427,31 +427,26 @@ private extension BodyOfWaterDetailStartUpView {
             PoolVolumePhotoStep(
                 number: 1,
                 title: "Shallow end overview",
-                instruction: "Stand centered at the shallow end and shoot straight down the pool length. Include both side walls and the waterline.",
                 systemImage: "arrow.up.forward"
             ),
             PoolVolumePhotoStep(
                 number: 2,
                 title: "Deep end overview",
-                instruction: "Stand centered at the deep end and shoot back toward the shallow end so the two overview photos connect.",
                 systemImage: "arrow.down.backward"
             ),
             PoolVolumePhotoStep(
                 number: 3,
                 title: "Long side profile",
-                instruction: "Stand halfway down the longest side. Capture curves, benches, attached spa edges, and the opposite wall.",
                 systemImage: "rectangle.compress.vertical"
             ),
             PoolVolumePhotoStep(
                 number: 4,
                 title: "Widest width view",
-                instruction: "Stand at the widest point and shoot across the pool. This helps confirm the width used in the estimate.",
                 systemImage: "arrow.left.and.right"
             ),
             PoolVolumePhotoStep(
                 number: 5,
                 title: "Depth reference",
-                instruction: "Take a close photo of depth markers, steps, tile line, or any known reference that supports the shallow and deep depth guess.",
                 systemImage: "ruler"
             )
         ]
@@ -465,14 +460,8 @@ private extension BodyOfWaterDetailStartUpView {
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Pool Volume Guide", systemImage: "camera.viewfinder")
-                        .font(.headline)
-
-                    Text("Take the photos clockwise around the pool, then use the measurements above to calculate a starting gallon estimate.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                Label("Pool Volume Guide", systemImage: "camera.viewfinder")
+                    .font(.headline)
 
                 Spacer()
 
@@ -484,7 +473,7 @@ private extension BodyOfWaterDetailStartUpView {
                     .cornerRadius(10)
             }
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(poolVolumePhotoSteps) { step in
                     Button {
                         selectedPoolVolumePhotoStep = step
@@ -539,12 +528,12 @@ private extension BodyOfWaterDetailStartUpView {
         let isCaptured = stepPhoto != nil
         let isNext = capturedPhotoCount + 1 == step.number
 
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(spacing: 8) {
             if let stepPhoto {
                 Image(uiImage: stepPhoto.image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 46, height: 46)
+                    .frame(width: 30, height: 30)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(alignment: .topTrailing) {
                         Image(systemName: "checkmark.circle.fill")
@@ -557,7 +546,7 @@ private extension BodyOfWaterDetailStartUpView {
                 ZStack {
                     Circle()
                         .fill(Color.accentColor.opacity(isNext ? 0.18 : 0.08))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 30, height: 30)
 
                     Image(systemName: step.systemImage)
                         .font(.caption.bold())
@@ -565,18 +554,8 @@ private extension BodyOfWaterDetailStartUpView {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isCaptured ? "Photo assigned" : (isNext ? "Tap to add next photo" : "Tap to add photo"))
-                    .font(.caption2.bold())
-                    .foregroundColor(isCaptured ? .green : .secondary)
-
-                Text("\(step.number). \(step.title)")
-                    .font(.subheadline.bold())
-
-                Text(step.instruction)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
+            Text("\(step.number). \(step.title)")
+                .font(.subheadline.weight(.semibold))
 
             Spacer(minLength: 8)
 
@@ -586,9 +565,11 @@ private extension BodyOfWaterDetailStartUpView {
                 .frame(width: 34, height: 34)
                 .background(Color.accentColor.opacity(0.10), in: Circle())
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
+        .accessibilityValue(isCaptured ? "Photo assigned" : "No photo")
         .background(isNext ? Color.accentColor.opacity(0.08) : Color.white.opacity(0.55))
         .cornerRadius(10)
     }
@@ -776,7 +757,6 @@ private extension BodyOfWaterDetailStartUpView {
 private struct PoolVolumePhotoStep: Identifiable {
     let number: Int
     let title: String
-    let instruction: String
     let systemImage: String
 
     var id: Int {

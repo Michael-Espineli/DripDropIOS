@@ -12,7 +12,7 @@ struct AddNewVehical: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject var VM : FleetViewModel
 
-    init(dataService:ProductionDataService){
+    init(dataService: any ProductionDataServiceProtocol) {
         _VM = StateObject(wrappedValue: FleetViewModel(dataService: dataService))
     }
     @FocusState private var focusedField: NewVehicalFormLabels?

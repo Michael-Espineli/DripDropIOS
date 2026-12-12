@@ -29,6 +29,10 @@ final class ServiceLocationDetailViewModel:ObservableObject{
         self.bodiesOfWater = try await dataService.getAllBodiesOfWaterByServiceLocation(companyId: companyId, serviceLocation: serviceLocation)
         
     }
+
+    func getInitialSurveys(companyId: String, location: ServiceLocation) async throws -> [ServiceStop] {
+        try await dataService.getInitialSurveys(companyId: companyId, locationId: location.id, customerId: location.customerId)
+    }
     func updatePhotoUrl(companyId:String,serviceLocationId:String) {
         Task{
             do {
@@ -109,6 +113,15 @@ struct ServiceLocationDetailView: View {
                   VStack(spacing: 12) {
                       info
                       photos
+                      if let company = masterDataManager.currentCompany,
+                         let selectedLocation = masterDataManager.selectedServiceLocation,
+                         masterDataManager.hasCompanyPermission("240") {
+                          LocationInitialSurveys {
+                              try await VM.getInitialSurveys(companyId: company.id, location: selectedLocation)
+                          }
+                          .ddCard()
+                          .id("\(company.id)/\(selectedLocation.id)")
+                      }
 
                       Divider()
                           .opacity(0.15)

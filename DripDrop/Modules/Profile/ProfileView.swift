@@ -280,9 +280,17 @@ struct CompanyUserProfileHistoryView: View {
 
 struct PersonalVehicleDetailView: View {
     @Environment(\.locale) private var locale
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @State private var editingVehicle = false
 
-    let companyUser: CompanyUser
+    let initialCompanyUser: CompanyUser
+    let companyId: String
     let companyName: String?
+
+    private var companyUser: CompanyUser {
+        guard masterDataManager.currentCompany?.id == companyId else { return initialCompanyUser }
+        return masterDataManager.companyUser ?? initialCompanyUser
+    }
 
     var body: some View {
         ZStack {
@@ -305,6 +313,21 @@ struct PersonalVehicleDetailView: View {
         .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Personal Vehicle")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(personalVehicle == nil ? "Add Vehicle" : "Edit") { editingVehicle = true }
+            }
+        }
+        .sheet(isPresented: $editingVehicle) {
+            PersonalVehicleEditorSheet(initialVehicle: personalVehicle) { vehicle in
+                let saved = try await vehicle.saveForRoutes(companyId: companyId)
+                if masterDataManager.currentCompany?.id == companyId {
+                    var updated = companyUser
+                    updated.personalVehicle = saved
+                    masterDataManager.companyUser = updated
+                }
+            }
+        }
     }
 }
 
@@ -653,9 +676,9 @@ private extension ProfileView {
     }
 
     @ViewBuilder var personalVehicleLink: some View {
-        if let companyUser = masterDataManager.companyUser {
+        if let company = masterDataManager.currentCompany, let companyUser = masterDataManager.companyUser {
             NavigationLink {
-                PersonalVehicleDetailView(companyUser: companyUser, companyName: masterDataManager.currentCompany?.name)
+                PersonalVehicleDetailView(initialCompanyUser: companyUser, companyId: company.id, companyName: company.name)
             } label: {
                 profileNavigationRow("Personal Vehicle", subtitle: companyUser.personalVehicle?.displayName ?? "No personal vehicle saved", systemImage: "car")
             }

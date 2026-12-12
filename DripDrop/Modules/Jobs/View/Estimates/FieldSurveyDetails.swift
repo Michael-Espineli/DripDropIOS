@@ -104,6 +104,10 @@ enum FieldSurveyWaterTest: String, CaseIterable, Codable, Hashable {
 struct FieldSurveyTestResult: Codable, Hashable {
     var reading = ""
     var applicability = FieldSurveyApplicability.applicable
+
+    var recordedReading: String {
+        applicability == .notApplicable ? "" : reading.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 enum FieldSurveyPoolObservation: String, CaseIterable, Codable, Hashable {
@@ -125,6 +129,22 @@ struct FieldSurveyWaterAssessment: Codable, Hashable {
     var drainReason = ""
     var observations: [FieldSurveyPoolObservation] = []
     var notes = ""
+
+    var hasReadings: Bool {
+        readings.values.contains { !$0.recordedReading.isEmpty }
+    }
+
+    mutating func recordReading(_ reading: String, for test: FieldSurveyWaterTest, at date: Date) {
+        let key = test.rawValue
+        let result = FieldSurveyTestResult(reading: reading)
+        guard result != readings[key] else { return }
+        readings[key] = result.recordedReading.isEmpty ? nil : result
+        if !result.recordedReading.isEmpty {
+            sampleAt = date
+        } else if !hasReadings {
+            sampleAt = nil
+        }
+    }
 }
 
 struct FieldSurveyEquipmentEntry: Codable, Hashable {
@@ -286,7 +306,12 @@ struct FieldSurveyWaterFields: View {
             Label("Water Testing", systemImage: "testtube.2")
                 .font(.headline)
             FieldSurveyChoice(title: "Water Tested and Recorded", selection: $assessment.tested)
-            FieldSurveyDate(title: "Sample Date and Time", date: $assessment.sampleAt, includeTime: true)
+            if assessment.hasReadings, let sampleAt = assessment.sampleAt {
+                LabeledContent("Sample Date and Time") {
+                    Text(sampleAt.formatted(date: .abbreviated, time: .shortened))
+                }
+                .font(.subheadline)
+            }
             ForEach(FieldSurveyWaterTest.allCases, id: \.self) { test in
                 testField(test)
             }
@@ -314,22 +339,16 @@ struct FieldSurveyWaterFields: View {
     }
 
     private func testField(_ test: FieldSurveyWaterTest) -> some View {
-        let key = test.rawValue
-        let result = Binding(
-            get: { assessment.readings[key] ?? FieldSurveyTestResult() },
-            set: { assessment.readings[key] = $0 }
+        let reading = Binding(
+            get: { assessment.readings[test.rawValue]?.recordedReading ?? "" },
+            set: { assessment.recordReading($0, for: test, at: Date()) }
         )
         let name = test.unit.isEmpty ? test.label : "\(test.label) (\(test.unit))"
         return VStack(alignment: .leading, spacing: 3) {
             Text(name).font(.caption.weight(.semibold))
-            HStack {
-                TextField(name, text: result.reading)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(result.wrappedValue.applicability == .notApplicable)
-                FieldSurveyChoice(title: "Status", selection: result.applicability, blankLabel: "Reading")
-                    .accessibilityLabel("\(test.label) status")
-            }
+            TextField(name, text: reading)
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
         }
     }
 
@@ -365,11 +384,12 @@ struct FieldSurveyProfileRows: View {
     let rows: [(String, String)]
 
     var body: some View {
-        if !rows.isEmpty {
+        let recordedRows = rows.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !recordedRows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.subheadline.weight(.semibold))
-                ForEach(rows, id: \.0) { label, value in
-                    LabeledContent(label, value: value)
+                ForEach(Array(recordedRows.enumerated()), id: \.offset) { _, row in
+                    LabeledContent(row.0, value: row.1)
                         .font(.subheadline)
                 }
             }
@@ -398,5 +418,161 @@ extension FieldSurveyEquipmentAudit {
     var profileRows: [(String, String)] {
         [("Condition", condition.rawValue), ("Recommend Replacement", recommendReplacement.rawValue)]
             .filter { !$0.1.isEmpty }
+    }
+}
+
+struct LocationInitialSurveys: View {
+    let loadSurveys: @MainActor () async throws -> [ServiceStop]
+    @State private var surveys: [ServiceStop] = []
+    @State private var selectedSurveyId = ""
+    @State private var expanded = false
+    @State private var loading = false
+    @State private var errorMessage: String?
+
+    private var selectedSurvey: ServiceStop? {
+        surveys.first { $0.id == selectedSurveyId }
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                if loading {
+                    ProgressView("Loading surveys")
+                } else if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.secondary)
+                    Button("Retry") { Task { await refresh() } }
+                } else if let stop = selectedSurvey {
+                    if surveys.count > 1 {
+                        Picker("Survey Visit", selection: $selectedSurveyId) {
+                            ForEach(surveys) { survey in
+                                Text(visitLabel(survey)).tag(survey.id)
+                            }
+                        }
+                    }
+                    InitialSurveyVisitDetails(stop: stop)
+                } else {
+                    Text("No initial survey for this location yet.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label("Initial Survey", systemImage: "list.clipboard")
+                .font(.headline)
+        }
+        .task(id: expanded) {
+            if expanded { await refresh() }
+        }
+    }
+
+    private func visitLabel(_ stop: ServiceStop) -> String {
+        [stop.serviceDate.formatted(date: .abbreviated, time: .omitted), stop.internalId]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    @MainActor
+    private func refresh() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let records = try await loadSurveys()
+            try Task.checkCancellation()
+            surveys = records
+            if !records.contains(where: { $0.id == selectedSurveyId }) {
+                selectedSurveyId = records.first?.id ?? ""
+            }
+            errorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.userFacingMessage
+        }
+    }
+}
+
+private struct InitialSurveyVisitDetails: View {
+    let stop: ServiceStop
+
+    var body: some View {
+        let survey = stop.fieldSurvey ?? FieldSurveyDetails()
+        VStack(alignment: .leading, spacing: 12) {
+            summaryRows(survey)
+            if let photos = stop.photoUrls, !photos.isEmpty {
+                Text("Visit Photos").font(.subheadline.weight(.semibold))
+                DripDropStoredImageRow(images: photos)
+            }
+            ForEach(survey.waters.keys.sorted(), id: \.self) { id in
+                if let water = survey.waters[id] {
+                    Divider()
+                    FieldSurveyProfileRows(title: water.name.isEmpty ? "Body of Water" : water.name, rows: waterRows(water))
+                }
+            }
+            ForEach(survey.equipment.keys.sorted(), id: \.self) { id in
+                if let equipment = survey.equipment[id] {
+                    Divider()
+                    FieldSurveyProfileRows(title: equipment.name.isEmpty ? "Equipment" : equipment.name, rows: [
+                        ("Body of Water", equipment.waterName), ("Make", equipment.make), ("Model", equipment.model),
+                        ("Already Recorded", equipment.alreadyRecorded ? "Yes" : "No")
+                    ] + equipment.audit.profileRows)
+                }
+            }
+            ForEach(survey.findings) { finding in
+                Divider()
+                FieldSurveyProfileRows(title: finding.title, rows: [
+                    ("Area", finding.area.rawValue), ("Priority", finding.priority.rawValue),
+                    ("Estimated Amount", currency(finding.estimatedAmountCents)), ("Scope", finding.details)
+                ])
+            }
+            estimateRows(survey.followUp)
+        }
+    }
+
+    private func summaryRows(_ survey: FieldSurveyDetails) -> some View {
+        FieldSurveyProfileRows(title: "Visit", rows: [
+            ("Date", stop.serviceDate.formatted(date: .abbreviated, time: .omitted)),
+            ("Technician", stop.tech), ("Status", stop.operationStatus.rawValue),
+            ("Route Stop", survey.routeStop), ("Service Notes", stop.serviceNotes ?? ""),
+            ("Photo Notes", survey.photoNotes), ("Special Equipment Notes", survey.specialEquipmentNotes)
+        ] + survey.photoChecklist.keys.sorted().map { ($0, survey.photoChecklist[$0]?.rawValue ?? "") })
+    }
+
+    private func waterRows(_ water: FieldSurveyWaterAssessment) -> [(String, String)] {
+        water.profile.profileRows + [
+            ("Water Tested and Recorded", water.tested.rawValue),
+            ("Sample Date and Time", water.hasReadings ? formattedDate(water.sampleAt) : ""),
+            ("Water Condition", water.condition.rawValue),
+            ("Recommend Draining", water.recommendDraining.rawValue),
+            ("Reason for Draining", water.drainReason),
+            ("Observations", water.observations.map(\.rawValue).joined(separator: ", ")),
+            ("Condition Notes", water.notes)
+        ] + FieldSurveyWaterTest.allCases.map { test in
+            let label = test.unit.isEmpty ? test.label : "\(test.label) (\(test.unit))"
+            return (label, water.readings[test.rawValue]?.recordedReading ?? "")
+        }
+    }
+
+    private func estimateRows(_ followUp: FieldSurveyEstimateFollowUp) -> some View {
+        let rate = stop.recommendedServiceAgreementRateType ?? ""
+        return FieldSurveyProfileRows(title: "Estimate Follow-up", rows: [
+            ("Recommended Service Price", currency(stop.recommendedServiceAgreementPriceCents ?? stop.fieldRecommendedServiceAgreementPriceCents)),
+            ("Rate", ["perMonth": "Monthly", "perVisit": "Per Visit", "oneTime": "One Time"][rate] ?? rate),
+            ("Field Notes", stop.recommendedServiceAgreementNotes ?? ""),
+            ("Recommended By", stop.recommendedServiceAgreementByUserName ?? ""),
+            ("Recommendation Date", formattedDate(stop.recommendedServiceAgreementAt)),
+            ("Estimate Status", followUp.status.rawValue), ("Estimate Owner", followUp.owner),
+            ("Date Sent", followUp.sentAt?.formatted(date: .abbreviated, time: .omitted) ?? ""),
+            ("Follow-up Date", followUp.followUpAt?.formatted(date: .abbreviated, time: .omitted) ?? ""),
+            ("Other Recommendations", followUp.otherRecommendations),
+            ("Customer Conversation Notes", followUp.customerConversation)
+        ])
+    }
+
+    private func formattedDate(_ date: Date?) -> String {
+        date?.formatted(date: .abbreviated, time: .shortened) ?? ""
+    }
+
+    private func currency(_ cents: Int?) -> String {
+        cents.map { (Double($0) / 100).formatted(.currency(code: "USD")) } ?? ""
     }
 }

@@ -1026,10 +1026,10 @@ extension ServiceLocationStartUpViewInField {
                 )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(canOpenFieldServiceAgreementWorkflow ? "Field Agreement Ready" : "Recommendation Captured")
+                Text(canOpenFieldServiceAgreementWorkflow ? "Service Agreement" : "Field Recommendation")
                     .font(.subheadline.weight(.semibold))
 
-                Text(canOpenFieldServiceAgreementWorkflow ? "Create or send the customer agreement from the field workflow." : "The office can turn this recommendation into the customer agreement.")
+                Text(canOpenFieldServiceAgreementWorkflow ? "Open Agreement to create a draft, preview it, or send it to the customer." : "The office can use the recommended price to prepare the agreement.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

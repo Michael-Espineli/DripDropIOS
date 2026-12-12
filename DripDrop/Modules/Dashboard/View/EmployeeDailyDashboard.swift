@@ -27,15 +27,12 @@ struct EmployeeDailyDashboard: View {
 
     @State var showRepairSheet: Bool = false
     @State var showNewServiceStop: Bool = false
-    @State var showMilage: Bool = false
 
     @State var enableReorder: Bool = false
     @State var confirmMove: Bool = false
     @State var recievdJobId: String? = nil
     @State var isLoading: Bool = false
 
-    @State var startMilage: String = "0"
-    @State var endMilage: String = "0"
 
     @State var startTime: Date = Date()
     @State var stopList: [ServiceStop] = []
@@ -148,11 +145,13 @@ struct EmployeeDailyDashboard: View {
             editingRouteMileage = false
         }) {
             routeEndMileageSheet
-                .presentationDetents([.fraction(0.45), .fraction(0.6), .large])
+                .presentationDetents([.fraction(0.6), .large])
+                .alert(VM.alertMessage, isPresented: $VM.showAlert) { Button("OK", role: .cancel) {} }
         }
         .sheet(isPresented: $VM.showMilage) {
             routeStartMileageSheet
-                .presentationDetents([.fraction(0.55), .fraction(0.7), .large])
+                .presentationDetents([.fraction(0.7), .large])
+                .alert(VM.alertMessage, isPresented: $VM.showAlert) { Button("OK", role: .cancel) {} }
         }
         .sheet(isPresented: $showPreviousRouteReview) {
             previousRouteReviewSheet
@@ -807,13 +806,11 @@ extension EmployeeDailyDashboard {
                     routeCloseoutCard(activeRoute)
                 }
 
-                if activeRoute.status != .didNotStart {
-                    Button(activeRoute.startMilage == nil || activeRoute.endMilage == nil ? "Add Mileage" : "Edit Mileage") {
-                        openMileageEditor(activeRoute, editing: true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .disabled(VM.isChangingRouteState)
+                Button(activeRoute.startMilage == nil || activeRoute.endMilage == nil ? "Vehicle & Mileage" : "Edit Mileage") {
+                    openMileageEditor(activeRoute, editing: true)
                 }
+                .font(.subheadline.weight(.semibold))
+                .disabled(VM.isChangingRouteState)
 
                 if !VM.enableMove && !enableReorder {
                     routeActionButtons
@@ -1000,7 +997,7 @@ extension EmployeeDailyDashboard {
                 if route.status == .didNotStart && !mileagePromptsShown {
                     startRouteWithoutMileage()
                 } else {
-                    prepareStartMileageInput(for: route)
+                    VM.prepareRouteMileage(route)
                     VM.showMilage = true
                 }
             } label: {
@@ -1025,21 +1022,30 @@ extension EmployeeDailyDashboard {
                     VStack(spacing: 14) {
                         sectionHeader(
                             title: VM.activeRoute?.status == .didNotStart ? "Start Route" : "Start Mileage",
-                            subtitle: "Choose the vehicle and enter the odometer reading for this route.",
+                            subtitle: "Add the route vehicle or starting odometer reading.",
                             systemImage: "play.circle"
                         )
                         .employeeDashCard(material: true)
 
-                        routeStartVehiclePickerCard
-
-                        if VM.selectedVehical.id.isEmpty {
-                            routeStartEmptyVehicleCard
-                        } else {
-                            routeStartMileageInputCard
-                        }
-
-                        if VM.activeRoute?.status == .didNotStart {
-                            Button("Continue Without Mileage", action: startRouteWithoutMileage)
+                        if let route = VM.activeRoute {
+                            RouteVehicleField(viewModel: VM, route: route, dataService: dataService)
+                                .employeeDashCard()
+                            RouteMileageEntryFields(
+                                start: $VM.inputStartMilage,
+                                end: $VM.inputEndMilage,
+                                includeEnd: false,
+                                required: false,
+                                isSaving: VM.isChangingRouteState,
+                                submitTitle: route.status == .didNotStart ? "Start Route" : "Save Mileage",
+                                allowsEmpty: VM.selectedRouteVehicle != nil
+                            ) {
+                                submitStartMileage(route, includeReadings: true)
+                            }
+                            .employeeDashCard()
+                            if route.status == .didNotStart {
+                                Button("Continue Without Mileage") { submitStartMileage(route, includeReadings: false) }
+                                    .disabled(VM.isChangingRouteState)
+                            }
                         }
                         if (masterDataManager.companyUser?.workerType ?? VM.currentCompanyUser?.workerType) == .contractor && VM.routeMileagePromptsEnabled {
                             Button("Don’t Ask Again") {
@@ -1067,195 +1073,14 @@ extension EmployeeDailyDashboard {
         }
     }
 
-    private var routeStartVehiclePickerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(
-                title: "Vehicle",
-                subtitle: "Attach the company or personal vehicle being used for the route.",
-                systemImage: "car"
-            )
-
-            Button {
-                VM.showVehicalPicker.toggle()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "car")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Selected Vehicle")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-
-                        Text(
-                            VM.selectedVehical.id.isEmpty
-                            ? "Pick Vehicle"
-                            : "\(VM.selectedVehical.nickName) \(VM.selectedVehical.plate)"
-                        )
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(12)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .sheet(isPresented: $VM.showVehicalPicker) {
-                VehicalPickerView(
-                    dataService: dataService,
-                    vehical: $VM.selectedVehical,
-                    companyUser: VM.currentCompanyUser
-                )
-            }
-        }
-        .employeeDashCard()
-    }
-
-    private var routeStartEmptyVehicleCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "car")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 34, height: 34)
-                .background(.thinMaterial, in: Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pick a vehicle first")
-                    .font(.subheadline.weight(.semibold))
-
-                Text("Starting mileage is tied to the selected vehicle.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
-        }
-        .padding(12)
-        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var routeStartMileageInputCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader(
-                title: "Mileage",
-                subtitle: "Use the current odometer reading before the route begins.",
-                systemImage: "number"
-            )
-
-            HStack {
-                Text("Recent Mileage")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Text(
-                    Measurement(
-                        value: VM.selectedVehical.miles,
-                        unit: UnitLength.miles
-                    )
-                    .formatted(.measurement(width: .abbreviated))
-                )
-                .font(.subheadline.weight(.semibold))
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Start Mileage")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                MilesField(text: $VM.inputStartMilage)
-            }
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            if let routeStartMileageWarningText {
-                Text(routeStartMileageWarningText)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-
-            Button {
-                submitActiveRouteStartMileage()
-            } label: {
-                Label(VM.activeRoute?.status == .didNotStart ? "Start Route" : "Submit Start Mileage", systemImage: "checkmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSubmitActiveRouteStartMileage)
-            .opacity(canSubmitActiveRouteStartMileage ? 1.0 : 0.55)
-        }
-        .employeeDashCard()
-    }
-
-    private func prepareStartMileageInput(for route: ActiveRoute) {
-        if let startMilage = route.startMilage {
-            VM.inputStartMilage = String(startMilage)
-        } else if !VM.selectedVehical.id.isEmpty {
-            VM.inputStartMilage = String(VM.selectedVehical.miles)
-        } else {
-            VM.inputStartMilage = ""
-        }
-    }
-
-    private var parsedActiveRouteStartMileage: Double? {
-        Double(VM.inputStartMilage.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    private var canSubmitActiveRouteStartMileage: Bool {
-        guard !VM.selectedVehical.id.isEmpty,
-              let startMileage = parsedActiveRouteStartMileage else {
-            return false
-        }
-
-        return startMileage >= 0
-    }
-
-    private var routeStartMileageWarningText: String? {
-        if VM.selectedVehical.id.isEmpty {
-            return "Select a vehicle first."
-        }
-
-        guard let startMileage = parsedActiveRouteStartMileage else {
-            return "Enter a valid starting mileage."
-        }
-
-        return startMileage >= 0 ? nil : "Starting mileage cannot be negative."
-    }
-
-    private func submitActiveRouteStartMileage() {
-        guard canSubmitActiveRouteStartMileage else { return }
-        guard let route = VM.activeRoute else { return }
-
-        VM.updateRouteStartMilage(companyId: masterDataManager.currentCompany?.id)
-
-        if route.status == .didNotStart {
-            VM.startActiveRoute(
-                companyId: masterDataManager.currentCompany?.id,
-                companyName: masterDataManager.currentCompany?.name,
-                user: masterDataManager.user,
-                showMileageSheet: false
-            )
-        }
-
-        VM.showMilage = false
+    private func submitStartMileage(_ route: ActiveRoute, includeReadings: Bool) {
+        VM.startRouteWithMileage(
+            companyId: masterDataManager.currentCompany?.id,
+            companyName: masterDataManager.currentCompany?.name,
+            user: masterDataManager.user,
+            route: route,
+            includeReadings: includeReadings
+        )
     }
 }
 
@@ -1331,6 +1156,11 @@ extension EmployeeDailyDashboard {
                 )
             }
             .buttonStyle(.plain)
+            if !mileagePromptsShown {
+                Button("Finish with Mileage") { openMileageEditor(route, editing: false) }
+                    .font(.subheadline.weight(.semibold))
+                    .disabled(VM.isChangingRouteState)
+            }
         }
         .padding(12)
         .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1345,13 +1175,17 @@ extension EmployeeDailyDashboard {
                     VStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 10) {
                             sectionHeader(
-                                title: editingRouteMileage ? "Route Mileage" : "Finish Route",
+                                title: editingRouteMileage ? "Vehicle & Mileage" : "Finish Route",
                                 subtitle: mileageRequired && !editingRouteMileage ? "Enter both odometer readings." : "Enter the odometer readings you recorded.",
                                 systemImage: "flag.checkered"
                             )
                         }
                         .employeeDashCard(material: true)
 
+                        if let route = routePendingEnd ?? VM.activeRoute {
+                            RouteVehicleField(viewModel: VM, route: route, dataService: dataService)
+                                .employeeDashCard()
+                        }
                         routeEndMileageInputCard
                     }
                     .padding(14)
@@ -1379,7 +1213,8 @@ extension EmployeeDailyDashboard {
                     includeEnd: !editingRouteMileage || route.endTime != nil,
                     required: mileageRequired && !editingRouteMileage,
                     isSaving: VM.isChangingRouteState,
-                    submitTitle: editingRouteMileage ? "Save Mileage" : "Finish Route"
+                    submitTitle: editingRouteMileage ? "Save Mileage" : "Finish Route",
+                    allowsEmpty: VM.selectedRouteVehicle != nil
                 ) {
                     saveMileage(route, finish: !editingRouteMileage)
                 }
@@ -1407,11 +1242,11 @@ extension EmployeeDailyDashboard {
         if mileagePromptsShown {
             openMileageEditor(route, editing: route.endTime != nil)
         } else {
-            saveMileage(route, finish: true, includeReadings: false)
+            saveMileage(route, finish: true, includeReadings: false, includeVehicle: false)
         }
     }
 
-    private func saveMileage(_ route: ActiveRoute, finish: Bool, includeReadings: Bool = true) {
+    private func saveMileage(_ route: ActiveRoute, finish: Bool, includeReadings: Bool = true, includeVehicle: Bool = true) {
         Task {
             if await VM.saveRouteMileage(
                 companyId: masterDataManager.currentCompany?.id,
@@ -1419,7 +1254,8 @@ extension EmployeeDailyDashboard {
                 user: masterDataManager.user,
                 route: route,
                 finish: finish,
-                includeReadings: includeReadings
+                includeReadings: includeReadings,
+                includeVehicle: includeVehicle
             ) {
                 VM.showEndMilage = false
                 loadPreviousRouteReview()
@@ -2653,55 +2489,6 @@ extension EmployeeDailyDashboard {
     }
 }
 
-// MARK: - Mileage Sheet
-extension EmployeeDailyDashboard {
-    
-    var startMilageView: some View {
-        VStack {
-            Spacer()
-            VStack(spacing: 12) {
-                Button {
-                    VM.showVehicalPicker.toggle()
-                } label: {
-                    Text(
-                        VM.selectedVehical.id.isEmpty
-                        ? "Pick Vehicle"
-                        : "\(VM.selectedVehical.nickName) \(VM.selectedVehical.plate)"
-                    )
-                }
-                .sheet(isPresented: $VM.showVehicalPicker) {
-                    VehicalPickerView(
-                        dataService: dataService,
-                        vehical: $VM.selectedVehical,
-                        companyUser: VM.currentCompanyUser
-                    )
-                }
-
-                if !VM.selectedVehical.id.isEmpty {
-                    Divider()
-
-                    HStack {
-                        Text("Recent Mileage")
-                        Spacer()
-                        Text(
-                            Measurement(value: VM.selectedVehical.miles, unit: UnitLength.miles)
-                                .formatted(.measurement(width: .abbreviated))
-                        )
-                    }
-                    Divider()
-                    TextField("Start Mileage", text: $startMilage)
-                        .keyboardType(.decimalPad)
-                        .modifier(TextFieldModifier())
-                    TextField("End Mileage", text: $endMilage)
-                        .keyboardType(.decimalPad)
-                        .modifier(TextFieldModifier())
-                }
-            }
-            .padding()
-            Spacer()
-        }
-    }
-}
 struct MyDropDelegate : DropDelegate {
 
     let targetStop: ServiceStop

@@ -31,12 +31,14 @@ struct EmailConfigurationView: View {
 
                 replyToSettings
 
-                ForEach(ServiceStopCategory.allCases) { category in
-                    categorySettingsRow(for: category)
-                }
+                if viewModel.verifiedReplyToInbox != nil {
+                    ForEach(ServiceStopCategory.allCases) { category in
+                        categorySettingsRow(for: category)
+                    }
 
-                if viewModel.hasAnyCategoryEmailOn {
-                    customerList
+                    if viewModel.hasAnyCategoryEmailOn {
+                        customerList
+                    }
                 }
             }
             .disabled(viewModel.isLoading)
@@ -81,51 +83,86 @@ struct EmailConfigurationView: View {
     }
 
     private var replyToSettings: some View {
-        WorkspacePanel(title: "Customer email sending", systemImage: "envelope.badge") {
-            Toggle("Send customer emails", isOn: $viewModel.emailIsOn)
-                .disabled(viewModel.verifiedReplyToInbox == nil)
-                .onChange(of: viewModel.emailIsOn) { _, _ in viewModel.checkChanges() }
+        WorkspacePanel(title: viewModel.verifiedReplyToInbox == nil ? "Verify your company email with SendGrid" : "Company sender", systemImage: "envelope.badge") {
+            Text(viewModel.verifiedReplyToInbox == nil
+                 ? "This address sends company emails and receives customer replies. Verify it to unlock email settings."
+                 : "This address sends company emails and receives customer replies.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if viewModel.verifiedReplyToInbox != nil {
+                Toggle("Send customer emails", isOn: $viewModel.emailIsOn)
+                    .onChange(of: viewModel.emailIsOn) { _, _ in viewModel.checkChanges() }
+            }
 
-            emailField("Reply-to email address") {
-                TextField("office@example.com", text: $viewModel.replyToEmail)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onChange(of: viewModel.replyToEmail) { _, _ in viewModel.clearVerificationChallenge() }
-            }
             if let inbox = viewModel.verifiedReplyToInbox {
-                Text("Verified reply-to inbox: \(inbox)")
+                Text("Verified sender and reply-to: \(inbox)")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Verify a reply-to inbox before turning on customer emails.")
+                if viewModel.changingSender {
+                    Text("Customer emails and replies keep using \(inbox) until you verify the new address.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if inbox != viewModel.verificationTestInbox {
+                    Button("Change company email") { viewModel.startSenderChange() }
+                }
+            }
+            if !viewModel.verificationTestInbox.isEmpty {
+                Text("Development uses \(viewModel.verificationTestInbox) for email verification and test delivery.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            let draft = viewModel.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !draft.isEmpty && draft != viewModel.verifiedReplyToInbox {
-                Button(viewModel.verificationChallengeId == nil ? "Send verification code" : "Resend code") {
-                    verifyReplyToInbox(confirm: false)
-                }
-            }
-            if viewModel.verificationChallengeId != nil {
-                emailField("Code sent to \(draft)") {
-                    TextField("Six-digit code", text: $viewModel.verificationCode)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                }
-                Button("Verify inbox") { verifyReplyToInbox(confirm: true) }
-                    .disabled(viewModel.verificationCode.count != 6)
+            if viewModel.verifiedReplyToInbox == nil || viewModel.changingSender {
+                senderVerificationFields
             }
         }
     }
 
-    private func verifyReplyToInbox(confirm: Bool) {
+    @ViewBuilder
+    private var senderVerificationFields: some View {
+        emailField(viewModel.changingSender ? "New company email address" : "Company email address") {
+            TextField("office@example.com", text: $viewModel.replyToEmail)
+                .keyboardType(.emailAddress)
+                .textContentType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(viewModel.verificationChallengeId != nil || viewModel.sendGridPending || !viewModel.verificationTestInbox.isEmpty)
+        }
+        let draft = viewModel.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !draft.isEmpty && draft != viewModel.verifiedReplyToInbox {
+            let hasCode = viewModel.verificationChallengeId != nil
+            Button(hasCode ? "Resend code" : viewModel.sendGridPending ? "Check SendGrid and send inbox code" : "Start SendGrid verification") {
+                verifyReplyToInbox(confirm: false, register: !viewModel.sendGridPending && !hasCode)
+            }
+        }
+        if viewModel.sendGridPending {
+            Text("Open the verification link in SendGrid’s email, then return here to request your inbox code.")
+                .font(.footnote)
+            Button("Resend SendGrid email") { verifyReplyToInbox(confirm: false, register: true) }
+        }
+        if viewModel.verificationChallengeId != nil {
+            emailField("Code sent to \(draft)") {
+                TextField("Six-digit code", text: $viewModel.verificationCode)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+            }
+            Button(viewModel.changingSender ? "Verify and switch sender" : "Verify inbox and unlock settings") { verifyReplyToInbox(confirm: true) }
+                .disabled(viewModel.verificationCode.count != 6)
+        }
+        if viewModel.changingSender || viewModel.verificationChallengeId != nil || viewModel.sendGridPending {
+            Button(viewModel.changingSender ? "Cancel address change" : "Use a different address") {
+                Task {
+                    await updateSettings(error: "Could not cancel sender verification.") { companyId in
+                        try await viewModel.cancelSenderChange(companyId: companyId)
+                    }
+                }
+            }
+        }
+    }
+
+    private func verifyReplyToInbox(confirm: Bool, register: Bool = false) {
         guard let companyId = masterDataManager.currentCompany?.id else { return }
         Task {
             do {
-                try await viewModel.verifyReplyToInbox(companyId: companyId, confirm: confirm)
+                try await viewModel.verifyReplyToInbox(companyId: companyId, confirm: confirm, register: register)
             } catch {
                 if !Task.isCancelled && masterDataManager.currentCompany?.id == companyId {
                     errorMessage = error.localizedDescription

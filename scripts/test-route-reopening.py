@@ -24,6 +24,13 @@ def block(source, marker):
 stubs = r'''
 import Foundation
 struct PersonalVehicle: Codable, Equatable { var make: String; var model: String; var miles: Double }
+struct RouteVehicleOption: Codable {
+    var selection: String; var label: String; var previousMileage: Double?
+    static let noVehicle = Self(selection: "none", label: "No Vehicle", previousMileage: nil)
+}
+struct RouteVehicleChoices: Codable {
+    var options: [RouteVehicleOption]; var selectionLocked = false; var personalAllowed = true
+}
 struct ServiceStopOrder: Codable, Equatable { var id: String; var order: Int; var serviceStopId: String; var recurringServiceStopId: String }
 enum ActiveRouteStatus: String, Codable { case didNotStart = "Did Not Start", inProgress = "In Progress", traveling = "Traveling", onBreak = "Break", finished = "Finished" }
 enum FireBaseRead: Error { case unableToRead }
@@ -100,8 +107,13 @@ enum FieldValue { case remove; static func delete() -> FieldValue { .remove } }
     static let shared = FunctionsManager()
     var writer: Writer?
     var fail = false
+    var options: [RouteVehicleOption] = []
     func technicianWorkflow(_ name: String, payload: [String: Any]) async throws -> [String: Any] {
         precondition(name == "updateRouteMileage")
+        if payload["action"] as? String == "vehicles" {
+            let data = try JSONEncoder().encode(RouteVehicleChoices(options: options))
+            return try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        }
         if fail { throw Failure.denied }
         guard let writer else { throw Failure.denied }
         let route = try writer.ref.route()
@@ -117,7 +129,9 @@ enum FieldValue { case remove; static func delete() -> FieldValue { .remove } }
         }
         writer.ref.apply(stored)
         var result = writer.ref.stored
-        if let endTime = result["endTime"] as? Double { result["endTime"] = endTime * 1000 }
+        for key in ["startTime", "endTime"] {
+            if let time = result[key] as? Double { result[key] = time * 1000 }
+        }
         return ["route": result]
     }
 }
@@ -133,6 +147,9 @@ harness = r'''
     var cachedCompanyId: String? = "company"; var cachedCompanyName: String?; var cachedUser: DBUser?
     var startTime = Date(); var startMilage = 0.0; var endMilage = 0.0
     var inputStartMilage = ""; var inputEndMilage = ""; var showEndMilage = false; var showMilage = false
+    var mileageDraftRouteId: String?; var mileageDraftCompanyId: String?; var routeVehicleRequest = UUID()
+    var selectedRouteVehicle: RouteVehicleOption?; var routeVehicleChoices: RouteVehicleChoices?
+    var lastSuggestedMileage = ""; var routeVehicleError: String?
     var recentActiveRoutes: [ActiveRoute] = []; var previousRoutesNeedingReview: [ActiveRoute] = []
     var alertMessage = ""; var showAlert = false
     var openedLogs = 0; var closedLogs = 0; var timers = 0; var stoppedTimers = 0
@@ -202,6 +219,7 @@ checks = r'''
         m.dataService.ref.deferCommit = false
         let retried = try await m.dataService.startOrResumeActiveRoute(companyId: "company", activeRouteId: "saved-route", startTime: Date())
         check(retried.startTime == start && retried.endTime == nil && retried.order == reopened.order, "Retrying an already reopened route preserves original information")
+        m.prepareRouteMileage(reopened)
         m.inputEndMilage = "1065.5"
         FunctionsManager.shared.writer = m.dataService
         FunctionsManager.shared.fail = true
@@ -270,6 +288,18 @@ checks = r'''
         let fresh = try model(empty)
         fresh.startActiveRoute(companyId: "company", companyName: "Pool", user: DBUser()); await drain()
         check(fresh.activeRoute?.status == .inProgress && fresh.activeRoute?.startTime != nil && fresh.showMilage, "A new route still starts and opens its start-mileage sheet")
+        let selected = RouteVehicleOption(selection: "fleet:van", label: "Van", previousMileage: 0)
+        let second = RouteVehicleOption(selection: "personal", label: "My Car", previousMileage: 230)
+        let routeWithDraft = fresh.activeRoute!
+        fresh.selectRouteVehicle(selected, for: routeWithDraft)
+        check(Double(fresh.inputStartMilage) == 0, "Selecting a vehicle prefills a saved zero odometer")
+        fresh.selectRouteVehicle(second, for: routeWithDraft)
+        check(Double(fresh.inputStartMilage) == 230, "Changing vehicles replaces the previous suggestion")
+        fresh.inputStartMilage = "245"
+        fresh.selectRouteVehicle(selected, for: routeWithDraft)
+        check(Double(fresh.inputStartMilage) == 245, "Selecting another vehicle preserves a manually entered odometer")
+        let vehicleOnly = fresh.mileageFields(routeWithDraft, includeReadings: false, includeVehicle: true)
+        check(vehicleOnly["vehicleSelection"] as? String == "fleet:van" && vehicleOnly["startMileage"] == nil, "The skip action keeps a selected vehicle and omits readings")
         var paused = original
         for key in ["endTime", "endMilage", "endMileage"] { paused.removeValue(forKey: key) }
         paused["status"] = "Break"; paused["distanceMiles"] = 10
@@ -301,13 +331,15 @@ production = block(writer, 'struct ActiveRoute:')
 production += '\n' + block(writer, 'func startOrResumeActiveRoute(')
 vm_methods = '\n'.join(block(view_model, marker) for marker in [
     'func startActiveRoute(', 'private func activateRoute(', 'func resumeActiveRoute(',
-    'func prepareRouteMileage(', 'func saveRouteMileage('])
+    'func prepareRouteMileage(', 'func loadRouteVehicles(', 'func selectRouteVehicle(',
+    'private func mileageFields(', 'private func writeRouteMileage(', 'func saveRouteMileage('])
 ui_methods = '\n'.join(block(dashboard, marker) for marker in [
     'private func routeNeedsStartMileage(', 'private func routeNeedsCloseout(',
     'private func presentRouteCloseoutIfNeeded('])
 # The model belongs before the controlled Writer class, then use the actual method bodies.
 model_source, writer_method = production.split('func startOrResumeActiveRoute(', 1)
-stubs = stubs.replace('@MainActor final class Writer {', model_source + '\n@MainActor final class Writer {')
+picker_source = (root / 'DripDrop/Modules/Fleet/View/VehicalPickerView.swift').read_text()
+stubs = stubs.replace('@MainActor final class Writer {', model_source + '\n' + block(picker_source, 'extension ActiveRoute {') + '\n@MainActor final class Writer {')
 presenter = block(errors, 'enum PermissionErrorPresentation {') + '\n' + block(errors, 'extension Error {')
 stubs = stubs.replace('import Foundation', 'import Foundation\n' + presenter, 1)
 with tempfile.TemporaryDirectory(prefix='dripdrop-route-reopening-') as directory:

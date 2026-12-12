@@ -569,6 +569,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     // MARK: - Shared Sales Billing
     func getSalesAgreements(companyId:String) async throws -> [SalesAgreement]
     func getSalesAgreements(companyId:String,customerId:String) async throws -> [SalesAgreement]
+    func getSalesAgreement(id: String) async throws -> SalesAgreement
     func getSalesBillingSubscriptions(companyId:String) async throws -> [SalesBillingSubscription]
     func getSalesBillingSubscriptions(companyId:String,customerId:String) async throws -> [SalesBillingSubscription]
     func getSalesInvoices(companyId:String) async throws -> [SalesInvoice]
@@ -829,6 +830,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     
     //Get Service Stop
     func getServiceStopByServiceLocationId(companyId:String, serviceLocationId:String) async throws -> [ServiceStop]
+    func getInitialSurveys(companyId: String, locationId: String, customerId: String) async throws -> [ServiceStop]
     func getServiceStopByJobId(companyId:String,jobId:String) async throws -> [ServiceStop]
     func getAllServiceStopsByRecurringServiceStopIdAfterDate(companyId: String,recurringServiceStopId:String,date:Date) async throws -> [ServiceStop]
     func getAllServiceStopsSortedByRecurringServiceStops(companyId:String,recurringServiceStopId: String) async throws -> [ServiceStop]

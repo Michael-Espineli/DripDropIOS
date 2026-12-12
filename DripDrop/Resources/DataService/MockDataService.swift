@@ -34,6 +34,10 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         try await getFeatureFlag(flagId: flagId)?.enabled ?? false
     }
 
+    func getSalesAgreement(id: String) async throws -> SalesAgreement {
+        throw FireBaseRead.unableToRead
+    }
+
     func getSalesAgreements(companyId: String) async throws -> [SalesAgreement] {
         return []
     }
@@ -1627,6 +1631,10 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     }
     func updateInviteStatus(invite:String,status:String) async throws {
         
+    }
+
+    func getInitialSurveys(companyId: String, locationId: String, customerId: String) async throws -> [ServiceStop] {
+        []
     }
 
     func getServiceStopByServiceLocationId(companyId: String, serviceLocationId: String) async throws-> [ServiceStop] {

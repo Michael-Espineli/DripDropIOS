@@ -88,6 +88,13 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         }
     }
 
+    func getSalesAgreement(id: String) async throws -> SalesAgreement {
+        let document = try await db.collection("salesAgreements").document(id).getDocument(source: .server)
+        guard var fields = document.data() else { throw FireBaseRead.unableToRead }
+        fields["id"] = document.documentID
+        return try Firestore.Decoder().decode(SalesAgreement.self, from: fields)
+    }
+
     func getSalesAgreements(companyId: String) async throws -> [SalesAgreement] {
         try await getCompanySalesDocuments(
             collectionName: "salesAgreements",
