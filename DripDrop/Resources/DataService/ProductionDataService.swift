@@ -72,14 +72,16 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
     private func getCompanySalesDocuments<T: Decodable>(
         collectionName: String,
         companyId: String,
+        filter: Filter? = nil,
         as type: T.Type
     ) async throws -> [T] {
         guard !companyId.isEmpty else { return [] }
 
-        let snapshot = try await db
+        let companyQuery = db
             .collection(collectionName)
             .whereField("companyId", isEqualTo: companyId)
-            .getDocuments()
+        let query = filter.map { companyQuery.whereFilter($0) } ?? companyQuery
+        let snapshot = try await query.getDocuments()
 
         return try snapshot.documents.map { document in
             var fields = document.data()
@@ -99,6 +101,19 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         try await getCompanySalesDocuments(
             collectionName: "salesAgreements",
             companyId: companyId,
+            as: SalesAgreement.self
+        )
+    }
+
+    func getSalesEstimates(companyId: String) async throws -> [SalesAgreement] {
+        try await getCompanySalesDocuments(
+            collectionName: "salesAgreements",
+            companyId: companyId,
+            filter: Filter.orFilter([
+                Filter.whereField("sourceType", isEqualTo: SalesAgreementSourceType.oneOffJob.rawValue),
+                Filter.whereField("rateType", isEqualTo: "oneTime"),
+                Filter.whereField("serviceCadence", isEqualTo: "oneTime")
+            ]),
             as: SalesAgreement.self
         )
     }

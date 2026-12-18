@@ -32,6 +32,14 @@ struct ShoppingListItem: Identifiable, Codable, Hashable {
     var datePurchased: Date?
     var quantity: String?
     var installedQuantity: Double? = nil
+    var usageUnit: String? = nil
+    var quantityUnit: String? = nil
+    var actualUsageUnit: String? = nil
+    var actualUsagePlannedQuantity: Double? = nil
+    var actualUsagePlannedUnit: String? = nil
+    var actualUsagePurchasedQuantity: Double? = nil
+    var actualUsagePurchasedUnit: String? = nil
+    var actualUsageReviewRequired: Bool? = nil
     var materialUsageOnly: Bool? = nil
 
     // Job
@@ -48,6 +56,7 @@ struct ShoppingListItem: Identifiable, Codable, Hashable {
 
     // Route / prep context
     var serviceStopId: String? = nil
+    var scheduledServiceStopId: String? = nil
     var serviceStopInternalId: String? = nil
     var serviceLocationId: String? = nil
     var serviceLocationName: String? = nil
@@ -70,6 +79,11 @@ struct ShoppingListItem: Identifiable, Codable, Hashable {
     var itemId: String? = nil
     var itemType: String? = nil
     var purchasedItem: String?
+    var billable: Bool? = nil
+    var customerApprovalRequired: Bool? = nil
+    var customerApprovalStatus: String? = nil
+    var planWorkspaceOnly: Bool? = nil
+    var returned: Bool? = nil
     var invoiced: Bool
     var linkedTaskId: String?
     var linkedTaskName: String?
@@ -102,13 +116,15 @@ extension ShoppingListItem {
         case description
         case datePurchased
         case quantity, installedQuantity, materialUsageOnly
+        case usageUnit, quantityUnit, actualUsageUnit, actualUsagePlannedQuantity, actualUsagePlannedUnit
+        case actualUsagePurchasedQuantity, actualUsagePurchasedUnit, actualUsageReviewRequired
         case jobId
         case customerId
         case customerName
         case customerUserId
         case userId
         case userName
-        case serviceStopId
+        case serviceStopId, scheduledServiceStopId
         case serviceStopInternalId
         case serviceLocationId
         case serviceLocationName
@@ -126,7 +142,8 @@ extension ShoppingListItem {
         case dbItemName
         case itemId
         case itemType
-        case purchasedItem
+        case purchasedItem, purchasedItemId, sourcePurchasedItemId, installedPurchasedItemId
+        case billable, customerApprovalRequired, customerApprovalStatus, customerApprovalResponse, planWorkspaceOnly, returned
         case invoiced
         case linkedTaskId
         case linkedTaskName
@@ -150,6 +167,14 @@ extension ShoppingListItem {
         self.subCategory = (try? container.decodeIfPresent(ShoppingListSubCategory.self, forKey: .subCategory)) ?? .custom
         self.status = decodedStatus
         self.installedQuantity = (try? container.decodeIfPresent(Double.self, forKey: .installedQuantity)) ?? Self.decodeString(container, forKey: .installedQuantity).flatMap(Double.init)
+        self.usageUnit = try? container.decodeIfPresent(String.self, forKey: .usageUnit)
+        self.quantityUnit = try? container.decodeIfPresent(String.self, forKey: .quantityUnit)
+        self.actualUsageUnit = try? container.decodeIfPresent(String.self, forKey: .actualUsageUnit)
+        self.actualUsagePlannedQuantity = try? container.decodeIfPresent(Double.self, forKey: .actualUsagePlannedQuantity)
+        self.actualUsagePlannedUnit = try? container.decodeIfPresent(String.self, forKey: .actualUsagePlannedUnit)
+        self.actualUsagePurchasedQuantity = try? container.decodeIfPresent(Double.self, forKey: .actualUsagePurchasedQuantity)
+        self.actualUsagePurchasedUnit = try? container.decodeIfPresent(String.self, forKey: .actualUsagePurchasedUnit)
+        self.actualUsageReviewRequired = try? container.decodeIfPresent(Bool.self, forKey: .actualUsageReviewRequired)
 
         self.purchaserId = Self.decodeString(container, forKey: .purchaserId) ?? ""
         self.purchaserName = Self.decodeString(container, forKey: .purchaserName) ?? ""
@@ -176,6 +201,7 @@ extension ShoppingListItem {
         self.userName = Self.decodeString(container, forKey: .userName)
 
         self.serviceStopId = Self.decodeString(container, forKey: .serviceStopId)
+        self.scheduledServiceStopId = Self.decodeString(container, forKey: .scheduledServiceStopId)
         self.serviceStopInternalId = Self.decodeString(container, forKey: .serviceStopInternalId)
         self.serviceLocationId = Self.decodeString(container, forKey: .serviceLocationId)
         self.serviceLocationName = Self.decodeString(container, forKey: .serviceLocationName)
@@ -191,7 +217,15 @@ extension ShoppingListItem {
         self.assignedToUserId = Self.decodeString(container, forKey: .assignedToUserId)
         self.assignedToUserName = Self.decodeString(container, forKey: .assignedToUserName)
 
-        self.purchasedItem = Self.decodeString(container, forKey: .purchasedItem)
+        self.purchasedItem = [CodingKeys.purchasedItem, .purchasedItemId, .sourcePurchasedItemId, .installedPurchasedItemId]
+            .compactMap { Self.decodeString(container, forKey: $0) }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        self.billable = try? container.decodeIfPresent(Bool.self, forKey: .billable)
+        self.customerApprovalRequired = try? container.decodeIfPresent(Bool.self, forKey: .customerApprovalRequired)
+        self.customerApprovalStatus = Self.decodeString(container, forKey: .customerApprovalStatus)
+            ?? Self.decodeString(container, forKey: .customerApprovalResponse)
+        self.planWorkspaceOnly = try? container.decodeIfPresent(Bool.self, forKey: .planWorkspaceOnly)
+        self.returned = try? container.decodeIfPresent(Bool.self, forKey: .returned)
         self.invoiced = (try? container.decodeIfPresent(Bool.self, forKey: .invoiced)) ?? false
         self.linkedTaskId = Self.decodeString(container, forKey: .linkedTaskId)
         self.linkedTaskName = Self.decodeString(container, forKey: .linkedTaskName)
@@ -226,6 +260,14 @@ extension ShoppingListItem {
         try container.encodeIfPresent(datePurchased, forKey: .datePurchased)
         try container.encodeIfPresent(quantity, forKey: .quantity)
         try container.encodeIfPresent(installedQuantity, forKey: .installedQuantity)
+        try container.encodeIfPresent(usageUnit, forKey: .usageUnit)
+        try container.encodeIfPresent(quantityUnit, forKey: .quantityUnit)
+        try container.encodeIfPresent(actualUsageUnit, forKey: .actualUsageUnit)
+        try container.encodeIfPresent(actualUsagePlannedQuantity, forKey: .actualUsagePlannedQuantity)
+        try container.encodeIfPresent(actualUsagePlannedUnit, forKey: .actualUsagePlannedUnit)
+        try container.encodeIfPresent(actualUsagePurchasedQuantity, forKey: .actualUsagePurchasedQuantity)
+        try container.encodeIfPresent(actualUsagePurchasedUnit, forKey: .actualUsagePurchasedUnit)
+        try container.encodeIfPresent(actualUsageReviewRequired, forKey: .actualUsageReviewRequired)
         try container.encodeIfPresent(jobId, forKey: .jobId)
         try container.encodeIfPresent(customerId, forKey: .customerId)
         try container.encodeIfPresent(customerName, forKey: .customerName)
@@ -233,6 +275,7 @@ extension ShoppingListItem {
         try container.encodeIfPresent(userId, forKey: .userId)
         try container.encodeIfPresent(userName, forKey: .userName)
         try container.encodeIfPresent(serviceStopId, forKey: .serviceStopId)
+        try container.encodeIfPresent(scheduledServiceStopId, forKey: .scheduledServiceStopId)
         try container.encodeIfPresent(serviceStopInternalId, forKey: .serviceStopInternalId)
         try container.encodeIfPresent(serviceLocationId, forKey: .serviceLocationId)
         try container.encodeIfPresent(serviceLocationName, forKey: .serviceLocationName)
@@ -251,6 +294,11 @@ extension ShoppingListItem {
         try container.encodeIfPresent(itemId, forKey: .itemId)
         try container.encodeIfPresent(itemType, forKey: .itemType)
         try container.encodeIfPresent(purchasedItem, forKey: .purchasedItem)
+        try container.encodeIfPresent(billable, forKey: .billable)
+        try container.encodeIfPresent(customerApprovalRequired, forKey: .customerApprovalRequired)
+        try container.encodeIfPresent(customerApprovalStatus, forKey: .customerApprovalStatus)
+        try container.encodeIfPresent(planWorkspaceOnly, forKey: .planWorkspaceOnly)
+        try container.encodeIfPresent(returned, forKey: .returned)
         try container.encode(invoiced, forKey: .invoiced)
         try container.encodeIfPresent(linkedTaskId, forKey: .linkedTaskId)
         try container.encodeIfPresent(linkedTaskName, forKey: .linkedTaskName)

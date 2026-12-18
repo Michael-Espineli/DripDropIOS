@@ -18,10 +18,24 @@ final class EditTechViewModel:ObservableObject{
     @Published private(set) var roleList: [Role] = []
     @Published private(set) var user: DBUser? = nil
 
-    func onFirstLoad(companyId:String,userId:String) async throws {
-        self.user = try await dataService.getOneUser(userId: userId)
-        self.roleList = try await dataService.getAllCompanyRoles(companyId: companyId)
-        
+    func onFirstLoad(companyId: String, userId: String) async throws {
+        async let profile: Void = loadProfile(userId: userId)
+        try await loadRoles(companyId: companyId)
+        await profile
+    }
+
+    func loadRoles(companyId: String) async throws {
+        roleList = []
+        let roles = try await dataService.getAllCompanyRoles(companyId: companyId)
+        try Task.checkCancellation()
+        roleList = roles.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func loadProfile(userId: String) async {
+        guard !userId.isEmpty else { return }
+        let profile = try? await dataService.getOneUser(userId: userId)
+        guard !Task.isCancelled else { return }
+        user = profile
     }
     func updateTech(user: DBUser,tech:DBUser) async throws{
     }

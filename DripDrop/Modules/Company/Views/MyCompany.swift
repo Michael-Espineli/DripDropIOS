@@ -2880,6 +2880,7 @@ extension MyCompany{
 
 struct CompanyLeadSummary: Identifiable {
     let id: String
+    let companyId: String
     var serviceName: String
     var serviceDescription: String
     var homeownerName: String
@@ -2911,6 +2912,7 @@ struct CompanyLeadSummary: Identifiable {
         let address = data["serviceLocationAddress"] as? [String: Any]
         
         id = document.documentID
+        companyId = data["companyId"] as? String ?? ""
         serviceName = data["serviceName"] as? String ?? "Lead Request"
         serviceDescription = data["serviceDescription"] as? String ?? ""
         homeownerName = data["homeownerName"] as? String ?? data["customerName"] as? String ?? "Unknown Homeowner"
@@ -3425,6 +3427,39 @@ struct CompanyLeadRowCard: View {
     }
 }
 
+struct CompanyLeadPrivateNotes {
+    let text: String
+    let exists: Bool
+    let hasLegacyIntakeAnswers: Bool
+
+    init(text: String) {
+        self.text = text
+        exists = true
+        hasLegacyIntakeAnswers = false
+    }
+
+    init(document: DocumentSnapshot) {
+        let data = document.data()
+        let answers = data?["intakeAnswers"] as? [Any] ?? []
+        let intakeText = answers.compactMap { item -> String? in
+            guard let item = item as? [String: Any],
+                  let question = item["question"] as? String,
+                  !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            if let answer = item["answer"] as? String, !answer.isEmpty {
+                return "\(question) \(answer)"
+            }
+            return question
+        }.joined(separator: "\n")
+        text = [intakeText, data?["notes"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        exists = document.exists
+        hasLegacyIntakeAnswers = !answers.isEmpty
+    }
+
+    static func reference(in db: Firestore, companyId: String, leadId: String) -> DocumentReference {
+        db.collection("companies").document(companyId).collection("leadPrivateNotes").document(leadId)
+    }
+}
+
 struct CompanyLeadDetailView: View {
     let dataService: any ProductionDataServiceProtocol
     @State private var lead: CompanyLeadSummary
@@ -3436,6 +3471,8 @@ struct CompanyLeadDetailView: View {
     @State private var savedStatus: String
     @State private var isSavingStatus = false
     @State private var alertMessage: String?
+    @State private var privateNotes: CompanyLeadPrivateNotes?
+    @State private var privateNotesError: String?
 
     private let statusOptions = ["Pending", "In Progress", "Completed", "Cancelled"]
 
@@ -3454,6 +3491,9 @@ struct CompanyLeadDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     headerCard
                     statusCard
+                    if privateNotesCompanyId != nil {
+                        privateNotesCard
+                    }
                     requestCard
                     homeownerCard
                     addressCard
@@ -3471,7 +3511,13 @@ struct CompanyLeadDetailView: View {
             }
         }
         .sheet(isPresented: $showEdit) {
-            CompanyLeadEditorView(dataService: dataService, lead: lead) { updated in lead = updated }
+            CompanyLeadEditorView(dataService: dataService, lead: lead, savedPrivateNotes: privateNotes) { updated, notes in
+                lead = updated
+                if let notes { privateNotes = notes }
+            }
+        }
+        .task(id: privateNotesCompanyId) {
+            await loadPrivateNotes()
         }
         .alert("Lead Update", isPresented: alertBinding) {
             Button("OK", role: .cancel) {
@@ -3528,6 +3574,49 @@ struct CompanyLeadDetailView: View {
                 .font(.body)
                 .foregroundColor(lead.serviceDescription.isEmpty ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var privateNotesCompanyId: String? {
+        guard let companyId = masterDataManager.currentCompany?.id,
+              companyId == lead.companyId,
+              masterDataManager.hasCompanyPermission("610") else { return nil }
+        return companyId
+    }
+
+    private var privateNotesCard: some View {
+        WorkspacePanel(title: "Company Private Notes", systemImage: "lock") {
+            if let privateNotes {
+                Text(privateNotes.text.isEmpty ? "No private notes." : privateNotes.text)
+                    .font(.body)
+                    .foregroundColor(privateNotes.text.isEmpty ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let privateNotesError {
+                Text(privateNotesError)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Button("Try Again") { Task { await loadPrivateNotes() } }
+            } else {
+                ProgressView("Loading private notes…")
+            }
+        }
+    }
+
+    @MainActor
+    private func loadPrivateNotes() async {
+        privateNotes = nil
+        privateNotesError = nil
+        guard let companyId = privateNotesCompanyId else { return }
+
+        do {
+            let document = try await CompanyLeadPrivateNotes
+                .reference(in: Firestore.firestore(), companyId: companyId, leadId: lead.id)
+                .getDocument()
+            guard !Task.isCancelled, privateNotesCompanyId == companyId else { return }
+            privateNotes = CompanyLeadPrivateNotes(document: document)
+        } catch {
+            guard !Task.isCancelled, privateNotesCompanyId == companyId else { return }
+            privateNotesError = "Could not load private notes. \(error.userFacingMessage)"
         }
     }
 
@@ -3632,13 +3721,16 @@ struct CompanyLeadDetailView: View {
 struct CompanyLeadEditorView: View {
     let dataService: any ProductionDataServiceProtocol
     let lead: CompanyLeadSummary?
-    let onSaved: (CompanyLeadSummary) -> Void
+    let savedPrivateNotes: CompanyLeadPrivateNotes?
+    let onSaved: (CompanyLeadSummary, CompanyLeadPrivateNotes?) -> Void
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var serviceName: String
     @State private var serviceDescription: String
+    @State private var privateNotesDraft: String?
+    @State private var openedCompanyId: String?
     @State private var homeownerName: String
     @State private var homeownerEmail: String
     @State private var homeownerPhone: String
@@ -3648,13 +3740,17 @@ struct CompanyLeadEditorView: View {
     @State private var zip: String
     @State private var latitude: String
     @State private var longitude: String
+    @State private var addressQuery = ""
+    @State private var selectedAddress: Address?
     @State private var isSubmitting = false
     @State private var alertMessage: String?
 
     init(dataService: any ProductionDataServiceProtocol, lead: CompanyLeadSummary? = nil,
-         onSaved: @escaping (CompanyLeadSummary) -> Void = { _ in }) {
+         savedPrivateNotes: CompanyLeadPrivateNotes? = nil,
+         onSaved: @escaping (CompanyLeadSummary, CompanyLeadPrivateNotes?) -> Void = { _, _ in }) {
         self.dataService = dataService
         self.lead = lead
+        self.savedPrivateNotes = savedPrivateNotes
         self.onSaved = onSaved
 
         _serviceName = State(initialValue: lead?.serviceName == "Lead Request" ? "" : lead?.serviceName ?? "")
@@ -3677,6 +3773,9 @@ struct CompanyLeadEditorView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     formHeader
+                    if canEditPrivateNotes {
+                        privateNotesSection
+                    }
                     requestSection
                     homeownerSection
                     serviceLocationSection
@@ -3701,6 +3800,9 @@ struct CompanyLeadEditorView: View {
         }
         .interactiveDismissDisabled(isSubmitting)
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            if openedCompanyId == nil { openedCompanyId = masterDataManager.currentCompany?.id }
+        }
         .alert("Lead", isPresented: alertBinding) {
             Button("OK", role: .cancel) {
                 alertMessage = nil
@@ -3719,26 +3821,44 @@ struct CompanyLeadEditorView: View {
     }
 
     private var requestSection: some View {
-        WorkspacePanel(title: lead == nil ? "Lead Info" : "Shared Description", systemImage: "doc.text") {
+        WorkspacePanel(title: "Lead Info", systemImage: "doc.text") {
             LeadTextField(title: "Service Name", text: $serviceName, required: true)
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 3) {
-                    Text(lead == nil ? "Shared Description" : "Description")
-                    Text("*").foregroundStyle(Color.poolRed)
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+                Text("Shared Description")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
 
-                TextField("Describe the requested service", text: $serviceDescription, axis: .vertical)
+                TextField("Optional homeowner-facing summary", text: $serviceDescription, axis: .vertical)
                     .font(.subheadline)
                     .lineLimit(3...6)
                     .submitLabel(.return)
                     .modifier(WorkspaceInputSurface())
                     .accessibilityLabel("Shared Description")
-                    .accessibilityHint("Required")
+                    .accessibilityHint("Visible to the homeowner")
             }
+        }
+    }
+
+    private var canEditPrivateNotes: Bool {
+        guard let openedCompanyId, openedCompanyId == masterDataManager.currentCompany?.id,
+              masterDataManager.hasCompanyPermission("614") else { return false }
+        guard let lead else { return true }
+        return lead.companyId == openedCompanyId && savedPrivateNotes != nil && masterDataManager.hasCompanyPermission("610")
+    }
+
+    private var privateNotesSection: some View {
+        WorkspacePanel(title: "Company Private Notes", systemImage: "lock") {
+            TextField("Add internal details about this lead", text: Binding(
+                get: { privateNotesDraft ?? savedPrivateNotes?.text ?? "" },
+                set: { privateNotesDraft = $0 }
+            ), axis: .vertical)
+                .font(.subheadline)
+                .lineLimit(5...12)
+                .submitLabel(.return)
+                .modifier(WorkspaceInputSurface())
+                .accessibilityLabel("Company Private Notes")
         }
     }
 
@@ -3752,12 +3872,28 @@ struct CompanyLeadEditorView: View {
 
     private var serviceLocationSection: some View {
         WorkspacePanel(title: "Service Location", systemImage: "mappin.and.ellipse") {
-            LeadTextField(title: "Street Address", text: $streetAddress)
-            LeadTextField(title: "City", text: $city)
+            AddressAutocompleteView(
+                text: $addressQuery,
+                selectedAddress: $selectedAddress,
+                placeholder: "Search service address",
+                clearsSelectionOnEdit: true
+            )
+            .onChange(of: selectedAddress) { _, address in
+                guard let address else { return }
+                streetAddress = address.streetAddress
+                city = address.city
+                state = address.state
+                zip = address.zip
+                latitude = String(address.latitude)
+                longitude = String(address.longitude)
+            }
+
+            LeadTextField(title: "Street Address", text: manualAddressField($streetAddress))
+            LeadTextField(title: "City", text: manualAddressField($city))
 
             HStack(spacing: 10) {
-                LeadTextField(title: "State", text: $state)
-                LeadTextField(title: "Zip", text: $zip, keyboardType: .numbersAndPunctuation)
+                LeadTextField(title: "State", text: manualAddressField($state))
+                LeadTextField(title: "Zip", text: manualAddressField($zip), keyboardType: .numbersAndPunctuation)
             }
 
             HStack(spacing: 10) {
@@ -3765,6 +3901,20 @@ struct CompanyLeadEditorView: View {
                 LeadTextField(title: "Longitude", text: $longitude, keyboardType: .decimalPad)
             }
         }
+    }
+
+    private func manualAddressField(_ field: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { field.wrappedValue },
+            set: { value in
+                guard field.wrappedValue != value else { return }
+                field.wrappedValue = value
+                selectedAddress = nil
+                addressQuery = ""
+                latitude = ""
+                longitude = ""
+            }
+        )
     }
 
     private var submitButton: some View {
@@ -3805,13 +3955,32 @@ struct CompanyLeadEditorView: View {
         let cleanDescription = serviceDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanHomeowner = homeownerName.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard !cleanServiceName.isEmpty, !cleanDescription.isEmpty, !cleanHomeowner.isEmpty else {
-            alertMessage = "Service name, homeowner name, and shared description are required."
+        guard !cleanServiceName.isEmpty, !cleanHomeowner.isEmpty else {
+            alertMessage = "Service name and homeowner name are required."
+            return
+        }
+        guard selectedAddress != nil || addressQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            alertMessage = "Select an address from the search results or enter it in the address fields."
             return
         }
 
         guard let company = masterDataManager.currentCompany else {
             alertMessage = "Select a company before saving a lead."
+            return
+        }
+        guard openedCompanyId == company.id, lead == nil || lead?.companyId == company.id else {
+            alertMessage = "Reopen the lead form for the current company."
+            return
+        }
+
+        let originalNotes = savedPrivateNotes?.text ?? ""
+        let updatedNotes = privateNotesDraft.flatMap { draft -> CompanyLeadPrivateNotes? in
+            let cleanNotes = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard draft != originalNotes, cleanNotes != originalNotes else { return nil }
+            return CompanyLeadPrivateNotes(text: cleanNotes)
+        }
+        guard updatedNotes == nil || canEditPrivateNotes else {
+            alertMessage = "Your role does not allow editing company private notes."
             return
         }
 
@@ -3835,29 +4004,15 @@ struct CompanyLeadEditorView: View {
             ]
 
             let db = Firestore.firestore()
+            let leadId = lead?.id ?? "hosr_\(UUID().uuidString)"
+            let leadRef = db.collection("homeownerServiceRequests").document(leadId)
+            let batch = db.batch()
 
-            if var lead {
+            if lead != nil {
                 var updatePayload = leadPayload
                 updatePayload["updatedAt"] = FieldValue.serverTimestamp()
-
-                try await db
-                    .collection("homeownerServiceRequests")
-                    .document(lead.id)
-                    .updateData(updatePayload)
-                lead.serviceName = cleanServiceName
-                lead.serviceDescription = cleanDescription
-                lead.homeownerName = cleanHomeowner
-                lead.homeownerEmail = homeownerEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.homeownerPhone = homeownerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.streetAddress = streetAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.city = city.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.state = state.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.zip = zip.trimmingCharacters(in: .whitespacesAndNewlines)
-                lead.latitude = firestoreNumber(latitude) as? Double
-                lead.longitude = firestoreNumber(longitude) as? Double
-                onSaved(lead)
+                batch.updateData(updatePayload, forDocument: leadRef)
             } else {
-                let newLeadId = "hosr_\(UUID().uuidString)"
                 let user = masterDataManager.user
                 let creatorName = [
                     user?.firstName.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
@@ -3867,7 +4022,7 @@ struct CompanyLeadEditorView: View {
                     .joined(separator: " ")
 
                 var createPayload: [String: Any] = [
-                    "id": newLeadId,
+                    "id": leadId,
                     "source": "Manual",
                     "status": "Pending",
                     "createdAt": Date(),
@@ -3891,12 +4046,44 @@ struct CompanyLeadEditorView: View {
                     createPayload[key] = value
                 }
 
-                try await db
-                    .collection("homeownerServiceRequests")
-                    .document(newLeadId)
-                    .setData(createPayload)
+                batch.setData(createPayload, forDocument: leadRef)
             }
 
+            if let updatedNotes {
+                let notesRef = CompanyLeadPrivateNotes.reference(in: db, companyId: company.id, leadId: leadId)
+                var notesPayload: [String: Any] = [
+                    "id": leadId,
+                    "leadId": leadId,
+                    "companyId": company.id,
+                    "notes": updatedNotes.text,
+                    "visibility": "companyOnly",
+                    "updatedAt": FieldValue.serverTimestamp()
+                ]
+                if savedPrivateNotes?.exists != true {
+                    notesPayload["createdAt"] = FieldValue.serverTimestamp()
+                }
+                if savedPrivateNotes?.hasLegacyIntakeAnswers == true {
+                    notesPayload["intakeAnswers"] = FieldValue.delete()
+                }
+                batch.setData(notesPayload, forDocument: notesRef, merge: true)
+            }
+
+            try await batch.commit()
+
+            if var lead {
+                lead.serviceName = cleanServiceName
+                lead.serviceDescription = cleanDescription
+                lead.homeownerName = cleanHomeowner
+                lead.homeownerEmail = homeownerEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.homeownerPhone = homeownerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.streetAddress = streetAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.state = state.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.zip = zip.trimmingCharacters(in: .whitespacesAndNewlines)
+                lead.latitude = firestoreNumber(latitude) as? Double
+                lead.longitude = firestoreNumber(longitude) as? Double
+                onSaved(lead, updatedNotes)
+            }
             dismiss()
         } catch {
             alertMessage = "Could not save lead: \(error.userFacingMessage)"

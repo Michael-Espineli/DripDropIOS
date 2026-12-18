@@ -11,9 +11,9 @@ struct JobListView: View {
     @State private var showCreateBlankJob = false
     @State private var showCreateFromTemplate = false
 
-    init(dataService: any ProductionDataServiceProtocol, initialMode: JobListMode = .operations) {
+    init(dataService: any ProductionDataServiceProtocol, initialMode: JobListMode = .operations, assignedToMe: Bool = false) {
         self.initialMode = initialMode
-        _listVM = StateObject(wrappedValue: JobListViewModel(mode: initialMode))
+        _listVM = StateObject(wrappedValue: JobListViewModel(mode: initialMode, assignedToMe: assignedToMe))
     }
 
     private var regionalAccessEnabled: Bool {
@@ -23,8 +23,12 @@ struct JobListView: View {
 
     private var displayedJobs: [Job] { listVM.displayedJobs(regionalAccessEnabled: regionalAccessEnabled) }
 
+    private var canViewJobs: Bool { masterDataManager.hasCompanyPermission("20") }
+    private var canViewFinishedJobs: Bool { masterDataManager.hasCompanyPermission("410") }
+    private var finishedOnly: Bool { initialMode == .billing && !canViewJobs }
+
     private var requiredData: [String] {
-        regionalAccessEnabled ? ["jobs", "customers", "access", "role"] : ["jobs"]
+        listVM.requiredSources(regionalAccessEnabled: regionalAccessEnabled)
     }
 
     private var loadError: String? {
@@ -53,7 +57,9 @@ struct JobListView: View {
                             ContentUnavailableView("No matching jobs", systemImage: "briefcase", description: Text("Try changing your filters or search."))
                         }
                         ForEach(displayedJobs) { job in
-                            if UIDevice.isIPhone {
+                            if finishedOnly {
+                                JobCardView(job: job)
+                            } else if UIDevice.isIPhone {
                                 NavigationLink(value: Route.job(job: job, dataService: dataService)) {
                                     JobCardView(job: job)
                                 }
@@ -114,9 +120,15 @@ struct JobListView: View {
             reloadJobs()
         }
         .onDisappear { listVM.stop() }
+        .onChange(of: canViewJobs) { _ in reloadJobs() }
+        .onChange(of: canViewFinishedJobs) { allowed in
+            if !allowed && listVM.filters.mode == .billing {
+                listVM.filters.selectMode(.operations)
+            }
+        }
         .onChange(of: listVM.selectedRegionTag) { _ in listVM.saveRegionTag() }
         .onChange(of: masterDataManager.selectedID) { id in
-            guard let id, let companyId = masterDataManager.currentCompany?.id else { return }
+            guard !finishedOnly, let id, let companyId = masterDataManager.currentCompany?.id else { return }
             Task {
                 if let job = try? await dataService.getWorkOrderById(companyId: companyId, workOrderId: id) {
                     masterDataManager.selectedJob = job
@@ -145,6 +157,7 @@ struct JobListView: View {
     }
 
     private var adminScope: String {
+        if listVM.assignedToMe { return "Assigned to me" }
         if !listVM.filters.adminFilterActive { return "Company wide" }
         if assignedToMe { return "Assigned to me" }
         if listVM.filters.adminIds.isEmpty { return "No admins selected" }
@@ -164,7 +177,7 @@ struct JobListView: View {
             prioritySection
             operationSection
             billingSection
-            adminSection
+            if !listVM.assignedToMe { adminSection }
             if regionalAccessEnabled { regionSection }
         }
     }
@@ -178,7 +191,9 @@ struct JobListView: View {
     private var presetSection: some View {
         DripDropFilterSection(title: "Preset", systemImage: "line.3.horizontal.decrease.circle", tint: .orange) {
             DripDropFilterMenuRow(title: "Job View", selectionTitle: listVM.filters.mode.rawValue, systemImage: "briefcase", tint: .orange) {
-                ForEach(JobListMode.allCases) { mode in
+                ForEach(JobListMode.allCases.filter { mode in
+                    mode == .billing ? canViewFinishedJobs : !finishedOnly
+                }) { mode in
                     Button {
                         listVM.filters.selectMode(mode)
                     } label: {
@@ -343,7 +358,13 @@ struct JobListView: View {
     }
 
     private func reloadJobs() {
-        listVM.start(companyId: masterDataManager.currentCompany?.id ?? "", userId: masterDataManager.user?.id ?? "")
+        listVM.start(
+            companyId: masterDataManager.currentCompany?.id ?? "",
+            userId: masterDataManager.user?.id ?? "",
+            finishedOnly: finishedOnly,
+            readCustomerTags: masterDataManager.hasCompanyPermission("10"),
+            readCompanyUsers: masterDataManager.hasCompanyPermission("260")
+        )
     }
 
     // MARK: createJobOptionsSheet

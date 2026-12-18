@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 import MapKit
 
 struct EmployeeDailyDashboard: View {
@@ -28,7 +27,11 @@ struct EmployeeDailyDashboard: View {
     @State var showRepairSheet: Bool = false
     @State var showNewServiceStop: Bool = false
 
-    @State var enableReorder: Bool = false
+    @State private var enableReorder = false
+    @State private var routeOrderDraft: [ServiceStop] = []
+    @State private var routeForReorder: ActiveRoute?
+    @State private var isSavingRouteOrder = false
+    @State private var routeOrderError: String?
     @State var confirmMove: Bool = false
     @State var recievdJobId: String? = nil
     @State var isLoading: Bool = false
@@ -824,7 +827,9 @@ extension EmployeeDailyDashboard {
 
             if !VM.enableMove && !enableReorder {
                 Button {
-                    VM.autoOrderServiceStopsForRoute()
+                    routeForReorder = VM.activeRoute
+                    routeOrderDraft = VM.serviceStopList
+                    routeOrderError = nil
                     enableReorder = true
                 } label: {
                     routeSummaryButton(
@@ -835,6 +840,7 @@ extension EmployeeDailyDashboard {
                     )
                 }
                 .buttonStyle(.plain)
+                .disabled(VM.activeRoute == nil || VM.serviceStopList.count < 2)
 
                 Menu {
                     Button {
@@ -872,19 +878,20 @@ extension EmployeeDailyDashboard {
                     )
                 })
                 .buttonStyle(.plain)
+                .disabled(isSavingRouteOrder)
 
                 Button(action: {
-                    VM.reorderServiceStops(companyId: masterDataManager.currentCompany?.id)
-                    enableReorder = false
+                    Task { await saveRouteOrder() }
                 }, label: {
                     routeSummaryButton(
-                        title: "Save",
+                        title: isSavingRouteOrder ? "Saving…" : "Save",
                         systemImage: "checkmark",
                         foreground: .white,
                         background: Color.accentColor
                     )
                 })
                 .buttonStyle(.plain)
+                .disabled(isSavingRouteOrder || routeOrderDraft.map(\.id) == VM.serviceStopList.map(\.id))
             }
 
             if VM.enableMove {
@@ -1339,21 +1346,28 @@ extension EmployeeDailyDashboard {
 
     private var routeReorderSheet: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        modeBanner(
-                            title: "Reorder Mode",
-                            message: "Drag stops into the order you want, then save the route order.",
-                            systemImage: "arrow.up.arrow.down"
-                        )
-                        .padding(.horizontal, 14)
-
-                        reOrderListOfStops
+            VStack(spacing: 8) {
+                List {
+                    ForEach(Array(routeOrderDraft.enumerated()), id: \.element.id) { index, stop in
+                        RouteStopCardView(dataService: dataService, stop: stop, index: index)
+                            .allowsHitTesting(false)
                     }
-                    .padding(.top, 12)
+                    .onMove { offsets, destination in
+                        routeOrderDraft.move(fromOffsets: offsets, toOffset: destination)
+                        routeOrderError = nil
+                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.editMode, .constant(.active))
+                .disabled(isSavingRouteOrder)
 
+                if let routeOrderError {
+                    Text(routeOrderError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 14)
+                }
                 routeActionButtons
                     .padding(14)
                     .background(.regularMaterial)
@@ -1361,6 +1375,31 @@ extension EmployeeDailyDashboard {
             .background(Color.listColor.ignoresSafeArea())
             .navigationTitle("Reorder Stops")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Suggest Order") {
+                        routeOrderDraft = VM.suggestedRouteOrder(for: routeOrderDraft)
+                        routeOrderError = nil
+                    }
+                    .disabled(isSavingRouteOrder)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSavingRouteOrder)
+    }
+
+    private func saveRouteOrder() async {
+        guard !isSavingRouteOrder,
+              let companyId = masterDataManager.currentCompany?.id,
+              let routeId = routeForReorder?.id else { return }
+        isSavingRouteOrder = true
+        routeOrderError = nil
+        defer { isSavingRouteOrder = false }
+        do {
+            try await VM.saveDailyRouteOrder(companyId: companyId, routeId: routeId, stopIds: routeOrderDraft.map(\.id))
+            enableReorder = false
+        } catch {
+            routeOrderError = error.userFacingMessage
         }
     }
 
@@ -1378,40 +1417,6 @@ extension EmployeeDailyDashboard {
                     Button("Done") { showRouteCalendar = false }
                 }
             }
-        }
-    }
-
-    var reOrderListOfStops: some View {
-        
-        LazyVStack(spacing: 8) {
-            ForEach(VM.serviceStopList) { stop in
-                    //For Re ordering stops
-                Group{
-                    ZStack{
-                        Rectangle()
-                            .padding(.horizontal,6)
-                            .padding(.vertical,4)
-                            .background(VM.selectedServiceStops.contains(stop) ? Color.poolBlue : Color.poolGray)
-                            .cornerRadius(16)
-                            .foregroundColor(Color.clear)
-                            .fontDesign(.monospaced)
-                            .opacity(0.5)
-                        RouteStopCardView(
-                            dataService: dataService,
-                            stop: stop,
-                            index: VM.serviceStopList.firstIndex(of: stop) ?? 0
-                        )
-                        .disabled(true)
-                    }
-                    .onDrag({
-                        VM.draggedStop = stop
-                        return NSItemProvider(item: nil, typeIdentifier: stop.id)
-                    })
-                    .onDrop(of: [UTType.text], delegate: MyDropDelegate(targetStop: stop, stopList: $VM.serviceStopList, draggedStop: $VM.draggedStop))
-                }
-                .padding(8)
-            }
-            .padding(.horizontal)
         }
     }
 
@@ -2489,34 +2494,6 @@ extension EmployeeDailyDashboard {
     }
 }
 
-struct MyDropDelegate : DropDelegate {
-
-    let targetStop: ServiceStop
-    @Binding var stopList: [ServiceStop]
-    @Binding var draggedStop: ServiceStop?
-
-    func dropEntered(info: DropInfo) {
-        guard
-            let dragged = draggedStop,
-            dragged != targetStop,
-            let fromIndex = stopList.firstIndex(of: dragged),
-            let toIndex = stopList.firstIndex(of: targetStop)
-        else { return }
-
-        withAnimation {
-            stopList.move(
-                fromOffsets: IndexSet(integer: fromIndex),
-                toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
-            )
-        }
-    }
-    
-    func performDrop(info: DropInfo) -> Bool {
-        draggedStop = nil
-        return true
-    }
-}
-
 private struct TechnicianRouteMapPoint: Identifiable {
     let stop: ServiceStop
     let order: Int
@@ -2960,6 +2937,9 @@ private struct AddRouteStopTaskSheet: View {
     @EnvironmentObject private var route: MobileDailyRouteDisplayViewModel
 
     @State private var stopID: String?
+    @State private var bodiesOfWater: [BodyOfWater] = []
+    @State private var bodyOfWaterId = ""
+    @State private var loadedStopID: String?
     @State private var taskName = ""
     @State private var taskType: JobTaskType = .basic
     @State private var estimatedMinutes = ""
@@ -3023,6 +3003,14 @@ private struct AddRouteStopTaskSheet: View {
                             }
                         }
 
+                        if !bodiesOfWater.isEmpty || taskType.requiresStopTaskBodyOfWater {
+                            StopTaskBodyOfWaterPicker(
+                                bodiesOfWater: bodiesOfWater,
+                                required: taskType.requiresStopTaskBodyOfWater,
+                                bodyOfWaterId: $bodyOfWaterId
+                            )
+                        }
+
                         TextField("Estimated minutes (optional)", text: $estimatedMinutes)
                             .keyboardType(.numberPad)
 
@@ -3055,11 +3043,34 @@ private struct AddRouteStopTaskSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add Task") { Task { await saveTask() } }
-                        .disabled(isSaving || selectedStop == nil || trimmedName.isEmpty || duration == nil)
+                        .disabled(isSaving || selectedStop == nil || loadedStopID != stopID ||
+                                  trimmedName.isEmpty || duration == nil ||
+                                  (taskType.requiresStopTaskBodyOfWater && bodyOfWaterId.isEmpty))
                 }
             }
         }
         .interactiveDismissDisabled(isSaving)
+        .task(id: stopID) {
+            bodyOfWaterId = ""
+            bodiesOfWater = []
+            loadedStopID = nil
+            saveError = nil
+            guard let stop = selectedStop, let companyID = masterDataManager.currentCompany?.id else { return }
+            do {
+                if !stop.serviceLocationId.isEmpty {
+                    let waters = try await dataService.getAllBodiesOfWaterByServiceLocationId(
+                        companyId: companyID,
+                        serviceLocationId: stop.serviceLocationId
+                    )
+                    guard !Task.isCancelled else { return }
+                    bodiesOfWater = waters
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                saveError = error.userFacingMessage
+            }
+            loadedStopID = stop.id
+        }
     }
 
     private func stopLabel(_ stop: ServiceStop) -> String {
@@ -3081,7 +3092,8 @@ private struct AddRouteStopTaskSheet: View {
             name: trimmedName,
             type: taskType,
             description: "",
-            estimatedTime: duration
+            estimatedTime: duration,
+            bodyOfWaterId: bodyOfWaterId.isEmpty ? nil : bodyOfWaterId
         )
         let task = ServiceStopTaskViewModel.makeServiceStopTask(
             from: item,

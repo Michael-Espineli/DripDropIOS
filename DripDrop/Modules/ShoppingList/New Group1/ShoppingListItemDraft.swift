@@ -28,7 +28,7 @@ struct ShoppingListItemDraft: Hashable {
         storeName: "",
         venderId: "",
         category: .chems,
-        subCategory: .bushing,
+        subCategory: "Bushing",
         description: "",
         dateUpdated: Date(),
         sku: "",

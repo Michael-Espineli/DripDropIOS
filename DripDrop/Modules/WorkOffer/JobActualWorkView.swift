@@ -19,7 +19,10 @@ struct JobActualWorkView: View {
     let workOffers: [WorkOffer]
     let serviceLocation: ServiceLocation?
     let payLineItems: [TechnicianPayLineItem]
+    let purchasedProductCount: Int
+    let purchasedProductCostCents: Int
     let dataService: any ProductionDataServiceProtocol
+    let onGoToPurchases: () -> Void
     let onScheduleServiceStop: () -> Void
     let onEditServiceStop: (ServiceStop) -> Void
     let onDeleteServiceStop: (ServiceStop) -> Void
@@ -95,7 +98,7 @@ struct JobActualWorkView: View {
                     recordedActualsCard
                     comparisonCard
                 }
-                .padding(14)
+                .padding([.horizontal, .bottom], 14)
             }
             .onAppear {
                 guard !didRevealInitialSection else { return }
@@ -173,6 +176,15 @@ struct JobActualWorkView: View {
                 Spacer()
                 Text(JobActualMoneyFormatter.money(actualPayrollCents)).font(.subheadline.weight(.semibold))
             }
+            Button(action: onGoToPurchases) {
+                JobDashboardNavigationRow(
+                    title: "Purchased Products",
+                    subtitle: "\(purchasedProductCount) items · \(JobActualMoneyFormatter.money(purchasedProductCostCents))",
+                    systemImage: "receipt"
+                )
+            }
+            .buttonStyle(.plain)
+
             if needsReviewCount > 0 {
                 Label("\(needsReviewCount) pay lines need review", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
@@ -348,15 +360,15 @@ struct JobActualPayLineRow: View {
     private var quantityText: String {
         switch lineItem.quantityUnit {
         case .minutes:
-            return "\(Int(lineItem.quantity)) min"
+            return "\((Int(exactly: lineItem.quantity.rounded(.towardZero)) ?? 0)) min"
         case .hours:
             return "\(lineItem.quantity) hr"
         case .each:
-            return "\(Int(lineItem.quantity))"
+            return "\((Int(exactly: lineItem.quantity.rounded(.towardZero)) ?? 0))"
         case .bodyOfWater:
-            return "\(Int(lineItem.quantity)) BOW"
+            return "\((Int(exactly: lineItem.quantity.rounded(.towardZero)) ?? 0)) BOW"
         case .serviceLocation:
-            return "\(Int(lineItem.quantity)) loc"
+            return "\((Int(exactly: lineItem.quantity.rounded(.towardZero)) ?? 0)) loc"
         case .percent:
             return "\(lineItem.quantity)%"
         }

@@ -128,15 +128,18 @@ extension ProductionDataService {
         return updatedServiceStopCount
     }
     func getToDo(companyId:String,toDoId:String) async throws -> ToDo {
-        let snapshot = try await ToDoDocument(toDoId: toDoId, companyId: companyId).getDocument()
-        return ToDo(document: snapshot)
+        try await ToDoManager().getToDo(companyId: companyId, toDoId: toDoId)
     }
 
+    func getCompanyTodoWorkspace(companyId: String) async throws -> ToDoWorkspace {
+        try await ToDoManager.getWorkspace(companyId: companyId)
+    }
+    @MainActor
+    func watchCompanyTodoWorkspace(companyId: String) async throws -> AsyncThrowingStream<ToDoWorkspace, Error> {
+        try await ToDoManager.watchWorkspace(companyId: companyId)
+    }
     func getAllCompanyToDoItems(companyId:String) async throws -> [ToDo]{
-        return try await ToDoManager.visibleDocuments(companyId: companyId)
-            .map { ToDo(document: $0) }
-            .filter { !$0.isArchived }
-            .sorted(by: ToDo.sortByUrgency)
+        try await getCompanyTodoWorkspace(companyId: companyId).todos
     }
     func getAllCompanyToDoItemsCount(companyId: String) async throws -> Int {
         return try await getAllCompanyToDoItems(companyId: companyId).count
@@ -915,7 +918,7 @@ extension ProductionDataService {
             fields["dateUpdated"] = fields["dateUpdated"] as? Timestamp ?? Timestamp(seconds: 0, nanoseconds: 0)
             fields["billable"] = fields["billable"] as? Bool ?? true
             fields["category"] = (fields["category"] as? String).flatMap(DataBaseItemCategory.init(rawValue:))?.rawValue ?? DataBaseItemCategory.misc.rawValue
-            fields["subCategory"] = (fields["subCategory"] as? String).flatMap(DataBaseItemSubCategory.init(rawValue:))?.rawValue ?? DataBaseItemSubCategory.misc.rawValue
+            fields["subCategory"] = fields["subCategory"] as? String
             fields["UOM"] = (fields["UOM"] as? String).flatMap(UnitOfMeasurment.init(rawValue:))?.rawValue ?? UnitOfMeasurment.na.rawValue
             for field in ["sellPrice", "billingRate"] {
                 fields[field] = jobCatalogAmount(fields[field])

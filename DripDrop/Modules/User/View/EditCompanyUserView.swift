@@ -8,6 +8,12 @@
 import SwiftUI
 
 struct EditCompanyUserView: View {
+    private enum RoleLoadState {
+        case loading
+        case loaded
+        case failed(String)
+    }
+
     @EnvironmentObject var masterDataManager : MasterDataManager
     @Environment(\.dismiss) private var dismiss
 
@@ -31,6 +37,8 @@ struct EditCompanyUserView: View {
     @State var showAlert:Bool = false
     @State var alertMessage:String = ""
     @State private var isSaving = false
+    @State private var roleLoadState = RoleLoadState.loading
+    @State private var roleLoadRetry = UUID()
 
     var body: some View {
         NavigationStack {
@@ -54,7 +62,7 @@ struct EditCompanyUserView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 WorkspaceEditActions(
                     isSaving: isSaving,
-                    canSave: hasChanges && masterDataManager.currentCompany != nil,
+                    canSave: canSave,
                     cancel: { dismiss() }
                 ) {
                     Task { await saveChanges() }
@@ -62,18 +70,11 @@ struct EditCompanyUserView: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
-        .task {
-            if let company = masterDataManager.currentCompany{
-                do {
-                    try await VM.onFirstLoad(companyId: company.id,userId:companyUser.userId)
-                } catch {
-                    print("")
-                    print("Edit Tech View Error")
-                    print(error)
-                    print("")
-
-                }
-            }
+        .task(id: companyUser.userId) {
+            await VM.loadProfile(userId: companyUser.userId)
+        }
+        .task(id: [masterDataManager.currentCompany?.id, roleLoadRetry.uuidString]) {
+            await loadRoles()
         }
         .alert(alertMessage, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
@@ -84,6 +85,22 @@ struct EditCompanyUserView: View {
         companyUser.roleId != selectedRoleId ||
         companyUser.status != status ||
         companyUser.workerType != workerType
+    }
+
+    private var roleOptions: [Role] {
+        guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else { return [] }
+        if company.ownerId == user.id { return VM.roleList }
+        guard companyUser.userId != user.id, let actingRole = masterDataManager.role else { return [] }
+        return VM.roleList.filter { actingRole.canDelegate($0) }
+    }
+
+    private var selectedRole: Role? {
+        roleOptions.first { $0.id == selectedRoleId }
+    }
+
+    private var canSave: Bool {
+        hasChanges && masterDataManager.currentCompany != nil &&
+            (selectedRoleId == companyUser.roleId || selectedRole != nil)
     }
 
     private var editHeaderCard: some View {
@@ -121,17 +138,7 @@ struct EditCompanyUserView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    Picker("Role", selection: $selectedRoleId) {
-                        if !VM.roleList.contains(where: { $0.id == companyUser.roleId }) {
-                            Text(companyUser.roleName.isEmpty ? "Pick Role" : companyUser.roleName)
-                                .tag(companyUser.roleId)
-                        }
-                        ForEach(VM.roleList) { role in
-                            Text(role.name).tag(role.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    roleControl
                 }
                 .editCompanyUserControl()
 
@@ -167,6 +174,56 @@ struct EditCompanyUserView: View {
         .editCompanyUserCard(light: BackgroundStyle())
     }
 
+    @ViewBuilder
+    private var roleControl: some View {
+        let currentRoleName = companyUser.roleName.isEmpty ? "No role assigned" : companyUser.roleName
+        let options = roleOptions
+
+        if case .loaded = roleLoadState, options.contains(where: { $0.id != companyUser.roleId }) {
+            Picker("Role", selection: $selectedRoleId) {
+                if !options.contains(where: { $0.id == companyUser.roleId }) {
+                    Text(currentRoleName).tag(companyUser.roleId)
+                }
+                ForEach(options) { role in
+                    Text(role.name.isEmpty ? "Unnamed Role" : role.name).tag(role.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(currentRoleName)
+                .font(.subheadline)
+
+            switch roleLoadState {
+            case .loading:
+                ProgressView("Loading roles…")
+                    .font(.caption)
+            case .loaded:
+                Text("No other roles are available to assign.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .failed(let message):
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Retry Roles") { roleLoadRetry = UUID() }
+                    .font(.caption.weight(.semibold))
+            }
+        }
+    }
+
+    private func loadRoles() async {
+        guard let companyId = masterDataManager.currentCompany?.id else { return }
+        roleLoadState = .loading
+        do {
+            try await VM.loadRoles(companyId: companyId)
+            roleLoadState = .loaded
+        } catch {
+            guard !Task.isCancelled else { return }
+            roleLoadState = .failed("Couldn’t load company roles. \(error.userFacingMessage)")
+        }
+    }
+
     private var userInfoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Profile", systemImage: "person.text.rectangle")
@@ -177,7 +234,7 @@ struct EditCompanyUserView: View {
                 profileRow(title: "Bio", value: dbuser.bio ?? "No bio provided.", systemImage: "text.alignleft")
                 profileRow(title: "Phone", value: "+(619)490-6830", systemImage: "phone")
             } else {
-                Text("Profile details will appear after the user loads.")
+                Text("Profile details are unavailable.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,7 +295,7 @@ struct EditCompanyUserView: View {
 
     @MainActor
     private func saveChanges() async {
-        guard !isSaving, hasChanges, let company = masterDataManager.currentCompany else { return }
+        guard !isSaving, canSave, let company = masterDataManager.currentCompany else { return }
         isSaving = true
         defer { isSaving = false }
 
@@ -246,7 +303,7 @@ struct EditCompanyUserView: View {
             let savedUser = try await VM.updateCompanyUser(
                 companyId: company.id,
                 user: companyUser,
-                role: VM.roleList.first { $0.id == selectedRoleId },
+                role: selectedRole,
                 status: status,
                 workerType: workerType
             )

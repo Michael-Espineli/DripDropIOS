@@ -22,6 +22,7 @@ struct CreateJobFromTemplateSheet: View {
 
     @State private var creationId = "comp_wo_" + UUID().uuidString
     @State private var newInternalId: String = ""
+    @State private var pricing = JobPricingDraft()
 
     @State private var selectedAdmin: CompanyUser = CompanyUser(
         id: "",
@@ -135,6 +136,21 @@ struct CreateJobFromTemplateSheet: View {
             } message: {
                 Text(alertMessage)
             }
+            .task {
+                guard let company = masterDataManager.currentCompany, company.id == template.companyId else { return }
+                do {
+                    let members = try await dataService.getAllCompanyUsersByStatus(companyId: company.id, status: "Active")
+                    if selectedAdmin.id.isEmpty, let admin = defaultJobAdmin(
+                        in: members, defaultAdminId: company.defaultAdminId, currentUserId: masterDataManager.user?.id,
+                        ownerId: company.ownerId, currentRoleName: masterDataManager.role?.name
+                    ) {
+                        selectedAdmin = admin
+                    }
+                } catch {
+                    alertMessage = error.userFacingMessage
+                    showAlert = true
+                }
+            }
         }
     }
 
@@ -152,6 +168,7 @@ struct CreateJobFromTemplateSheet: View {
                 title: "New Job Details",
                 systemImage: "doc.text"
             )
+            JobPricingFields(draft: $pricing)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Job reference (optional)")
@@ -298,8 +315,13 @@ struct CreateJobFromTemplateSheet: View {
     }
 
     private func createJob() async {
+        guard let estimatePricing = pricing.terms else {
+            alertMessage = "Enter valid estimate pricing."
+            showAlert = true
+            return
+        }
         guard canSave else {
-            alertMessage = "Please enter a job ID, select an admin, select a customer, and select a service location."
+            alertMessage = "Select an admin, customer, and service location."
             showAlert = true
             return
         }
@@ -325,7 +347,8 @@ struct CreateJobFromTemplateSheet: View {
                 customerName: selectedCustomerName,
                 serviceLocationId: selectedServiceLocation.id,
                 admin: selectedAdmin,
-                createdByUserId: userId
+                createdByUserId: userId,
+                estimatePricing: estimatePricing
             )
 
             dismiss()

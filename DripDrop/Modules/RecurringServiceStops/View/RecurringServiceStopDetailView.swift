@@ -20,6 +20,7 @@
         private var pendingTaskIds: [String: String] = [:]
         @Published private(set) var savingTasks = false
         @Published private(set) var RSSTasks: [RecurringServiceStopTask] = []
+        @Published private(set) var bodiesOfWater: [BodyOfWater] = []
 
         @Published var showAddTask: Bool = false
         @Published var isLoading: Bool = false
@@ -54,6 +55,12 @@
 
                     self.RSSTasks = try await tasks
                     self.companyUsers = try await users
+                    if !recurringServiceStop.serviceLocationId.isEmpty {
+                        bodiesOfWater = try await dataService.getAllBodiesOfWaterByServiceLocationId(
+                            companyId: companyId,
+                            serviceLocationId: recurringServiceStop.serviceLocationId
+                        )
+                    }
                 } catch {
                     print(error)
                 }
@@ -184,7 +191,8 @@
                             status: .unassigned,
                             isTaskGroup: newTaskGroupId != nil,
                             taskGroupId: newTaskGroupId ?? "",
-                            taskGroupTaskId: newTaskGroupId == nil ? "" : task.id
+                            taskGroupTaskId: newTaskGroupId == nil ? "" : task.id,
+                            bodyOfWaterId: task.bodyOfWaterId
                         )
                         try await dataService.uploadRecurringServiceStopTask(
                             companyId: companyId,
@@ -617,7 +625,11 @@
                             }
                             .disabled(!VM.taskItems.isEmpty || VM.savingTasks)
                             .sheet(isPresented: $VM.showAddTask, onDismiss: savePendingTasks) {
-                                AddRecurringServiceStopTask(dataService: dataService, tasks: $VM.taskItems)
+                                AddRecurringServiceStopTask(
+                                    dataService: dataService,
+                                    tasks: $VM.taskItems,
+                                    bodiesOfWater: VM.bodiesOfWater
+                                )
                             }
 
                             Button {
@@ -761,6 +773,10 @@
                     Text(task.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
+
+                    Text(taskWaterScopeLabel(task.bodyOfWaterId ?? "", bodiesOfWater: VM.bodiesOfWater))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     if !task.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(task.description)

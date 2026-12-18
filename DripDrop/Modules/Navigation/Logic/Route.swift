@@ -53,7 +53,7 @@ enum Route {
     
     
     case employeeMainDailyDisplayView(dataService:any ProductionDataServiceProtocol)
-    case jobs(dataService:any ProductionDataServiceProtocol)
+    case jobs(dataService: any ProductionDataServiceProtocol, assignedToMe: Bool = false)
     case billingJobs(dataService:any ProductionDataServiceProtocol)
     case leads(dataService:any ProductionDataServiceProtocol)
     case sales(dataService:any ProductionDataServiceProtocol)
@@ -347,27 +347,45 @@ extension Route:View {
         switch self {
         case .employeeMainDailyDisplayView(dataService: let dataService):
             EmployeeDailyDashboard() //Developer Stable
-        case .jobs(dataService: let dataService):
-            JobView(dataService: dataService)
+        case .jobs(let dataService, let assignedToMe):
+            if assignedToMe {
+                JobListView(dataService: dataService, assignedToMe: true)
+            } else {
+                CompanyPermissionDestination(permissions: ["20"]) {
+                    JobView(dataService: dataService)
+                }
+            }
         case .billingJobs(dataService: let dataService):
-            BillingJobList(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["410"]) {
+                BillingJobList(dataService: dataService)
+            }
         case .leads(dataService: let dataService):
             CompanyLeadsView(dataService: dataService)
         case .sales(dataService: let dataService):
-            FeatureFlaggedSalesRouteView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["400"]) {
+                FeatureFlaggedSalesRouteView(dataService: dataService)
+            }
         case .estimates(dataService: let dataService):
-            SalesAgreementsListView(dataService: dataService, mode: .estimates)
+            CompanyPermissionDestination(permissions: ["620"]) {
+                SalesAgreementsListView(dataService: dataService, mode: .estimates)
+            }
         case .serviceAgreements(dataService: let dataService):
-            SalesAgreementsListView(dataService: dataService, mode: .serviceAgreements)
+            CompanyPermissionDestination(permissions: ["430", "404"]) {
+                SalesAgreementsListView(dataService: dataService, mode: .serviceAgreements)
+            }
         case .salesBillingSubscriptions(dataService: let dataService):
-            SalesBillingSubscriptionsListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["400"]) {
+                SalesBillingSubscriptionsListView(dataService: dataService)
+            }
             
             
         case .managementTables(let dataService):
             Text("Management Tables")
 //            ManagementTablesView(dataService: dataService)
         case .purchases(let dataService):
-            PurchasesView(dataService: dataService)//DEVELOPER THINK ABOUT REMOVING
+            CompanyPermissionDestination(permissions: ["100"]) {
+                PurchasesView(dataService: dataService)
+            }
         case .operation(let dataService):
             FeatureFlaggedOperationsSectionView(dataService: dataService)//DEVELOPER THINK ABOUT REMOVING
         case .finace(let dataService):
@@ -375,17 +393,27 @@ extension Route:View {
         case .managment(let dataService):
             FeatureFlaggedManagementSectionView(dataService: dataService)//DEVELOPER THINK ABOUT REMOVING
         case .dashBoard(dataService: let dataService):
-            Dashboard()//DEVELOPER THINK ABOUT REMOVING
+            CompanyPermissionDestination(permissions: ["2"]) { Dashboard() }
         case .customers(dataService: let dataService):
-            CustomerListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["10"]) {
+                CustomerListView(dataService: dataService)
+            }
         case .toDoDetail(dataService: let dataService):
-            ToDoDetailView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["312"]) {
+                ToDoDetailView(dataService: dataService)
+            }
         case .todoItemDetail(todoId: let todoId, dataService: let dataService):
-            ToDoDetailView(dataService: dataService, todoId: todoId)
+            CompanyPermissionDestination(permissions: ["312"]) {
+                ToDoDetailView(dataService: dataService, todoId: todoId)
+            }
         case .repairRequestList(dataService: let dataService):
-            RepairRequestListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["30"]) {
+                RepairRequestListView(dataService: dataService)
+            }
         case .toDoList(dataService: let dataService):
-            ToDoListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["312"]) {
+                ToDoListView(dataService: dataService)
+            }
         case .pendingJobs(dataService: let dataService):
             Text("Pending Job List")
         case .shoppingList(dataService: let dataService):
@@ -396,7 +424,9 @@ extension Route:View {
                 includeAllOutstandingByDefault: false
             )
         case .companyShoppingList(dataService: let dataService):
-            CompanyShoppingListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["100"]) {
+                CompanyShoppingListView(dataService: dataService)
+            }
         case .purchasedItemsList(dataService: let dataService):
             UserPurchasedItems(dataService: dataService)
         case .map(dataService: let dataService):
@@ -419,32 +449,56 @@ extension Route:View {
         case .dailyDisplayStop(dataService: let dataService,serviceStop: let stop):
             ServiceStopDetailView2(dataService:dataService, serviceStopId: stop.id)
         case .reports(dataService: let dataService):
-            ReportDetailView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["870"]) {
+                ReportDetailView(dataService: dataService)
+            }
         case .fleet(dataService: let dataService):
-            FleetListView(dataService: dataService as! ProductionDataService)
+            CompanyPermissionDestination(permissions: ["290"]) {
+                FleetListView(dataService: dataService as! ProductionDataService)
+            }
         case .mainDailyDisplayView(dataService: let dataService):
             ContractorDailyDashboard(dataService: dataService) //Developer Unstable
         case .serviceStops(dataService: let dataService):
-            ServiceStopMainView()
+            CompanyPermissionDestination(permissions: ["240"]) {
+                ServiceStopMainView()
+            }
         case .receipts(dataService: let dataService):
-            ReceiptListView()
+            CompanyPermissionDestination(permissions: ["100"]) {
+                ReceiptListView()
+            }
         case .databaseItems(dataService: let dataService):
-            ReceiptDatabaseView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["850"]) {
+                ReceiptDatabaseView(dataService: dataService)
+            }
         case .genericItems(dataService: let dataService):
-            GenericItemList(dataService:dataService)
+            CompanyPermissionDestination(permissions: ["850"]) {
+                GenericItemList(dataService: dataService)
+            }
         case .venders(dataService: let dataService):
-           StoreListView()
+            CompanyPermissionDestination(permissions: ["600"]) {
+                StoreListView()
+            }
         case .users(dataService: let dataService):
-            TechListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["260"]) {
+                TechListView(dataService: dataService)
+            }
             //Settings
         case .userRoles(dataService: let dataService):
-            UserRoleView()
+            CompanyPermissionDestination(permissions: ["860"]) {
+                UserRoleView()
+            }
         case .userRoleDetailView(dataService: let dataService,role: let role):
-            CompanyRoleDetailView(dataService: dataService, role: role)
+            CompanyPermissionDestination(permissions: ["860"]) {
+                CompanyRoleDetailView(dataService: dataService, role: role)
+            }
         case .readingsAndDosages(dataService: let dataService):
-            ReadingsAndDosagesList(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["840"]) {
+                ReadingsAndDosagesList(dataService: dataService)
+            }
         case .emailConfiguration(dataService: let dataService):
-            EmailConfigurationView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["830"]) {
+                EmailConfigurationView(dataService: dataService)
+            }
         case .marketPlace(dataService: let dataService):
             MarketPlaceView(dataService: dataService)
         case .jobPosting(dataService: let dataService):
@@ -456,15 +510,23 @@ extension Route:View {
         case .chats(dataService: let dataService):
             MessagingDestination { ChatListView(dataService: dataService) }
         case .equipmentList(dataService: let dataService):
-            EquipmentList(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["60"]) {
+                EquipmentList(dataService: dataService)
+            }
         case .poolEquipmentScanner(dataService: let dataService):
-            PoolEquipmentScannerView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["60"]) {
+                PoolEquipmentScannerView(dataService: dataService)
+            }
         case .routes(dataService: let dataService):
-            RouteManagmentView2(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["230"]) {
+                RouteManagmentView2(dataService: dataService)
+            }
         case .settings(dataService: let dataService):
             SettingsView(dataService: dataService)
         case .jobTemplates(dataService: let dataService):
-            JobTemplateSettingsView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["920"]) {
+                JobTemplateSettingsView(dataService: dataService)
+            }
         case .accountsPayableList(dataService: let dataService):
             AccountsPayableList(dataService: dataService)
         case .accountsReceivableList(dataService: let dataService):
@@ -472,7 +534,9 @@ extension Route:View {
         case .cart(dataService: let dataService):
             Text("Cart")
         case .shoppingListDetail(item: let item,dataService: let dataService):
-            ShoppingListItemDetailView(item:item,dataService: dataService)
+            CompanyPermissionDestination(permissions: ["100"]) {
+                ShoppingListItemDetailView(item:item,dataService: dataService)
+            }
         case .purchase(purchasedItem: let purchasedItem, dataService: let dataService):
             PurchaseDetailView(purchase: purchasedItem, dataService: dataService)
         case .job(job: let job, dataService: let dataService):
@@ -484,9 +548,13 @@ extension Route:View {
         case .chat(chat: let chat, dataService: let dataService):
             MessagingDestination { ChatDetailView(dataService: dataService, chat: chat) }
         case .repairRequest(repairRequest: let repairRequest, dataService: let dataService):
-            RepairRequestDetailView(dataService: dataService,repairRequest: repairRequest)
+            CompanyPermissionDestination(permissions: ["30"]) {
+                RepairRequestDetailView(dataService: dataService,repairRequest: repairRequest)
+            }
         case .customer(customer: let customer, dataService: let dataService):
-            CustomerDetailView(customerId: customer.id)
+            CompanyPermissionDestination(permissions: ["10"]) {
+                CustomerDetailView(customerId: customer.id)
+            }
         case .serviceStop(serviceStop: let serviceStop, dataService: let dataService):
             ServiceStopDetailView3(dataService: dataService, serviceStop: serviceStop)
 //            ServiceStopInfoView(serviceStop: serviceStop,dataService:dataService)
@@ -549,9 +617,13 @@ extension Route:View {
             
         case .companyRouteOverView(dataService: let dataService):
 //            AllCompanyRegularRoutes(dataService: dataService) // Maybe remove View Entierly
-            CompanyActiveRouteOverviewView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["210"]) {
+                CompanyActiveRouteOverviewView(dataService: dataService)
+            }
         case .internalRouteOverView(dataService: let dataService):
-            RouteManagmentView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["230"]) {
+                RouteManagmentView(dataService: dataService)
+            }
             
         case .externalRouteOverView(dataService: let dataService):
             ExternalRouteListView(dataService: dataService)
@@ -572,10 +644,14 @@ extension Route:View {
             UserRouteOverView(dataService: dataService)
             
         case .taskGroups(dataService: let dataService):
-            TaskGroupListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["820"]) {
+                TaskGroupListView(dataService: dataService)
+            }
             
         case .taskGroupDetail(dataService: let dataService, taskGroup: let taskGroup):
-            TaskGroupDetailView(dataService: dataService, taskGroup: taskGroup)
+            CompanyPermissionDestination(permissions: ["820"]) {
+                TaskGroupDetailView(dataService: dataService, taskGroup: taskGroup)
+            }
             
         case .recurringServiceStopDetail(dataService: let dataService, recurringServiceStop: let recurringServiceStop):
             RecurringServiceStopDetailView(dataService: dataService, RSS: recurringServiceStop)
@@ -584,7 +660,9 @@ extension Route:View {
             CustomerStopDataDetailView(dataService: dataService, customerId: customerId)
             
         case .workLogList(dataService: let dataService):
-            WorkLogListView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["280"]) {
+                WorkLogListView(dataService: dataService)
+            }
             
         case .workLogDetail(dataService: let dataService, workLog: let workLog):
             WorkLogDetailView(dataService: dataService, workLog: workLog)
@@ -596,7 +674,9 @@ extension Route:View {
             JobPostDetailView(dataService: dataService, jobPost: jobPost)
         //Invoices
         case .invoices(dataService: let dataService):
-            Invoices(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["400"]) {
+                Invoices(dataService: dataService)
+            }
             
         //All Contracts
             //B to C
@@ -653,9 +733,13 @@ extension Route:View {
         case .createBulkInvoice(dataService: let dataService, associatedBusiness: let associatedBusiness):
             CreateBulkInvoice(dataService: dataService, associatedBusiness: associatedBusiness)
         case .companyInfo(dataService: let dataService):
-            SimpleCompanyInfoView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["810"]) {
+                SimpleCompanyInfoView(dataService: dataService)
+            }
         case .manageSubscriptions(dataService: let dataService):
-            MangeStripeSubscriptionsView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["890"]) {
+                MangeStripeSubscriptionsView(dataService: dataService)
+            }
         case .stripeConfiguration(dataService: let dataService):
             StripeConnectedAccountConfigView(dataService: dataService)
         case .editCompanySubscription(dataService: let dataService):
@@ -671,22 +755,30 @@ extension Route:View {
         case .initiateChat(dataService: let dataService, userId: let userId):
             MessagingDestination { ChatInitiationView(dataService: dataService, otherParticipantId: userId) }
         case .manageTermsTemplates(dataService: let dataService):
-            TermsTemplateList(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["880"]) {
+                TermsTemplateList(dataService: dataService)
+            }
         case .termsTemplateDetailView(dataService: let dataService, termsTemplate: let termsTemplate):
-            TermsTemplateDetailView(dataService: dataService, termsTemplateId: termsTemplate.id)
+            CompanyPermissionDestination(permissions: ["880"]) {
+                TermsTemplateDetailView(dataService: dataService, termsTemplateId: termsTemplate.id)
+            }
         case .payRoll(dataService: let dataService):
-            CompanyPayrollAdminHomeView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["420"]) {
+                CompanyPayrollAdminHomeView(dataService: dataService)
+            }
         case .payRollSettings(dataService: let dataService):
-            CompanyPaySettingsView(
-                dataService: dataService
-            )
+            CompanyPermissionDestination(permissions: ["420"]) {
+                CompanyPaySettingsView(dataService: dataService)
+            }
         case .technicianWorkCenter(dataService: let dataService, companyUser: let companyUser):
             TechnicianWorkCenterView(
                 companyUser: companyUser,
                 dataService: dataService
             )
         case .offeredWork(dataService: let dataService):
-            CompanyOfferedWorkView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["320"]) {
+                CompanyOfferedWorkView(dataService: dataService)
+            }
         }
     }
 }

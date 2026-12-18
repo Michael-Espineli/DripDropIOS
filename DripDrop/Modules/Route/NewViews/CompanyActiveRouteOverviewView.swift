@@ -11,6 +11,10 @@ import MapKit
 //MARK: View Model
 @MainActor
 final class CompanyActiveRouteOverviewViewModel: ObservableObject {
+    struct Scope: Equatable {
+        let companyId: String
+        let day: Date
+    }
 
     let dataService: any ProductionDataServiceProtocol
 
@@ -20,14 +24,14 @@ final class CompanyActiveRouteOverviewViewModel: ObservableObject {
 
     @Published var selectedDate: Date = Date()
 
+    @Published private(set) var scope: Scope?
     @Published private(set) var activeRoutes: [ActiveRoute] = []
-    @Published private(set) var companyUsers: [CompanyUser] = []
     private var loadGeneration = UUID()
 
-    @Published var isLoading: Bool = false
+    @Published private(set) var isLoading = false
 
     @Published var showAlert: Bool = false
-    @Published var alertMessage: String = ""
+    @Published private(set) var alertMessage = ""
 
     var totalRoutes: Int {
         activeRoutes.count
@@ -53,24 +57,39 @@ final class CompanyActiveRouteOverviewViewModel: ObservableObject {
         }
     }
 
-    func load(companyId: String) async {
+    func load(_ scope: Scope?) async {
+        guard !Task.isCancelled else { return }
         let token = UUID()
         loadGeneration = token
-        let date = selectedDate
+        if self.scope != scope {
+            activeRoutes = []
+            self.scope = scope
+        }
+        showAlert = false
+        alertMessage = ""
+        guard let scope else {
+            isLoading = false
+            return
+        }
+
         isLoading = true
-        activeRoutes = []
         defer { if loadGeneration == token { isLoading = false } }
+
+        async let usersRequest = try? dataService.getAllCompanyUsersByStatus(companyId: scope.companyId, status: "Active")
+        let savedRoutes = try? await dataService.getActiveRoutesForDate(companyId: scope.companyId, date: scope.day)
+        guard loadGeneration == token, !Task.isCancelled else { return }
+        if let savedRoutes { activeRoutes = savedRoutes }
+
+        let users = await usersRequest ?? []
+        guard loadGeneration == token, !Task.isCancelled else { return }
+        let activeUsers = users.filter { $0.status == .active && (!$0.userId.isEmpty || !$0.id.isEmpty) }
+        await syncScheduledRoutes(for: activeUsers, scope: scope, generation: token)
+
+        guard loadGeneration == token, !Task.isCancelled else { return }
+        // Read back the final counts, ordering, and any reconciled duplicate routes.
+        guard savedRoutes == nil || !activeUsers.isEmpty else { return }
         do {
-            do {
-                let users = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
-                guard loadGeneration == token, !Task.isCancelled else { return }
-                companyUsers = users.filter { $0.status == .active }
-            } catch {
-                guard loadGeneration == token, !Task.isCancelled else { return }
-                companyUsers = []
-            }
-            await syncScheduledRoutes(companyId: companyId, date: date, generation: token)
-            let routes = try await dataService.getActiveRoutesForDate(companyId: companyId, date: date)
+            let routes = try await dataService.getActiveRoutesForDate(companyId: scope.companyId, date: scope.day)
             guard loadGeneration == token, !Task.isCancelled else { return }
             activeRoutes = routes
         } catch {
@@ -80,19 +99,22 @@ final class CompanyActiveRouteOverviewViewModel: ObservableObject {
         }
     }
 
-    private func syncScheduledRoutes(companyId: String, date: Date, generation: UUID) async {
-        for user in companyUsers {
+    private func syncScheduledRoutes(for users: [CompanyUser], scope: Scope, generation: UUID) async {
+        for user in users {
             guard loadGeneration == generation, !Task.isCancelled else { return }
             let technicianId = user.userId.isEmpty ? user.id : user.userId
-            guard !technicianId.isEmpty else { continue }
 
             do {
-                _ = try await dataService.syncActiveRouteForServiceStops(
-                    companyId: companyId,
-                    date: date,
+                let route = try await dataService.syncActiveRouteForServiceStops(
+                    companyId: scope.companyId,
+                    date: scope.day,
                     techId: technicianId,
                     techName: user.userName
                 )
+                guard loadGeneration == generation, !Task.isCancelled else { return }
+                if let route, !activeRoutes.contains(where: { $0.id == route.id }) {
+                    activeRoutes.append(route)
+                }
             } catch {
                 print("[CompanyActiveRouteOverviewViewModel][syncScheduledRoutes] Technician \(technicianId) Error")
                 print(error)
@@ -119,7 +141,13 @@ struct CompanyActiveRouteOverviewView: View {
 
     @State private var routeDetailTarget: CompanyRouteDetailTarget?
 
+    private var scope: CompanyActiveRouteOverviewViewModel.Scope? {
+        guard let companyId = masterDataManager.currentCompany?.id else { return nil }
+        return .init(companyId: companyId, day: Calendar.current.startOfDay(for: VM.selectedDate))
+    }
+
     var body: some View {
+        let scope = self.scope
         ZStack {
             Color.listColor.ignoresSafeArea()
 
@@ -128,12 +156,26 @@ struct CompanyActiveRouteOverviewView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
-                        if !VM.activeRoutes.isEmpty && !VM.isLoading { summaryGrid }
-
-                        if VM.activeRoutes.isEmpty && !VM.isLoading {
-                            emptyState
-                        } else {
-                            routeList
+                        if let scope {
+                            if VM.scope == scope && !VM.activeRoutes.isEmpty {
+                                summaryGrid
+                                if VM.isLoading {
+                                    ProgressView("Updating routes…")
+                                        .font(.footnote)
+                                }
+                                routeList(companyId: scope.companyId)
+                            } else if VM.scope != scope || VM.isLoading {
+                                ProgressView("Loading active routes…")
+                                    .padding(.vertical, 32)
+                            } else if VM.alertMessage.isEmpty {
+                                emptyState
+                            } else {
+                                ContentUnavailableView {
+                                    Label("Unable to load routes", systemImage: "map")
+                                } actions: {
+                                    Button("Try again") { Task { await VM.load(self.scope) } }
+                                }
+                            }
                         }
 
                         Color.clear.frame(height: 24)
@@ -143,18 +185,12 @@ struct CompanyActiveRouteOverviewView: View {
                     .padding(.bottom, 24)
                 }
             }
-
-            if VM.isLoading {
-                loadingOverlay
-            }
         }
         .navigationTitle("Active Routes")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(masterDataManager.currentCompany?.id ?? "")-\(Calendar.current.startOfDay(for: VM.selectedDate))") {
-            await load()
-        }
-        .refreshable { await load() }
-        .sheet(item: $routeDetailTarget, onDismiss: { Task { await load() } }) { target in
+        .task(id: scope) { await VM.load(scope) }
+        .refreshable { await VM.load(self.scope) }
+        .sheet(item: $routeDetailTarget, onDismiss: { Task { await VM.load(self.scope) } }) { target in
             CompanyRouteDetailPresentation(target: target, dataService: dataService) { stop in
                 routeDetailTarget = nil
                 navigationManager.push(to: .dailyDisplayStop(dataService: dataService, serviceStop: stop))
@@ -166,11 +202,6 @@ struct CompanyActiveRouteOverviewView: View {
         } message: {
             Text(VM.alertMessage)
         }
-    }
-
-    private func load() async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-        await VM.load(companyId: companyId)
     }
 }
 //MARK: CompanyActiveRouteOverviewView Extension
@@ -218,35 +249,16 @@ extension CompanyActiveRouteOverviewView {
     }
 
         //MARK: routeList
-    private var routeList: some View {
-        VStack(spacing: 12) {
+    private func routeList(companyId: String) -> some View {
+        LazyVStack(spacing: 12) {
             ForEach(VM.activeRoutes) { route in
                 Button {
-                    guard let companyId = masterDataManager.currentCompany?.id else { return }
                     routeDetailTarget = CompanyRouteDetailTarget(companyId: companyId, route: route)
                 } label: {
                     activeRouteCard(route)
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-    
-        //MARK: loadingOverlay
-    private var loadingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.10)
-                .ignoresSafeArea()
-
-            VStack(spacing: 12) {
-                ProgressView()
-
-                Text("Loading active routes...")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 

@@ -21,16 +21,18 @@ final class SalesListViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
 
-    func loadAgreements(companyId: String?) async {
+    func loadAgreements(companyId: String?, estimatesOnly: Bool) async {
         guard let companyId else { return }
         isLoading = true
         errorMessage = nil
+        agreements = []
         defer { isLoading = false }
 
         do {
-            agreements = try await dataService
-                .getSalesAgreements(companyId: companyId)
-                .sorted { salesAgreementDate($0) > salesAgreementDate($1) }
+            let records = estimatesOnly
+                ? try await dataService.getSalesEstimates(companyId: companyId)
+                : try await dataService.getSalesAgreements(companyId: companyId)
+            agreements = records.sorted { salesAgreementDate($0) > salesAgreementDate($1) }
         } catch {
             errorMessage = "Unable to load service agreements."
             print("[SalesListViewModel][loadAgreements] \(error)")
@@ -212,7 +214,8 @@ struct SalesAgreementsListView: View {
                         } else {
                             ForEach(displayAgreements) { agreement in
                                 Button {
-                                    salesOpenWeb(path: "/company/sales/agreements/\(agreement.id)")
+                                    let path = mode == .estimates ? "/company/estimates" : "/company/sales/agreements"
+                                    salesOpenWeb(path: "\(path)/\(agreement.id)")
                                 } label: {
                                     SalesAgreementCard(agreement: agreement)
                                 }
@@ -355,18 +358,19 @@ extension SalesAgreementsListView {
     }
 
     private var canCreateServiceAgreement: Bool {
-        guard let role = masterDataManager.role else {
-            return false
+        if mode == .estimates {
+            return masterDataManager.hasCompanyPermission("622")
         }
-
-        return role.permissionIdList.contains("400") ||
-        role.permissionIdList.contains("432") ||
-        role.permissionIdList.contains("628")
+        return ["404", "432", "628"].contains(where: masterDataManager.hasCompanyPermission)
     }
 
     @MainActor
     private func reload() async {
-        await VM.loadAgreements(companyId: masterDataManager.currentCompany?.id)
+        let canReadAgreementCollection = ["400", "430", "628"].contains(where: masterDataManager.hasCompanyPermission)
+        await VM.loadAgreements(
+            companyId: masterDataManager.currentCompany?.id,
+            estimatesOnly: mode == .estimates && !canReadAgreementCollection
+        )
     }
 }
 

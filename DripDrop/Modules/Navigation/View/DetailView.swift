@@ -227,6 +227,7 @@ struct DetailView: View {
                     case .jobs:
                         if let job = masterDataManager.selectedJob {
                             JobDetailView(job: job, dataService: dataService)
+                                .id(job.id)
                         } else {
                             Text("Select a Job")
                         }

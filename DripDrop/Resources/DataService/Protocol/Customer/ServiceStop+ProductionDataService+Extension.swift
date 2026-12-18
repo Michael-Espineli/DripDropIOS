@@ -382,7 +382,7 @@ extension ProductionDataService {
     
     //UPDATE
     func uploadServiceStopImage(companyId: String,serviceStopId:String, image: DripDropImage) async throws ->(path:String, name:String){
-        let data = try serviceStopUploadJPEGData(for: image.image)
+        let data = try uploadJPEGData(for: image.image)
         let path = "\(UUID().uuidString).jpeg"
         print("path >> \(path)")
         
@@ -452,7 +452,7 @@ extension ProductionDataService {
         ])
     }
 
-    private func serviceStopUploadJPEGData(for image: UIImage) throws -> Data {
+    func uploadJPEGData(for image: UIImage) throws -> Data {
         let maxDimension: CGFloat = 1600
         let size = image.size
 

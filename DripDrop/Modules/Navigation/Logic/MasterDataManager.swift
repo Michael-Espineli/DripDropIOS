@@ -241,7 +241,7 @@ class MasterDataManager: ObservableObject {
         }
     }
     var messagingEnabled: Bool {
-        featureFlagsLoaded && isFeatureEnabled(.iosMessages)
+        featureFlagsLoaded && isFeatureEnabled(.iosMessages) && (currentCompany == nil || hasCompanyPermission("302"))
     }
 
     func isFeatureEnabled(_ feature: FeatureFlagKey) -> Bool {
@@ -275,7 +275,7 @@ extension MasterDataManager {
     }
 
     func hasCompanyPermission(_ id: String) -> Bool {
-        if id != "300", currentCompany?.ownerId == user?.id { return true }
+        if id != "300", let userId = user?.id, currentCompany?.ownerId == userId { return true }
         return role?.hasPermission(id) == true
     }
 }

@@ -98,11 +98,12 @@ reference = json.loads(subprocess.check_output(['node', '-e', node, str(web)], t
 enums = (root / 'DripDrop/Resources/ListOfEnum.swift').read_text()
 enums = enums[enums.index('enum JobOperationStatus:'):enums.index('enum RepairRequestStatus:')]
 model = (root / 'DripDrop/Modules/Jobs/logic/JobManager.swift').read_text()
-model = model[model.index('struct Job:'):model.index('protocol JobManagerProtocol')]
+model = model[model.index('enum JobEstimatePricingMode:'):model.index('protocol JobManagerProtocol')]
 helpers = (root / 'DripDrop/Modules/Jobs/JobTemplate/JobTemplate+Helpers.swift').read_text()
 priority = helpers[helpers.index('enum JobIssuePriorityLevel:'):helpers.index('extension JobTemplate {')] + helpers[helpers.index('extension Job {'):]
 filtering = (root / 'DripDrop/Modules/Jobs/logic/JobListFiltering.swift').read_text()
-stubs = "import Foundation\nstruct ServiceStopTaskTemplate: Codable, Hashable {}\nstruct JobLaborLineItem: Codable, Hashable {}\n"
+photo_model = (root / 'DripDrop/Modules/Photos/DripDropImage.swift').read_text().split('struct DripDropStoredImage:', 1)[1]
+stubs = "import Foundation\nstruct ServiceStopTaskTemplate: Codable, Hashable {}\nstruct JobLaborLineItem: Codable, Hashable {}\nstruct DripDropStoredImage:" + photo_model
 checks = r"""
 let file = CommandLine.arguments[1]
 let data = try Data(contentsOf: URL(fileURLWithPath: file))
@@ -150,6 +151,15 @@ let equipmentRoundTrip = try JSONDecoder().decode(Job.self, from: JSONEncoder().
 assert(equipmentRoundTrip.equipmentId == "filter" && equipmentRoundTrip.equipmentName == "Main Filter")
 assert(equipmentRoundTrip.equipmentIds == ["filter","pump"] && equipmentRoundTrip.companyEquipmentIds == ["filter","pump"] && equipmentRoundTrip.jobIntent == "maintenance")
 assert(sparse.equipmentId == nil && sparse.equipmentIds == nil && sparse.jobIntent == nil)
+assert(sparse.jobEstimatePricing == nil)
+let priced = try decoder.decode(Job.self, from: Data(#"{"id":"updating","jobEstimatePricing":{"mode":"updating","hourlyRateCents":15000,"capCents":60000}}"#.utf8))
+let pricingRoundTrip = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(priced))
+assert(pricingRoundTrip.jobEstimatePricing == JobEstimatePricing(mode: .updating, hourlyRateCents: 15000, capCents: 60000))
+let separator = Locale.current.decimalSeparator ?? "."
+assert(JobEstimatePricing.cents(from: "100\(separator)25") == 10025)
+assert(JobEstimatePricing.cents(from: "100\(separator)25abc") == nil)
+assert(JobEstimatePricing.cents(from: "0\(separator)001") == nil)
+
 var filters = JobListFilters()
 filters.adminFilterActive = true
 filters.adminIds = ["uid-alex"]

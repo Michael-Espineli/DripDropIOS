@@ -14,10 +14,16 @@ settings = (root / 'DripDrop/Modules/Settings/New Group/SettingsManager.swift').
 template_model = settings[settings.index('struct JobTemplate:'):settings.index('struct JobTemplatePlannedServiceStop:')]
 fixture = '''
 import Foundation
-struct Role { var permissionIdList: [String] }
+struct Role {
+    var permissionIdList: [String]
+    var id = "role"
+    var name = "Custom"
+    var workspacePermissionsConfigured: Bool? = true
+}
 ROLE_EXTENSION
 TEMPLATE_MODEL
 struct Person { var id = "chosen"; var userId = "chosen-user" }
+struct Pricing { var terms: Int? = 1 }
 struct Readiness {
     var customer = Person()
     var serviceLocation = Person()
@@ -29,6 +35,7 @@ struct Readiness {
     var templateApplied = false
     var isTechnicianCreateFlow = true
     var serviceStops: [String] = []
+    var pricing = Pricing()
     READINESS
 }
 let roles = ["22", "23", "27", "29", "31", "252"]
@@ -43,6 +50,9 @@ var ready = Readiness()
 assert(!ready.canSubmitJob)
 ready.serviceStops = ["first-visit"]
 assert(ready.canSubmitJob)
+ready.pricing.terms = nil
+assert(!ready.canSubmitJob)
+ready.pricing.terms = 1
 ready.startingTemplate = "template"
 assert(!ready.canSubmitJob)
 ready.templateApplied = true
@@ -59,7 +69,7 @@ for json in [#"{"isActive":false}"#, #"{"active":false}"#, #"{"isActive":true,"a
 }
 let legacyActive = try JSONDecoder().decode(JobTemplate.self, from: Data("{}".utf8))
 assert(legacyActive.isActive)
-print("16 Swift job-template role, schedule, loading, and legacy-availability scenarios passed")
+print("Swift job-template role, schedule, pricing, loading, and legacy-availability checks passed")
 '''.replace('ROLE_EXTENSION', role_extension).replace('TEMPLATE_MODEL', template_model).replace('READINESS', readiness)
 with tempfile.TemporaryDirectory(prefix='dripdrop-template-workflow-') as directory:
     path = Path(directory) / 'main.swift'

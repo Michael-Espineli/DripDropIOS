@@ -473,7 +473,7 @@ private extension EquipmentDetailStartUpView {
             return "lightbulb.fill"
         case .controlSystem:
             return "switch.2"
-        case .autoChlorinator:
+        case .autoChlorinator, .chemicalDispenser:
             return "drop.degreesign.fill"
         case .other:
             return "wrench.and.screwdriver.fill"

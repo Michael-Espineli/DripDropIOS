@@ -255,7 +255,8 @@ final class JobTemplateWorkflowService {
         customerName: String,
         serviceLocationId: String,
         admin: CompanyUser,
-        createdByUserId: String
+        createdByUserId: String,
+        estimatePricing: JobEstimatePricing = JobEstimatePricing(mode: .fixed)
     ) async throws -> Job {
         let template = try await dataService.fetchJobTemplate(
             companyId: companyId,
@@ -422,6 +423,7 @@ final class JobTemplateWorkflowService {
         }
         newJob.sourceTemplateId = template.id
         newJob.sourceTemplateName = template.name
+        newJob.jobEstimatePricing = estimatePricing
         newJob.referenceLabel = newInternalId.isEmpty ? nil : newInternalId
         return try await dataService.commitNewJob(companyId: companyId, job: newJob, scope: NewJobScope(tasks: copiedTasks, plannedStops: copiedPlannedStops, shoppingItems: linkedMaterials, laborLineItems: copiedLines))
     }
@@ -508,6 +510,43 @@ final class JobTemplateWorkflowService {
 }
 
 // Shared web/iOS billing snapshot. Optional fields keep older templates readable.
+struct JobPlanOption: Identifiable {
+    let id: String
+    let name: String
+    let description: String
+    let rank: Int
+    let status: String
+    let isActive: Bool
+    let createdAt: Date
+
+    var recommendation: String {
+        switch rank {
+        case 1: return "Most Recommended"
+        case 3: return "Third Recommendation"
+        case 4: return "Least Recommended"
+        default: return "Second Recommendation"
+        }
+    }
+
+    init(documentId: String, data: [String: Any], createdAt: Date) {
+        func string(_ keys: String...) -> String? {
+            keys.compactMap { (data[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+        }
+
+        id = string("id", "planId", "solutionId") ?? documentId
+        name = string("planName", "title", "name") ?? "Untitled Plan"
+        description = string("description") ?? ""
+        let storedRank = ["planTier", "solutionTier", "recommendationRank"].compactMap {
+            (data[$0] as? Int) ?? (data[$0] as? String).flatMap(Int.init)
+        }.first { $0 != 0 }
+        rank = storedRank.flatMap { (1...4).contains($0) ? $0 : nil } ?? 2
+        status = data["isAccepted"] as? Bool == true ? "Accepted" : (string("status") ?? "Draft")
+        isActive = data["isActivePlan"] as? Bool == true
+        self.createdAt = createdAt
+    }
+}
+
 struct JobLaborLineItem: Identifiable, Codable, Hashable {
     var completionStatus: String? = nil
     var id: String
@@ -563,7 +602,7 @@ struct JobLaborLineItem: Identifiable, Codable, Hashable {
         return plannedServiceStopTemplateIds ?? []
     }
 
-    var priceCents: Int { totalPriceCents ?? Int((Double(unitPriceCents ?? 0) * (quantity ?? 1)).rounded()) }
+    var priceCents: Int { totalPriceCents ?? (Int(exactly: (Double(unitPriceCents ?? 0) * (quantity ?? 1)).rounded()) ?? 0) }
 
     func remapped(companyId: String, taskIds: [String: String], stopIds: [String: String], jobId: String? = nil, templateId: String? = nil) -> JobLaborLineItem {
         var copy = self
@@ -629,6 +668,7 @@ struct NewJobScope {
 
 extension ProductionDataServiceProtocol {
     func fetchJobHistory(companyId: String, jobId: String) async throws -> [JobHistoryEvent] { [] }
+    func fetchJobPlanOptions(companyId: String, jobId: String) async throws -> [JobPlanOption] { [] }
     func fetchJobLaborLineItems(companyId: String, jobId: String) async throws -> [JobLaborLineItem] { [] }
     func fetchJobTemplateLaborLineItems(companyId: String, templateId: String) async throws -> [JobLaborLineItem] { [] }
     func commitNewJob(companyId: String, job: Job, scope: NewJobScope) async throws -> Job {

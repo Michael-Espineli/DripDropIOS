@@ -127,7 +127,7 @@ struct EditShoppingListItem: View {
     @State private var name: String = ""
     @State private var dataBaseItem: DataBaseItem = DataBaseItem(
         id: "", name: "", rate: 0, storeName: "", venderId: "",
-        category: .chems, subCategory: .bushing, description: "",
+        category: .chems, subCategory: "Bushing", description: "",
         dateUpdated: Date(), sku: "", billable: false, color: "", size: "", UOM: .ft
     )
     @State private var productItem: GenericItem = .emptyProductCatalogItem

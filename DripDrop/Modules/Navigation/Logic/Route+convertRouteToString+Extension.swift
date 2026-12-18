@@ -8,7 +8,7 @@
 import Foundation
 func convertRouteToString(route:Route) -> RouteString {
     switch route {
-    case .jobs(dataService: _):
+    case .jobs:
         return .jobs
     case .billingJobs(dataService: _):
         return .jobs

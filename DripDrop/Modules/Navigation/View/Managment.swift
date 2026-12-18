@@ -35,7 +35,7 @@ struct Managment: View {
                     headerCard
 
                     if let role = masterDataManager.role {
-                        if role.permissionIdList.contains("200") {
+                        if role.canAccessArea("Management") {
                             managementOverview
                         } else {
                             emptyState(
@@ -160,6 +160,7 @@ extension Managment {
             }
 
             if let role = masterDataManager.role {
+                if role.hasPermission("320") {
                 NavigationLink(value: Route.offeredWork(dataService: dataService)) {
                     HStack(spacing: 12) {
                         Image(systemName: "list.bullet.clipboard.fill")
@@ -176,10 +177,12 @@ extension Managment {
                     .workOfferSurface()
                 }
                 .buttonStyle(.plain)
+                }
 
-                if role.permissionIdList.contains("210") {
-                    internalRoutes
-                    routeOverview
+                if role.hasPermission("230") { internalRoutes }
+                if role.hasPermission("210") { routeOverview }
+                if role.hasPermission("870") {
+                    NavigationLink("Reports", value: Route.reports(dataService: dataService))
                 }
                 
                 if role.permissionIdList.contains("260") {

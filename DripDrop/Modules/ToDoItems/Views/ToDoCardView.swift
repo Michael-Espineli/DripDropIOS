@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ToDoCardView: View {
     let toDo : ToDo
+    var userIds: Set<String> = []
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -51,7 +52,7 @@ struct ToDoCardView: View {
                     pill(text: toDo.dueLabel, color: dueColor)
                 }
 
-                Text(toDo.detailLine)
+                Text(toDo.detailLine(for: userIds))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

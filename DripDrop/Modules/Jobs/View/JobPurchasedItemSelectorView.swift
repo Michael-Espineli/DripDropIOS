@@ -331,7 +331,7 @@ struct JobPurchasedItemSelectorView: View {
                     Text(item.name)
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text(JobMaterialsMoneyFormatter.money(Int(item.totalAfterTax.rounded())))
+                    Text(JobMaterialsMoneyFormatter.money(Int(exactly: item.totalAfterTax.rounded()) ?? 0))
                         .font(.subheadline.weight(.semibold))
                 }
 

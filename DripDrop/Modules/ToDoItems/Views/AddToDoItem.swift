@@ -56,6 +56,7 @@ private enum ToDoPriorityOption: String, CaseIterable, Identifiable {
 }
 
 private enum ToDoAssignmentMode: String, CaseIterable, Identifiable {
+    case me
     case team
     case person
 
@@ -63,10 +64,12 @@ private enum ToDoAssignmentMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .me:
+            return "Me"
         case .team:
-            return "Team"
+            return "Board members"
         case .person:
-            return "Person"
+            return "Specific person"
         }
     }
 }
@@ -77,17 +80,22 @@ struct AddToDoItem: View {
 
     @StateObject private var toDoVM: ToDoViewModel
     private let dataService: any ProductionDataServiceProtocol
+    private let boards: [ToDoBoard]
 
-    init(dataService: any ProductionDataServiceProtocol) {
+    init(dataService: any ProductionDataServiceProtocol, boards: [ToDoBoard] = [], board: ToDoBoard? = nil) {
         self.dataService = dataService
+        self.boards = boards
         _toDoVM = StateObject(wrappedValue: ToDoViewModel(dataService: dataService))
+        _assignmentMode = State(initialValue: board == nil ? .me : .team)
+        _boardId = State(initialValue: board?.id ?? "")
     }
 
     @State private var title: String = ""
     @State private var description: String = ""
     @State private var status: toDoStatus = .toDo
     @State private var priority: ToDoPriorityOption = .normal
-    @State private var assignmentMode: ToDoAssignmentMode = .team
+    @State private var assignmentMode: ToDoAssignmentMode
+    @State private var boardId: String
     @State private var dueAt: Date = Date()
     @State private var hasDueDate: Bool = false
     @State private var reminderEnabled: Bool = false
@@ -371,12 +379,20 @@ private extension AddToDoItem {
                         showSelectTech = true
                     }
                 )
+            }
+
+            if assignmentMode == .team {
+                Picker("Board", selection: $boardId) {
+                    Text("Choose a board").tag("")
+                    ForEach(boards) { board in Text(board.name).tag(board.id) }
+                }
+                Text(boards.isEmpty ? "Join a board to create a shared task." : "Everyone on the selected board can see this task.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                passiveRow(
-                    title: "Team task",
-                    subtitle: "Visible to the company todo board.",
-                    systemImage: "person.2"
-                )
+                Text("Only the assignee and the person assigning it can see this task.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .addTodoCard()
@@ -482,8 +498,12 @@ private extension AddToDoItem {
 private extension AddToDoItem {
     var canCreate: Bool {
         let hasTitle = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasAssigneeIfNeeded = assignmentMode == .team || !tech.userId.isEmpty
-        return hasTitle && hasAssigneeIfNeeded
+        guard hasTitle else { return false }
+        switch assignmentMode {
+        case .me: return masterDataManager.user != nil
+        case .person: return !tech.userId.isEmpty
+        case .team: return boards.contains(where: { $0.id == boardId })
+        }
     }
 
     var createButtonColor: Color {
@@ -619,6 +639,9 @@ private extension AddToDoItem {
 
         do {
             let isTeamTask = assignmentMode == .team
+            let assignedToSelf = assignmentMode == .me
+            let board = isTeamTask ? boards.first(where: { $0.id == boardId }) : nil
+            let scope = isTeamTask ? "team" : (assignedToSelf ? "me" : "specific")
 
             try await toDoVM.createToDoWithValidation(
                 companyId: company.id,
@@ -629,19 +652,20 @@ private extension AddToDoItem {
                 dateFinished: nil,
                 linkedCustomerId: customerEntity.id,
                 linkedJobId: jobEntity.id,
-                assignedTechId: isTeamTask ? "" : tech.userId,
+                assignedTechId: isTeamTask ? "" : (assignedToSelf ? user.id : tech.userId),
                 creatorId: user.id,
-                assignedToCompanyUserDocId: isTeamTask ? "" : tech.id,
-                assignedToName: isTeamTask ? "Team task" : tech.userName,
+                assignedToCompanyUserDocId: isTeamTask ? "" : (assignedToSelf ? masterDataManager.companyUser?.id ?? "" : tech.id),
+                assignedToName: isTeamTask ? "Team task" : (assignedToSelf ? createdByName : tech.userName),
                 createdByName: createdByName,
                 priority: priority.rawValue,
                 dueAt: effectiveDueDate,
                 reminderAt: effectiveReminderDate,
                 reminderEnabled: hasDueDate && reminderEnabled,
                 relatedEntity: relatedEntity,
-                boardName: "Mobile",
-                scope: isTeamTask ? "team" : "specific",
-                assignmentType: isTeamTask ? "team" : "specific"
+                boardId: board?.id ?? "",
+                boardName: board?.name ?? "",
+                scope: scope,
+                assignmentType: scope
             )
 
             dismiss()

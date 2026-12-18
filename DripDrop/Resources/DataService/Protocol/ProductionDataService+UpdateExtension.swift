@@ -284,7 +284,7 @@ extension ProductionDataService {
         storeName:String,
         storeId:String,
         category:DataBaseItemCategory,
-        subCategory:DataBaseItemSubCategory,
+        subCategory: String?,
         description:String,
         sku:String,
         billable:Bool,
@@ -326,7 +326,7 @@ extension ProductionDataService {
         size:String,
         sellPrice:Double,
         UOM:UnitOfMeasurment,
-        subCategory:DataBaseItemSubCategory
+        subCategory: String
     ) async throws {
         let itemRef = DataBaseDocument(dataBaseId: dataBaseItem.id, companyId: companyId)
         
@@ -343,7 +343,7 @@ extension ProductionDataService {
             "size":size,
             "sellPrice":sellPrice,
             "UOM":UOM.rawValue,
-            "subCategory":subCategory.rawValue,
+            "subCategory":subCategory,
         ])
     }
     func updateReceiptPDFPath(companyId: String,receiptItemId:String,path:String) async throws {
@@ -400,8 +400,8 @@ extension ProductionDataService {
         ])
     }
     func updateRole(companyId:String,role : Role) async throws {
-        try roleDoc(companyId: companyId, roleId: role.id)
-            .setData(from:role, merge: true)
+        let data = try Firestore.Encoder().encode(role)
+        try await roleDoc(companyId: companyId, roleId: role.id).setData(data, merge: true)
     }
 
     func updateServiceStop(companyId:String,user:DBUser,originalServiceStop:ServiceStop,newServiceStop:ServiceStop) async throws{

@@ -6,12 +6,7 @@
 //
 
 import Foundation
-import Foundation
 import SwiftUI
-import FirebaseFirestore
-import MapKit
-import FirebaseStorage
-import AVFoundation
 
 @MainActor
 final class AddRepairRequestViewModel:ObservableObject{
@@ -104,7 +99,12 @@ final class AddRepairRequestViewModel:ObservableObject{
     @Published var selectedEquipmentStatus: EquipmentStatus? = nil
 
     //Form
-    @Published var repairRequestId: String = ""
+    @Published private(set) var submissionStatus = "Submitting…"
+    @Published private(set) var isWaitingForConfirmation = false
+    private var draftCompanyId: String?
+    private var repairRequestId = "com_rr_" + UUID().uuidString
+    private var uploadedPhotos: [UUID: DripDropStoredImage] = [:]
+    private var pendingWrite: Task<String?, Error>?
     @Published var selectedPhotos:[PhotoAsset] = []
     @Published var loadImages:Bool = true
     @Published var screenLoading:Bool = false
@@ -156,133 +156,132 @@ final class AddRepairRequestViewModel:ObservableObject{
             self.selectedEquipmentStatus = nil
         }
     }
+    @discardableResult
     func uploadRepairRequestWithValidation(
-        companyId:String,
-        requesterId:String,
-        requesterName:String
-//        ,
-//        repairRequestId:String,
-//        customerId:String,
-//        customerName:String,
-//        date:Date,
-//        status:RepairRequestStatus,
-//        description:String,
-//        jobIds:[String],
-//        images:[DripDropImage],
-//        serviceLocationId:String?,
-//        bodyOfWaterId:String?,
-//        equipmentId:String?
-    ) async throws {
-        self.repairRequestId = "com_rr_" + UUID().uuidString
-        var photoUrls:[DripDropStoredImage] = []
-        var status = RepairRequestStatus.unresolved
-        if status == .inprogress || status == .unresolved || status == .inprogress {
-            print("Good Repair Request Status")
-            
-        } else {
-            throw RepairRequestError.invalidStatus
+        companyId: String,
+        requesterId: String,
+        requesterName: String
+    ) async throws -> String? {
+        guard !companyId.isEmpty, !requesterId.isEmpty else { throw RepairRequestError.invalidUser }
+        if let pendingWrite {
+            guard draftCompanyId == companyId else { throw RepairRequestError.invalidUser }
+            return try await confirmSubmission(pendingWrite)
+        }
 
-        }
-        if selectedCustomer.id == "" {
-            throw RepairRequestError.invalidCustomer
+        let customerId = selectedCustomer.id
+        let requestDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !customerId.isEmpty else { throw RepairRequestError.invalidCustomer }
+        guard !requestDescription.isEmpty else { throw RepairRequestError.noDescription }
 
+        if draftCompanyId != companyId {
+            draftCompanyId = companyId
+            repairRequestId = "com_rr_" + UUID().uuidString
+            uploadedPhotos = [:]
         }
-        if requesterId == "" {
-            throw RepairRequestError.invalidUser
 
-        }
-        if description == "" {
-            throw RepairRequestError.noDescription
-        }
-        var pushServiceLocationId = ""
-        if selectedLocation.id != "" {
-            pushServiceLocationId = selectedLocation.id
-        }
-        var pushBodyOfWaterId = ""
-        if selectedBodyOfWater.id != "" {
-            pushBodyOfWaterId = selectedBodyOfWater.id
-        }
-        var pushEquipmentId = ""
-        if selectedEquipment.id != "" {
-            pushEquipmentId = selectedEquipment.id
-        }
-        
-        print("trying to upLoad \(selectedDripDropPhotos.count)Images")
-        for image in selectedDripDropPhotos {
-            let uploadedImage = try await dataService.uploadRepairRequestImage(
-                companyId: companyId,
-                requestId: repairRequestId,
-                image: image
-            )
-            
-            photoUrls.append(
-                DripDropStoredImage(
-                    id: UUID().uuidString,
-                    description: image.name.isEmpty ? uploadedImage.name : image.name,
-                    imageURL: uploadedImage.path
-                )
-            )
-        }
-        if selectedDripDropPhotos.count == photoUrls.count {
-            print("All photoUrls Uploaded")
-        } else {
-            print("Missing Images Please wait until Processed")
-            throw RepairRequestError.imagesNotLoaded
-        }
         let fullName = selectedCustomer.firstName + " " + selectedCustomer.lastName
-        //Get Repair Request ID
-        try await dataService.uploadRepairRequest(
-            companyId: companyId,
-            repairRequest: RepairRequest(
-                id: repairRequestId,
-                customerId: selectedCustomer.id,
-                customerName: fullName,
-                requesterId: requesterId,
-                requesterName: requesterName,
-                date: Date(),
-                status: status,
-                description: description,
-                jobIds: [],
-                photoUrls: photoUrls,
-                locationId: pushServiceLocationId,
-                bodyOfWaterId: pushBodyOfWaterId,
-                equipmentId: pushEquipmentId,
-                issuePriorityLevel: issuePriority.rawValue,
-                issuePriorityLabel: issuePriority.label,
-                priorityLevel: issuePriority.rawValue,
-                priorityLabel: issuePriority.label
-            )
-        )
-        if pushEquipmentId != "", let selectedEquipmentStatus {
-            try dataService.updateEquipmentStatus(
-                companyId: companyId,
-                equipmentId: pushEquipmentId,
-                status: selectedEquipmentStatus
-            )
-        }
-        try await uploadCustomerNoteIfNeeded(
-            companyId: companyId,
+        let equipmentId = selectedEquipment.id
+        let equipmentStatus = selectedEquipmentStatus
+        let note = customerNote(companyId: companyId, requesterId: requesterId, requesterName: requesterName, customerName: fullName)
+        var request = RepairRequest(
+            id: repairRequestId,
+            customerId: customerId,
+            customerName: fullName,
             requesterId: requesterId,
             requesterName: requesterName,
-            customerName: fullName
+            date: Date(),
+            status: .unresolved,
+            description: requestDescription,
+            jobIds: [],
+            photoUrls: [],
+            locationId: selectedLocation.id,
+            bodyOfWaterId: selectedBodyOfWater.id,
+            equipmentId: equipmentId
         )
-        self.repairRequestId = ""
+        request.setIssuePriority(issuePriority)
+
+        let photos = selectedDripDropPhotos
+        let requestId = repairRequestId
+        for (index, image) in photos.enumerated() {
+            submissionStatus = "Uploading photo \(index + 1) of \(photos.count)…"
+            var photo: DripDropStoredImage
+            if let cached = uploadedPhotos[image.id] {
+                photo = cached
+            } else {
+                do {
+                    let uploaded = try await waitForRepairRequestStep(seconds: 45) { [dataService] in
+                        try await dataService.uploadRepairRequestImage(companyId: companyId, requestId: requestId, image: image)
+                    }
+                    photo = DripDropStoredImage(id: image.id.uuidString, description: uploaded.name, imageURL: uploaded.path)
+                    uploadedPhotos[image.id] = photo
+                } catch is RepairRequestStepTimedOut {
+                    throw RepairRequestSubmissionError.photo(index + 1, "The upload timed out. Check your connection and retry.")
+                } catch is DripDropImageError {
+                    throw RepairRequestSubmissionError.photo(index + 1, "Remove this photo and add it again.")
+                } catch {
+                    throw RepairRequestSubmissionError.photo(index + 1, error.userFacingMessage)
+                }
+            }
+            if !image.name.isEmpty { photo.description = image.name }
+            request.photoUrls.append(photo)
+        }
+
+        let requestToSave = request
+        let write = Task { [dataService] () throws -> String? in
+            try await dataService.uploadRepairRequest(companyId: companyId, repairRequest: requestToSave)
+            var warnings: [String] = []
+            if !equipmentId.isEmpty, let equipmentStatus {
+                do {
+                    try dataService.updateEquipmentStatus(companyId: companyId, equipmentId: equipmentId, status: equipmentStatus)
+                } catch {
+                    warnings.append("Equipment status: \(error.userFacingMessage)")
+                }
+            }
+            if let note {
+                do {
+                    try await dataService.uploadCustomerNote(companyId: companyId, customerId: customerId, note: note)
+                } catch {
+                    warnings.append("Customer note: \(error.userFacingMessage)")
+                }
+            }
+            return warnings.isEmpty ? nil : warnings.joined(separator: "\n")
+        }
+        pendingWrite = write
+        return try await confirmSubmission(write)
     }
 
-    private func uploadCustomerNoteIfNeeded(
+    private func confirmSubmission(_ write: Task<String?, Error>) async throws -> String? {
+        submissionStatus = "Saving request…"
+        do {
+            let warning = try await waitForRepairRequestStep(seconds: 20) { try await write.value }
+            pendingWrite = nil
+            isWaitingForConfirmation = false
+            repairRequestId = "com_rr_" + UUID().uuidString
+            uploadedPhotos = [:]
+            return warning
+        } catch is RepairRequestStepTimedOut {
+            isWaitingForConfirmation = true
+            throw RepairRequestSubmissionError.confirmationPending
+        } catch {
+            pendingWrite = nil
+            isWaitingForConfirmation = false
+            throw error
+        }
+    }
+
+    private func customerNote(
         companyId: String,
         requesterId: String,
         requesterName: String,
         customerName: String
-    ) async throws {
+    ) -> CustomerNote? {
         let trimmedNote = customerNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedNote.isEmpty else { return }
-        guard !selectedCustomer.id.isEmpty else { return }
+        guard !trimmedNote.isEmpty else { return nil }
 
         let noteId = "comp_cus_note_\(UUID().uuidString)"
         let now = Date()
 
-        let note = CustomerNote(
+        return CustomerNote(
             storedId: noteId,
             companyId: companyId,
             customerId: selectedCustomer.id,
@@ -303,15 +302,47 @@ final class AddRepairRequestViewModel:ObservableObject{
             createdAt: now,
             updatedAt: now
         )
-
-        try await dataService.uploadCustomerNote(
-            companyId: companyId,
-            customerId: selectedCustomer.id,
-            note: note
-        )
-
-        customerNoteText = ""
-        customerNoteAudience = .field
     }
-    
+}
+
+private struct RepairRequestStepTimedOut: Error {}
+
+private enum RepairRequestSubmissionError: LocalizedError {
+    case photo(Int, String)
+    case confirmationPending
+
+    var errorDescription: String? {
+        switch self {
+        case let .photo(number, message):
+            return "Couldn’t upload photo \(number). \(message)"
+        case .confirmationPending:
+            return "The request is waiting to sync. Once you’re back online, tap Check Status to confirm it was saved."
+        }
+    }
+}
+
+@MainActor
+private func waitForRepairRequestStep<Value: Sendable>(
+    seconds: UInt64,
+    operation: @escaping @MainActor () async throws -> Value
+) async throws -> Value {
+    let (stream, continuation) = AsyncThrowingStream<Value, Error>.makeStream()
+    let worker = Task {
+        do {
+            continuation.yield(try await operation())
+            continuation.finish()
+        } catch {
+            continuation.finish(throwing: error)
+        }
+    }
+    let deadline = Task {
+        try await Task.sleep(for: .seconds(seconds))
+        continuation.finish(throwing: RepairRequestStepTimedOut())
+    }
+    defer {
+        worker.cancel()
+        deadline.cancel()
+    }
+    for try await value in stream { return value }
+    throw CancellationError()
 }

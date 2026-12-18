@@ -230,12 +230,12 @@ private struct MobileReimaginedMainDashboard: View {
     @EnvironmentObject private var routeVM: MobileDailyRouteDisplayViewModel
 
     @StateObject private var repairRequestVM: RepairRequestViewModel
-    @StateObject private var jobVM: JobViewModel
+    @StateObject private var jobList = JobListViewModel(mode: .operations, assignedToMe: true)
     @StateObject private var alertVM: CompanyAlertViewModel
     @State private var isLoading: Bool = false
-    @State private var todoSnapshotItems: [MobileDashboardTodoSnapshotItem] = []
+    @State private var todoWorkspace: ToDoWorkspace = .empty
     @State private var todoSnapshotGeneration = UUID()
-    @State private var todoSnapshotListener: ListenerRegistration?
+    @State private var todoSnapshotTask: Task<Void, Never>?
     @State private var todoSnapshotError: String?
     @State private var workOfferSnapshot: MobileDashboardWorkOfferSnapshot = .empty
     @State private var workOfferSnapshotError: String?
@@ -245,7 +245,6 @@ private struct MobileReimaginedMainDashboard: View {
     init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
         _repairRequestVM = StateObject(wrappedValue: RepairRequestViewModel(dataService: dataService))
-        _jobVM = StateObject(wrappedValue: JobViewModel(dataService: dataService))
         _alertVM = StateObject(wrappedValue: CompanyAlertViewModel(dataService: dataService))
     }
 
@@ -281,8 +280,10 @@ private struct MobileReimaginedMainDashboard: View {
     private var selectedWorkAreaContent: some View {
         switch masterDataManager.mobileHomeScreen {
         case .routing, .all:
-            MobileDashboardOverview(dataService: dataService) {
-                reimaginedDashboardOverview
+            CompanyPermissionDestination(permissions: ["2"]) {
+                MobileDashboardOverview(dataService: dataService) {
+                    reimaginedDashboardOverview
+                }
             }
         case .operations:
             FeatureFlaggedOperationsSectionView(dataService: dataService)
@@ -311,7 +312,7 @@ private struct MobileReimaginedMainDashboard: View {
                     if shouldShowAlertsSection {
                         alertsOverviewSection
                     }
-                    todoSnapshotSection
+                    if masterDataManager.hasCompanyPermission("312") { todoSnapshotSection }
                     workOffersSnapshotSection
                     purchaseReconciliationSnapshotSection
 
@@ -334,7 +335,7 @@ private struct MobileReimaginedMainDashboard: View {
         }
         .onDisappear {
             repairRequestVM.removeListenerForRepairRequest()
-            jobVM.removeListenerForJob()
+            jobList.stop()
             stopTodoSnapshotListener()
             isLoading = false
         }
@@ -381,10 +382,10 @@ private struct MobileReimaginedMainDashboard: View {
 
                 summaryMetric(
                     title: "Jobs",
-                    value: "\(operationBoardJobs.count)",
+                    value: personalJobCount,
                     systemImage: "briefcase.fill",
                     tint: .poolBlue,
-                    route: .jobs(dataService: dataService)
+                    route: .jobs(dataService: dataService, assignedToMe: true)
                 )
             }
         }
@@ -472,7 +473,11 @@ private struct MobileReimaginedMainDashboard: View {
 
     private var purchaseReconciliationSnapshotSection: some View {
         NavigationLink {
-            MobilePurchaseReconciliationView(dataService: dataService)
+            MobilePurchaseReconciliationView(dataService: dataService) {
+                guard let companyId = masterDataManager.currentCompany?.id,
+                      let technicianId = purchaseReconciliationTechnicianId else { return }
+                await loadPurchaseReconciliationPreview(companyId: companyId, technicianId: technicianId)
+            }
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
@@ -611,10 +616,10 @@ private struct MobileReimaginedMainDashboard: View {
 
             quickAction(
                 title: "Jobs",
-                subtitle: "Work orders",
+                subtitle: "Assigned work orders",
                 systemImage: "briefcase",
                 tint: .poolBlue,
-                route: .jobs(dataService: dataService)
+                route: .jobs(dataService: dataService, assignedToMe: true)
             )
 
             quickAction(
@@ -760,53 +765,6 @@ private struct MobileReimaginedMainDashboard: View {
         .background(tint.opacity(0.075), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func todoSnapshotRow(_ todo: MobileDashboardTodoSnapshotItem) -> some View {
-        HStack(alignment: .top, spacing: 11) {
-            statusDot(color: todoSnapshotStatusColor(todo))
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(todo.issueKey)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    Text(todo.priorityLabel)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(todoSnapshotPriorityColor(todo.priority))
-                        .lineLimit(1)
-                }
-
-                Text(todo.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-
-                Text(todo.detailLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(todo.statusLabel)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(todoSnapshotStatusColor(todo))
-                    .lineLimit(1)
-
-                Text(todo.dueLabel)
-                    .font(.caption2)
-                    .foregroundStyle(todoSnapshotDueColor(todo))
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-            }
-        }
-        .padding(12)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
     private func snapshotMetric(title: String, value: String, tint: Color) -> some View {
         MobileDashboardSnapshotMetric(title: title, value: value, tint: tint)
     }
@@ -869,18 +827,15 @@ private struct MobileReimaginedMainDashboard: View {
         masterDataManager.isFeatureEnabled(.alertsAndNotifications) && !dashboardAlerts.isEmpty
     }
 
-    private var openTodoSnapshotItems: [MobileDashboardTodoSnapshotItem] {
-        todoSnapshotItems
-            .filter { $0.isOpen }
-            .sorted(by: MobileDashboardTodoSnapshotItem.sortByUrgency)
+    private var openTodoSnapshotItems: [ToDo] {
+        todoWorkspace.todos.filter { $0.isOpen }
     }
 
-    private var assignedTodoSnapshotItems: [MobileDashboardTodoSnapshotItem] {
-        let userId = masterDataManager.user?.id ?? ""
-        return openTodoSnapshotItems.filter { userId.isEmpty || $0.isAssigned(to: userId) }
+    private var assignedTodoSnapshotItems: [ToDo] {
+        openTodoSnapshotItems.filter { $0.isAssigned(to: todoWorkspace.userIds) }
     }
 
-    private var todoAttentionItems: [MobileDashboardTodoSnapshotItem] {
+    private var todoAttentionItems: [ToDo] {
         openTodoSnapshotItems.filter { $0.needsAttention }
     }
 
@@ -949,7 +904,7 @@ private struct MobileReimaginedMainDashboard: View {
     private func areaIsAvailable(_ area: MobileHomeScreenCategories, role: Role) -> Bool {
         switch area {
         case .all, .routing:
-            return true
+            return role.hasPermission("2")
         case .operations:
             return role.canAccessArea("Operations")
         case .finance:
@@ -963,7 +918,7 @@ private struct MobileReimaginedMainDashboard: View {
         case .settings:
             return role.canAccessArea("Settings")
         case .sales:
-            return role.canAccessArea("Finance") && masterDataManager.isFeatureEnabled(.sales)
+            return masterDataManager.hasCompanyPermission("400") && masterDataManager.isFeatureEnabled(.sales)
         }
     }
 
@@ -1072,32 +1027,11 @@ private struct MobileReimaginedMainDashboard: View {
         visibleRepairRequests.filter { $0.status.isOpenWorkQueueItem }
     }
 
-    private var operationBoardJobs: [Job] {
-        return jobVM.workOrders
-            .filter {
-                operationBoardJobOperationStatuses.contains($0.operationStatus) &&
-                operationBoardJobBillingStatuses.contains($0.billingStatus)
-            }
-            .sorted { $0.dateCreated > $1.dateCreated }
-    }
-
-    private var operationBoardJobOperationStatuses: [JobOperationStatus] {
-        [
-            .estimatePending,
-            .unscheduled,
-            .scheduled,
-            .waitingForParts,
-            .inProgress
-        ]
-    }
-
-    private var operationBoardJobBillingStatuses: Set<JobBillingStatus> {
-        [
-            .draft,
-            .estimate,
-            .accepted,
-            .inProgress
-        ]
+    private var personalJobCount: String {
+        let regionalAccessEnabled = masterDataManager.featureFlagsLoaded && masterDataManager.isFeatureEnabled(.iosReimaginedMain)
+        let sources = jobList.requiredSources(regionalAccessEnabled: regionalAccessEnabled)
+        guard sources.allSatisfy({ jobList.loaded.contains($0) && jobList.errors[$0] == nil }) else { return "—" }
+        return "\(jobList.displayedJobs(regionalAccessEnabled: regionalAccessEnabled).count)"
     }
 
     private var routeFinishedCount: Int {
@@ -1120,18 +1054,11 @@ private struct MobileReimaginedMainDashboard: View {
         return (start, end)
     }
 
-    private var operationsBoardJobDateWindow: (start: Date, end: Date) {
-        let calendar = Calendar.current
-        let start = calendar.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-        let end = calendar.date(byAdding: .year, value: 10, to: Date()) ?? Date()
-        return (start, end)
-    }
-
     private func startDashboardListeners() async {
         guard let company = masterDataManager.currentCompany,
               let user = masterDataManager.user else {
             stopTodoSnapshotListener()
-            todoSnapshotItems = []
+            jobList.stop()
             return
         }
 
@@ -1140,7 +1067,6 @@ private struct MobileReimaginedMainDashboard: View {
         startTodoSnapshotListener(companyId: company.id)
 
         let window = listenerDateWindow
-        let jobWindow = operationsBoardJobDateWindow
         repairRequestVM.addListenerForAllRequests(
             companyId: company.id,
             status: [],
@@ -1148,13 +1074,7 @@ private struct MobileReimaginedMainDashboard: View {
             startDate: window.start,
             endDate: window.end
         )
-        jobVM.addListenerForAllJobsOperations(
-            companyId: company.id,
-            status: operationBoardJobOperationStatuses,
-            requesterIds: [],
-            startDate: jobWindow.start,
-            endDate: jobWindow.end
-        )
+        jobList.start(companyId: company.id, userId: user.id, operationsOnly: true)
 
         if masterDataManager.isFeatureEnabled(.alertsAndNotifications) {
             do {
@@ -1273,8 +1193,7 @@ private struct MobileReimaginedMainDashboard: View {
         }
 
         do {
-            let endDate = Date()
-            let startDate = Calendar.current.date(byAdding: .day, value: -30, to: endDate) ?? endDate
+            let window = MobilePurchaseReconciliationFilters.dateWindow(lastDays: 30)
 
             let snapshot = try await Firestore.firestore()
                 .collection("companies")
@@ -1283,20 +1202,17 @@ private struct MobileReimaginedMainDashboard: View {
                 .whereField("techId", isEqualTo: scopedTechnicianId)
                 .whereField("billable", isEqualTo: true)
                 .whereField("invoiced", isEqualTo: false)
-                .whereField("date", isGreaterThanOrEqualTo: startDate)
-                .whereField("date", isLessThanOrEqualTo: endDate)
+                .whereField("date", isGreaterThanOrEqualTo: window.start)
+                .whereField("date", isLessThan: window.end)
                 .order(by: "date", descending: true)
                 .getDocuments()
 
-            let purchases = snapshot.documents
-                .compactMap { try? $0.data(as: PurchasedItem.self) }
-                .filter {
-                    MobilePurchaseReconciliationFilters.needsTechnicianReconciliation(
-                        $0,
-                        technicianId: scopedTechnicianId
-                    )
-                }
+            let candidates = snapshot.documents.compactMap(MobilePurchaseReconciliationFilters.decodePurchase)
 
+            let purchases = try await MobilePurchaseReconciliationFilters.withoutReverseLinks(
+                candidates, companyId: companyId, includeJobs: masterDataManager.hasCompanyPermission("20")
+            )
+            guard masterDataManager.currentCompany?.id == companyId else { return }
             purchaseReconciliationPreview = MobilePurchaseReconciliationPreview(
                 unresolvedCount: purchases.count,
                 oldestPurchaseDate: purchases.map(\.date).min(),
@@ -1310,306 +1226,31 @@ private struct MobileReimaginedMainDashboard: View {
 
     private func startTodoSnapshotListener(companyId: String) {
         stopTodoSnapshotListener()
-        guard let uid = masterDataManager.user?.id, masterDataManager.role != nil else { return }
-        todoSnapshotError = nil
+        guard masterDataManager.user != nil, masterDataManager.hasCompanyPermission("312") else { return }
         let token = todoSnapshotGeneration
-        let collection = Firestore.firestore().collection("companies").document(companyId).collection("todoItems")
-        let source: Query = masterDataManager.hasCompanyPermission("310") ? collection : collection.whereField("assignedToUserId", isEqualTo: uid)
-        todoSnapshotListener = source.addSnapshotListener { snapshot, error in
-            let items = snapshot?.documents.map { MobileDashboardTodoSnapshotItem(document: $0) }.filter { !$0.isArchived } ?? []
-            DispatchQueue.main.async {
-                guard self.todoSnapshotGeneration == token else { return }
-                self.todoSnapshotItems = error == nil ? items : []
-                self.todoSnapshotError = error?.localizedDescription
+        todoSnapshotTask = Task { @MainActor in
+            do {
+                let updates = try await dataService.watchCompanyTodoWorkspace(companyId: companyId)
+                for try await workspace in updates {
+                    guard !Task.isCancelled, todoSnapshotGeneration == token else { return }
+                    todoWorkspace = workspace
+                }
+            } catch {
+                guard !Task.isCancelled, todoSnapshotGeneration == token else { return }
+                todoWorkspace = .empty
+                todoSnapshotError = error.userFacingMessage
             }
         }
     }
 
     private func stopTodoSnapshotListener() {
         todoSnapshotGeneration = UUID()
-        todoSnapshotListener?.remove()
-        todoSnapshotListener = nil
-        todoSnapshotItems = []
+        todoSnapshotTask?.cancel()
+        todoSnapshotTask = nil
+        todoWorkspace = .empty
+        todoSnapshotError = nil
     }
 
-    private func todoSnapshotStatusColor(_ todo: MobileDashboardTodoSnapshotItem) -> Color {
-        if todo.needsAttention {
-            return .orange
-        }
-
-        switch todo.statusKey {
-        case "inprogress":
-            return .poolBlue
-        case "done", "finished":
-            return .poolGreen
-        default:
-            return .gray
-        }
-    }
-
-    private func todoSnapshotPriorityColor(_ priority: String) -> Color {
-        switch priority.lowercased() {
-        case "urgent":
-            return .poolRed
-        case "high":
-            return .orange
-        case "low":
-            return .poolGreen
-        default:
-            return .secondary
-        }
-    }
-
-    private func todoSnapshotDueColor(_ todo: MobileDashboardTodoSnapshotItem) -> Color {
-        switch todo.dueState {
-        case .overdue:
-            return .poolRed
-        case .today:
-            return .orange
-        case .upcoming:
-            return .poolBlue
-        case .complete:
-            return .poolGreen
-        case .none:
-            return .secondary
-        }
-    }
-}
-
-private enum MobileDashboardTodoDueState {
-    case overdue
-    case today
-    case upcoming
-    case none
-    case complete
-
-    var rank: Int {
-        switch self {
-        case .overdue:
-            return 0
-        case .today:
-            return 1
-        case .upcoming:
-            return 2
-        case .none:
-            return 3
-        case .complete:
-            return 4
-        }
-    }
-}
-
-private struct MobileDashboardTodoSnapshotItem: Identifiable {
-    let id: String
-    let title: String
-    let description: String
-    let status: String
-    let priority: String
-    let boardName: String
-    let assignedToUserId: String
-    let assignedToName: String
-    let scope: String
-    let dueAt: Date?
-    let reminderAt: Date?
-    let reminderEnabled: Bool
-    let createdAt: Date?
-    let updatedAt: Date?
-
-    init(document: QueryDocumentSnapshot) {
-        let data = document.data()
-
-        id = Self.stringValue(data["id"], fallback: document.documentID)
-        title = Self.stringValue(data["title"], fallback: "Untitled todo")
-        description = Self.stringValue(data["description"])
-        status = Self.stringValue(data["status"], fallback: "open")
-        priority = Self.stringValue(data["priority"], fallback: "normal")
-        boardName = Self.stringValue(data["boardName"], fallback: "No board")
-        assignedToUserId = Self.stringValue(data["assignedToUserId"])
-        assignedToName = Self.stringValue(data["assignedToName"], fallback: "Team task")
-        scope = Self.stringValue(data["scope"], fallback: "team")
-        dueAt = Self.dateValue(data["dueAt"])
-        reminderAt = Self.dateValue(data["reminderAt"])
-        reminderEnabled = Self.boolValue(data["reminderEnabled"])
-        createdAt = Self.dateValue(data["createdAt"])
-        updatedAt = Self.dateValue(data["updatedAt"])
-    }
-
-    var statusKey: String {
-        status
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "_", with: "")
-            .replacingOccurrences(of: "-", with: "")
-    }
-
-    var isArchived: Bool {
-        statusKey == "archived"
-    }
-
-    var isOpen: Bool {
-        !["done", "finished", "complete", "completed", "archived"].contains(statusKey)
-    }
-
-    var needsAttention: Bool {
-        guard isOpen else { return false }
-
-        if dueState == .overdue || dueState == .today {
-            return true
-        }
-
-        if reminderEnabled, let reminderAt {
-            return reminderAt <= Date()
-        }
-
-        return false
-    }
-
-    var dueState: MobileDashboardTodoDueState {
-        guard isOpen else { return .complete }
-        guard let dueAt else { return .none }
-
-        let calendar = Calendar.current
-        let todayStart = calendar.startOfDay(for: Date())
-        let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
-
-        if dueAt < todayStart {
-            return .overdue
-        }
-
-        if dueAt < tomorrowStart {
-            return .today
-        }
-
-        return .upcoming
-    }
-
-    var issueKey: String {
-        let compactId = id.uppercased().filter { $0.isLetter || $0.isNumber }
-        let suffix = String(compactId.suffix(5))
-        return "TODO-\(suffix.isEmpty ? "ITEM" : suffix)"
-    }
-
-    var priorityLabel: String {
-        switch priority.lowercased() {
-        case "urgent":
-            return "Urgent"
-        case "high":
-            return "High"
-        case "low":
-            return "Low"
-        default:
-            return "Normal"
-        }
-    }
-
-    var statusLabel: String {
-        switch statusKey {
-        case "inprogress":
-            return "In Progress"
-        case "done", "finished":
-            return "Done"
-        default:
-            return "Open"
-        }
-    }
-
-    var dueLabel: String {
-        switch dueState {
-        case .overdue:
-            return "Overdue \(shortDate(date: dueAt))"
-        case .today:
-            return "Today \(shortDate(date: dueAt))"
-        case .upcoming:
-            return "Due \(shortDate(date: dueAt))"
-        case .complete:
-            return "Complete"
-        case .none:
-            return "No due date"
-        }
-    }
-
-    var detailLine: String {
-        let board = boardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No board" : boardName
-        let owner = assignedToName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Team task" : assignedToName
-        return "\(board) | \(owner)"
-    }
-
-    func isAssigned(to userId: String) -> Bool {
-        assignedToUserId == userId || (scope == "me" && !assignedToUserId.isEmpty && assignedToUserId == userId)
-    }
-
-    static func sortByUrgency(_ left: MobileDashboardTodoSnapshotItem, _ right: MobileDashboardTodoSnapshotItem) -> Bool {
-        if left.dueState.rank != right.dueState.rank {
-            return left.dueState.rank < right.dueState.rank
-        }
-
-        let leftDue = left.dueAt ?? .distantFuture
-        let rightDue = right.dueAt ?? .distantFuture
-        if leftDue != rightDue {
-            return leftDue < rightDue
-        }
-
-        let leftPriority = priorityRank(left.priority)
-        let rightPriority = priorityRank(right.priority)
-        if leftPriority != rightPriority {
-            return leftPriority < rightPriority
-        }
-
-        return (left.createdAt ?? left.updatedAt ?? .distantPast) > (right.createdAt ?? right.updatedAt ?? .distantPast)
-    }
-
-    private static func priorityRank(_ priority: String) -> Int {
-        switch priority.lowercased() {
-        case "urgent":
-            return 0
-        case "high":
-            return 1
-        case "low":
-            return 3
-        default:
-            return 2
-        }
-    }
-
-    private static func stringValue(_ value: Any?, fallback: String = "") -> String {
-        if let value = value as? String {
-            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : value
-        }
-
-        return fallback
-    }
-
-    private static func boolValue(_ value: Any?) -> Bool {
-        if let value = value as? Bool {
-            return value
-        }
-
-        if let value = value as? String {
-            return ["true", "yes", "1"].contains(value.lowercased())
-        }
-
-        if let value = value as? Int {
-            return value != 0
-        }
-
-        return false
-    }
-
-    private static func dateValue(_ value: Any?) -> Date? {
-        if let value = value as? Timestamp {
-            return value.dateValue()
-        }
-
-        if let value = value as? Date {
-            return value
-        }
-
-        if let value = value as? TimeInterval {
-            return Date(timeIntervalSince1970: value)
-        }
-
-        return nil
-    }
 }
 
 private struct MobileDashboardWorkOfferSnapshot {
@@ -1740,10 +1381,12 @@ struct FeatureFlaggedCompanySettingsSectionView: View {
     let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
-        if masterDataManager.isFeatureEnabled(.iosReimaginedMain) {
-            MobileReimaginedCompanySettingsSectionView(dataService: dataService)
-        } else {
-            CompanySettings(dataService: dataService)
+        CompanyPermissionDestination(permissions: ["800"]) {
+            if masterDataManager.isFeatureEnabled(.iosReimaginedMain) {
+                MobileReimaginedCompanySettingsSectionView(dataService: dataService)
+            } else {
+                CompanySettings(dataService: dataService)
+            }
         }
     }
 }
@@ -1783,7 +1426,7 @@ struct MobileReimaginedOperationsSectionView: View {
                     systemImage: "list.bullet.clipboard.fill",
                     tint: .poolBlue,
                     route: .offeredWork(dataService: dataService),
-                    permissionId: "20"
+                    permissionId: "320"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Repair Requests",
@@ -1823,7 +1466,8 @@ struct MobileReimaginedOperationsSectionView: View {
                     subtitle: "Company-wide materials to buy",
                     systemImage: "cart.fill",
                     tint: .poolYellow,
-                    route: .companyShoppingList(dataService: dataService)
+                    route: .companyShoppingList(dataService: dataService),
+                    permissionId: "100"
                 )
             ]
         )
@@ -1893,6 +1537,7 @@ struct MobileReimaginedMarketingSectionView: View {
                 systemImage: "storefront.fill",
                 tint: .teal,
                 route: publicPageRoute,
+                permissionId: "640",
                 featureFlag: .marketing,
                 isPlaceholder: publicPageRoute == nil
             )
@@ -1909,6 +1554,7 @@ struct MobileReimaginedMarketingSectionView: View {
 }
 
 struct MobileReimaginedFinanceSectionView: View {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
     let dataService: any ProductionDataServiceProtocol
 
     var body: some View {
@@ -1917,7 +1563,7 @@ struct MobileReimaginedFinanceSectionView: View {
             subtitle: "Estimates, agreements, invoices, payments, billing subscriptions, and payroll.",
             systemImage: "dollarsign.circle.fill",
             tint: .poolBlue,
-            requiredPermissionId: "400",
+            requiredPermissionId: nil,
             unavailableTitle: "No finance access.",
             unavailableMessage: "Your role does not currently include finance permissions.",
             items: [
@@ -1936,8 +1582,25 @@ struct MobileReimaginedFinanceSectionView: View {
                     systemImage: "doc.text.fill",
                     tint: .poolGreen,
                     route: .serviceAgreements(dataService: dataService),
-                    permissionId: "430",
+                    permissionId: masterDataManager.hasCompanyPermission("404") ? "404" : "430",
                     requiresSalesFlag: true
+                ),
+                MobileReimaginedSectionItem(
+                    title: "Finished Jobs",
+                    subtitle: "Ready for billing review",
+                    systemImage: "checkmark.seal.fill",
+                    tint: .poolGreen,
+                    route: .billingJobs(dataService: dataService),
+                    permissionId: "410",
+                    featureFlag: .marketing
+                ),
+                MobileReimaginedSectionItem(
+                    title: "Product Catalog",
+                    subtitle: "Products used on jobs and invoices",
+                    systemImage: "shippingbox.fill",
+                    tint: .poolBlue,
+                    route: .genericItems(dataService: dataService),
+                    permissionId: "850"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Invoices",
@@ -1945,6 +1608,7 @@ struct MobileReimaginedFinanceSectionView: View {
                     systemImage: "receipt.fill",
                     tint: .purple,
                     route: .invoices(dataService: dataService),
+                    permissionId: "400",
                     requiresSalesFlag: true
                 ),
                 MobileReimaginedSectionItem(
@@ -1952,20 +1616,23 @@ struct MobileReimaginedFinanceSectionView: View {
                     subtitle: "Uploaded vendor receipts",
                     systemImage: "doc.richtext.fill",
                     tint: .orange,
-                    route: .receipts(dataService: dataService)
+                    route: .receipts(dataService: dataService),
+                    permissionId: "100"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Purchased Items",
                     subtitle: "Items from receipts and vendors",
                     systemImage: "cart.fill",
                     tint: .poolYellow,
-                    route: .purchases(dataService: dataService)
+                    route: .purchases(dataService: dataService),
+                    permissionId: "100"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Payment History",
                     subtitle: "Sales payment records",
                     systemImage: "creditcard.fill",
                     tint: .pink,
+                    permissionId: "400",
                     requiresSalesFlag: true,
                     isPlaceholder: true
                 ),
@@ -1975,6 +1642,7 @@ struct MobileReimaginedFinanceSectionView: View {
                     systemImage: "repeat.circle.fill",
                     tint: .pink,
                     route: .salesBillingSubscriptions(dataService: dataService),
+                    permissionId: "400",
                     requiresSalesFlag: true
                 ),
                 MobileReimaginedSectionItem(
@@ -1983,6 +1651,7 @@ struct MobileReimaginedFinanceSectionView: View {
                     systemImage: "person.crop.circle.badge.dollar",
                     tint: .poolGreen,
                     route: .payRoll(dataService: dataService),
+                    permissionId: "420",
                     featureFlag: .payroll
                 )
             ]
@@ -2009,7 +1678,8 @@ struct MobileReimaginedManagementSectionView: View {
                     subtitle: "Create offers and track outstanding work by status",
                     systemImage: "list.bullet.clipboard.fill",
                     tint: .poolBlue,
-                    route: .offeredWork(dataService: dataService)
+                    route: .offeredWork(dataService: dataService),
+                    permissionId: "320"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Routes",
@@ -2017,7 +1687,7 @@ struct MobileReimaginedManagementSectionView: View {
                     systemImage: "map.fill",
                     tint: .poolBlue,
                     route: .routes(dataService: dataService),
-                    permissionId: "210"
+                    permissionId: "230"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Active Routes",
@@ -2048,7 +1718,16 @@ struct MobileReimaginedManagementSectionView: View {
                     subtitle: "Suppliers and purchase contacts",
                     systemImage: "building.2.fill",
                     tint: .poolGreen,
-                    route: .venders(dataService: dataService)
+                    route: .venders(dataService: dataService),
+                    permissionId: "600"
+                ),
+                MobileReimaginedSectionItem(
+                    title: "Reports",
+                    subtitle: "Company reporting",
+                    systemImage: "chart.bar.fill",
+                    tint: .purple,
+                    route: .reports(dataService: dataService),
+                    permissionId: "870"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Fleet",
@@ -2102,14 +1781,6 @@ struct MobileReimaginedCompanySettingsSectionView: View {
                     permissionId: "830"
                 ),
                 MobileReimaginedSectionItem(
-                    title: "Reports",
-                    subtitle: "Company reporting",
-                    systemImage: "chart.bar.fill",
-                    tint: .purple,
-                    route: .reports(dataService: dataService),
-                    permissionId: "870"
-                ),
-                MobileReimaginedSectionItem(
                     title: "Task Groups",
                     subtitle: "Reusable task templates",
                     systemImage: "checklist",
@@ -2154,7 +1825,8 @@ struct MobileReimaginedCompanySettingsSectionView: View {
                     subtitle: "Reusable job layouts",
                     systemImage: "doc.on.doc.fill",
                     tint: .poolGreen,
-                    route: .jobTemplates(dataService: dataService)
+                    route: .jobTemplates(dataService: dataService),
+                    permissionId: "920"
                 ),
                 MobileReimaginedSectionItem(
                     title: "Terms Templates",
@@ -2170,7 +1842,8 @@ struct MobileReimaginedCompanySettingsSectionView: View {
                     systemImage: "person.crop.circle.badge.dollar",
                     tint: .teal,
                     route: .payRollSettings(dataService: dataService),
-                    permissionId: "880"
+                    permissionId: "420",
+                    featureFlag: .payroll
                 )
             ]
         )
@@ -2410,16 +2083,14 @@ private struct MobileReimaginedSectionHub: View {
     }
 
     private var visibleItems: [MobileReimaginedSectionItem] {
-        guard let role = masterDataManager.role else {
-            return []
-        }
+        guard masterDataManager.role != nil else { return [] }
 
         return items.filter { item in
             if item.isPlaceholder && !shouldShowDevelopmentPlaceholders {
                 return false
             }
 
-            let hasPermission = item.permissionId.map { role.hasPermission($0) } ?? true
+            let hasPermission = item.permissionId.map { masterDataManager.hasCompanyPermission($0) } ?? true
             let hasSalesFlag = !item.requiresSalesFlag || masterDataManager.isFeatureEnabled(.sales)
             let hasFeatureFlag = item.featureFlag.map { masterDataManager.isFeatureEnabled($0) } ?? true
             return hasPermission && hasSalesFlag && hasFeatureFlag
@@ -2439,9 +2110,8 @@ private struct MobileReimaginedSectionHub: View {
             return true
         }
 
-        guard let role = masterDataManager.role else { return false }
-        let areas = ["0": "Operations", "200": "Management", "400": "Finance", "800": "Settings"]
-        return areas[requiredPermissionId].map { role.canAccessArea($0) } ?? role.hasPermission(requiredPermissionId)
+        let areas = ["0": "Operations", "200": "Management", "800": "Settings"]
+        return areas[requiredPermissionId].map { masterDataManager.role?.canAccessArea($0) == true } ?? masterDataManager.hasCompanyPermission(requiredPermissionId)
     }
 
     private var isSalesFeatureAvailable: Bool {
@@ -2450,85 +2120,82 @@ private struct MobileReimaginedSectionHub: View {
 }
 
 private enum MobilePurchaseReconciliationFilters {
-    static func needsTechnicianReconciliation(_ purchase: PurchasedItem) -> Bool {
-        purchase.billable &&
-        !purchase.invoiced &&
-        purchase.returned != true &&
-        !isPersonalPurchase(purchase) &&
-        !hasShoppingConnection(purchase)
+    static func dateWindow(lastDays: Int, now: Date = Date()) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: 1 - lastDays, to: day) ?? day
+        let end = calendar.date(byAdding: .day, value: 1, to: day) ?? now
+        return (start, end)
     }
 
-    static func needsTechnicianReconciliation(_ purchase: PurchasedItem, technicianId: String) -> Bool {
-        belongsToTechnician(purchase, technicianId: technicianId) &&
-        needsTechnicianReconciliation(purchase)
+    static func decodePurchase(_ document: QueryDocumentSnapshot) -> PurchasedItem? {
+        guard isUnresolved(document.data()), var purchase = try? document.data(as: PurchasedItem.self) else { return nil }
+        purchase.id = document.documentID
+        return purchase
     }
 
-    static func belongsToTechnician(_ purchase: PurchasedItem, technicianId: String) -> Bool {
-        let cleanTechnicianId = clean(technicianId)
-        return !cleanTechnicianId.isEmpty && clean(purchase.techId) == cleanTechnicianId
+    static func isUnresolved(_ purchase: [String: Any]) -> Bool {
+        let status = normalized(purchase["status"] as? String)
+        let assignment = normalized(purchase["assignmentStatus"] as? String)
+        let billingOwner = normalized(purchase["billingOwner"] as? String)
+        let linkedFields = [
+            "shoppingListItemId", "sourceShoppingListItemId", "installedShoppingListItemId",
+            "partApprovalRequestId", "approvalRequestId", "customerApprovalRequestId", "partApprovalId",
+            "jobId", "workOrderId", "assignedJobId", "installationJobId",
+            "installationTaskId", "jobInternalId", "jobName",
+            "invoiceId", "invoiceRef", "salesInvoiceId",
+        ]
+        return purchase["billable"] as? Bool == true && purchase["invoiced"] as? Bool != true &&
+            purchase["returned"] as? Bool != true && purchase["personalPurchase"] as? Bool != true &&
+            purchase["assignedToJob"] as? Bool != true &&
+            !linkedFields.contains { !referenceId(purchase[$0]).isEmpty } &&
+            !["personal", "job"].contains(billingOwner) &&
+            !["personal", "assignedtojob", "connectedtojob"].contains(assignment) &&
+            !["handledbyjob", "invoiced", "paid"].contains(normalized(purchase["jobBillingStatus"] as? String)) &&
+            !["returned", "personalpurchase", "assignedtojob", "connectedtojob", "invoiced", "invoicedraft", "paid"].contains(status)
     }
 
-    static func hasShoppingConnection(_ purchase: PurchasedItem) -> Bool {
-        !clean(purchase.shoppingListItemId ?? "").isEmpty
+    private static func referenceId(_ value: Any?) -> String {
+        let identifier = value as? String ?? (value as? [String: Any])?["id"] as? String ?? ""
+        return identifier.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func hasCustomerConnection(_ purchase: PurchasedItem) -> Bool {
-        !clean(purchase.customerId).isEmpty ||
-        !clean(purchase.customerName).isEmpty ||
-        normalizedStatus(purchase.billingOwner) == "customer"
-    }
+    static func withoutReverseLinks(
+        _ purchases: [PurchasedItem], companyId: String, includeJobs: Bool, source: FirestoreSource = .default
+    ) async throws -> [PurchasedItem] {
+        let company = Firestore.firestore().collection("companies").document(companyId)
+        let shopping = company.collection("shoppingList")
+        let fields = ["purchasedItem", "purchasedItemId", "sourcePurchasedItemId", "installedPurchasedItemId"]
+        var linkedIds = Set<String>()
 
-    static func hasJobConnection(_ purchase: PurchasedItem) -> Bool {
-        if purchase.assignedToJob == true {
-            return true
+        for ids in purchases.map(\.id).chunked(into: 30) {
+            let shoppingLinks = try await withThrowingTaskGroup(of: [String].self) { group in
+                for field in fields {
+                    group.addTask {
+                        let snapshot = try await shopping.whereField(field, in: ids).getDocuments(source: source)
+                        return snapshot.documents.compactMap { $0.data()[field] as? String }
+                    }
+                }
+                if includeJobs {
+                    for field in ["purchasedItemsIds", "purchasedItemIds"] {
+                        group.addTask {
+                            let snapshot = try? await company.collection("workOrders")
+                                .whereField(field, arrayContainsAny: ids).getDocuments(source: source)
+                            return snapshot?.documents.flatMap { $0.data()[field] as? [String] ?? [] } ?? []
+                        }
+                    }
+                }
+                var results: [String] = []
+                for try await links in group { results.append(contentsOf: links) }
+                return results
+            }
+            linkedIds.formUnion(shoppingLinks)
         }
-
-        if !clean(purchase.jobId).isEmpty ||
-            !clean(purchase.workOrderId ?? "").isEmpty ||
-            !clean(purchase.assignedJobId ?? "").isEmpty ||
-            !clean(purchase.installationJobId ?? "").isEmpty ||
-            !clean(purchase.installationTaskId ?? "").isEmpty ||
-            !clean(purchase.jobInternalId ?? "").isEmpty ||
-            !clean(purchase.jobName ?? "").isEmpty {
-            return true
-        }
-
-        let assignmentStatus = normalizedStatus(purchase.assignmentStatus)
-        if assignmentStatus == "assignedtojob" || assignmentStatus == "connectedtojob" {
-            return true
-        }
-
-        if normalizedStatus(purchase.billingOwner) == "job" {
-            return true
-        }
-
-        let jobBillingStatus = normalizedStatus(purchase.jobBillingStatus)
-        if jobBillingStatus == "handledbyjob" || jobBillingStatus == "invoiced" || jobBillingStatus == "paid" {
-            return true
-        }
-
-        let status = normalizedStatus(purchase.status)
-        return status == "connectedtojob" || status == "assignedtojob"
+        return purchases.filter { !linkedIds.contains($0.id) }
     }
 
-    static func isPersonalPurchase(_ purchase: PurchasedItem) -> Bool {
-        let assignmentStatus = normalizedStatus(purchase.assignmentStatus)
-        let billingOwner = normalizedStatus(purchase.billingOwner)
-        let status = normalizedStatus(purchase.status)
-
-        return assignmentStatus == "personal" ||
-            billingOwner == "personal" ||
-            status == "personalpurchase"
-    }
-
-    private static func normalizedStatus(_ value: String?) -> String {
-        clean(value ?? "")
-            .lowercased()
-            .filter { $0.isLetter || $0.isNumber }
-    }
-
-    private static func clean(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func normalized(_ value: String?) -> String {
+        (value ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }
 
@@ -2556,1666 +2223,384 @@ private struct MobilePurchaseReconciliationPreview {
     }
 }
 
-private struct MobilePurchaseReconciliationRangeOption: Identifiable {
-    let days: Int
-    let label: String
-
-    var id: Int { days }
-}
-
-private struct MobilePurchaseDatabaseItem: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let category: String
-    let subCategory: String
-    let sku: String
-    let storeName: String
-
-    init(id: String, data: [String: Any]) {
-        self.id = id
-        self.name = Self.string(data["name"])
-        self.category = Self.string(data["category"])
-        self.subCategory = Self.string(data["subCategory"])
-        self.sku = Self.string(data["sku"])
-        self.storeName = Self.string(data["storeName"])
-    }
-
-    var detailLine: String {
-        [category, subCategory, sku.isEmpty ? "" : "SKU \(sku)", storeName]
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .joined(separator: " | ")
-    }
-
-    private static func string(_ value: Any?) -> String {
-        if let value = value as? String {
-            return value.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        if let value = value {
-            return String(describing: value).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        return ""
-    }
-}
-
 private struct MobilePurchaseReconciliationView: View {
     let dataService: any ProductionDataServiceProtocol
+    let onSaved: () async -> Void
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
-
-    @State private var lookbackDays: Int = 30
-    @State private var showingDateRange = false
+    @State private var lookbackDays = 30
     @State private var purchases: [PurchasedItem] = []
-    @State private var shoppingListItems: [ShoppingListItem] = []
-    @State private var databaseItemsById: [String: MobilePurchaseDatabaseItem] = [:]
     @State private var selectedPurchase: PurchasedItem?
-    @State private var isLoading = false
-    @State private var isUpdating = false
-    @State private var errorMessage: String?
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var successMessage: String?
     @State private var loadRequestId = UUID()
-
-    private let shoppingCandidateFetchLimit = 75
-
-    private let rangeOptions: [MobilePurchaseReconciliationRangeOption] = [
-        MobilePurchaseReconciliationRangeOption(days: 30, label: "30d"),
-        MobilePurchaseReconciliationRangeOption(days: 60, label: "60d"),
-        MobilePurchaseReconciliationRangeOption(days: 90, label: "90d"),
-        MobilePurchaseReconciliationRangeOption(days: 180, label: "6mo"),
-        MobilePurchaseReconciliationRangeOption(days: 365, label: "1yr")
-    ]
-
-    var body: some View {
-        ZStack {
-            Color.listColor.ignoresSafeArea()
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
-                    summaryCard
-                    purchaseList
-
-                    Color.clear.frame(height: 24)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-            }
-
-            if isLoading || isUpdating {
-                Color.black.opacity(0.18).ignoresSafeArea()
-                ProgressView(isLoading ? "Loading purchases..." : "Saving changes...")
-                    .padding(18)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-        }
-        .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Reconcile Purchases")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: loadIdentity) {
-            await loadData()
-        }
-        .refreshable {
-            await loadData()
-        }
-        .sheet(isPresented: $showingDateRange) {
-            NavigationStack {
-                List(rangeOptions) { option in
-                    Button {
-                        lookbackDays = option.days
-                        showingDateRange = false
-                    } label: {
-                        HStack {
-                            Text("Last \(option.days) days")
-                            Spacer()
-                            if lookbackDays == option.days {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .listRowBackground(Rectangle().fill(WorkspaceCardBackground(light: BackgroundStyle())))
-                    .accessibilityAddTraits(lookbackDays == option.days ? .isSelected : [])
-                }
-                .scrollContentBackground(.hidden)
-                .background(Color.listColor.ignoresSafeArea())
-                .navigationTitle("Date Range")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showingDateRange = false }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $selectedPurchase) { purchase in
-            MobilePurchaseReconciliationDetailSheet(
-                dataService: dataService,
-                purchase: purchase,
-                databaseItem: databaseItemsById[purchase.itemId],
-                connectedShoppingItem: connectedShoppingItem(for: purchase),
-                shoppingCandidates: shoppingCandidates(for: purchase),
-                isUpdating: isUpdating,
-                onSaveNotes: { purchase, notes in
-                    await saveNotes(for: purchase, notes: notes)
-                },
-                onConnectShoppingItem: { purchase, item in
-                    await connectShoppingItem(item, to: purchase)
-                },
-                onConnectCustomer: { purchase, customer in
-                    await connectCustomer(customer, to: purchase)
-                },
-                onConnectJob: { purchase, job in
-                    await connectJob(job, to: purchase)
-                },
-                onMarkReturned: { purchase in
-                    await markReturned(purchase)
-                },
-                onMarkPersonal: { purchase in
-                    await markPersonal(purchase)
-                },
-                onSplitPurchase: { purchase, quantity, customer, job, notes in
-                    await splitPurchase(
-                        purchase,
-                        quantity: quantity,
-                        customer: customer,
-                        job: job,
-                        notes: notes
-                    )
-                }
-            )
-            .presentationDetents([.large])
-        }
-    }
-
-    private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "cart.badge.questionmark")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .frame(width: 42, height: 42)
-                    .background(Color.orange.opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Reconcile Purchases")
-                        .font(.title3.weight(.semibold))
-
-                    Text("\(visiblePurchases.count) unlinked billable purchase\(visiblePurchases.count == 1 ? "" : "s") need review.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-
-            HStack(spacing: 8) {
-                metricPill(title: "Need review", value: "\(visiblePurchases.count)", tint: visiblePurchases.isEmpty ? .gray : .orange)
-                metricPill(title: "Showing", value: "Open", tint: .poolGreen)
-                Spacer(minLength: 0)
-                Button {
-                    showingDateRange = true
-                } label: {
-                    Label("\(lookbackDays)d", systemImage: "calendar")
-                }
-                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
-                .accessibilityLabel("Date range, last \(lookbackDays) days")
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .mobileMainCard(material: true)
-    }
-
-    @ViewBuilder
-    private var purchaseList: some View {
-        if visiblePurchases.isEmpty && !isLoading {
-            ContentUnavailableView(
-                "No Purchases To Reconcile",
-                systemImage: "checkmark.seal",
-                description: Text("There are no unlinked billable purchases for this technician in the selected range.")
-            )
-            .mobileMainCard()
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Purchases")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-
-                ForEach(visiblePurchases) { purchase in
-                    Button {
-                        selectedPurchase = purchase
-                    } label: {
-                        MobilePurchaseReconciliationPurchaseRow(
-                            purchase: purchase,
-                            databaseItem: databaseItemsById[purchase.itemId],
-                            connectedShoppingItem: connectedShoppingItem(for: purchase),
-                            candidateCount: shoppingCandidates(for: purchase).count
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    private var visiblePurchases: [PurchasedItem] {
-        purchases.filter { purchase in
-            MobilePurchaseReconciliationFilters.needsTechnicianReconciliation(
-                purchase,
-                technicianId: technicianId
-            ) &&
-            connectedShoppingItem(for: purchase) == nil
-        }
-    }
-
-    private var loadIdentity: String {
-        "\(masterDataManager.currentCompany?.id ?? "no-company")-\(technicianId)-\(lookbackDays)"
-    }
+    @State private var resolvedIds: Set<String> = []
+    @State private var resolvedScope = ""
+    @State private var presentedPurchaseId: String?
 
     private var technicianId: String {
         masterDataManager.companyUser?.userId.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    private var actorId: String {
-        masterDataManager.companyUser?.userId ?? masterDataManager.user?.id ?? ""
+    private var scope: String {
+        "\(masterDataManager.currentCompany?.id ?? "")-\(technicianId)"
     }
 
-    private var actorName: String {
-        let companyUserName = masterDataManager.companyUser?.userName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !companyUserName.isEmpty {
-            return companyUserName
-        }
-
-        let firstName = masterDataManager.user?.firstName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let lastName = masterDataManager.user?.lastName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let fullName = "\(firstName) \(lastName)".trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return fullName.isEmpty ? "Mobile technician" : fullName
-    }
-
-    private func metricPill(title: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(tint)
-
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func loadData() async {
-        guard let companyId = masterDataManager.currentCompany?.id else {
-            errorMessage = "Select a company before reconciling purchases."
-            purchases = []
-            shoppingListItems = []
-            databaseItemsById = [:]
-            isLoading = false
-            return
-        }
-
-        guard !technicianId.isEmpty else {
-            errorMessage = "Technician profile is not loaded yet."
-            purchases = []
-            shoppingListItems = []
-            databaseItemsById = [:]
-            isLoading = false
-            return
-        }
-
-        let requestId = UUID()
-        loadRequestId = requestId
-
-        isLoading = true
-        errorMessage = nil
-        shoppingListItems = []
-
-        let endDate = Date()
-        let startDate = Calendar.current.date(byAdding: .day, value: -lookbackDays, to: endDate) ?? endDate
-
-        do {
-            let loadedPurchases = try await fetchPurchases(
-                companyId: companyId,
-                technicianId: technicianId,
-                startDate: startDate,
-                endDate: endDate
-            )
-            let loadedDatabaseItems = await fetchDatabaseItems(
-                companyId: companyId,
-                purchases: loadedPurchases,
-                shoppingItems: []
-            )
-
-            guard loadRequestId == requestId else { return }
-
-            purchases = loadedPurchases
-            shoppingListItems = []
-            databaseItemsById = loadedDatabaseItems
-            isLoading = false
-
-            let loadedShoppingItems = await fetchShoppingItems(
-                companyId: companyId,
-                technicianId: technicianId,
-                purchases: loadedPurchases
-            )
-
-            guard loadRequestId == requestId else { return }
-
-            shoppingListItems = loadedShoppingItems
-        } catch {
-            guard loadRequestId == requestId else { return }
-
-            purchases = []
-            shoppingListItems = []
-            databaseItemsById = [:]
-            errorMessage = error.userFacingMessage
-            isLoading = false
-        }
-    }
-
-    private func fetchPurchases(
-        companyId: String,
-        technicianId: String,
-        startDate: Date,
-        endDate: Date
-    ) async throws -> [PurchasedItem] {
-        let snapshot = try await Firestore.firestore()
-            .collection("companies")
-            .document(companyId)
-            .collection("purchasedItems")
-            .whereField("techId", isEqualTo: technicianId)
-            .whereField("billable", isEqualTo: true)
-            .whereField("invoiced", isEqualTo: false)
-            .whereField("date", isGreaterThanOrEqualTo: startDate)
-            .whereField("date", isLessThanOrEqualTo: endDate)
-            .order(by: "date", descending: true)
-            .getDocuments()
-
-        return snapshot.documents
-            .compactMap { document -> PurchasedItem? in
-                do {
-                    var item = try document.data(as: PurchasedItem.self)
-                    if item.id.isEmpty {
-                        item.id = document.documentID
-                    }
-                    return item
-                } catch {
-                    print("[MobilePurchaseReconciliationView][decodePurchase] \(error)")
-                    return nil
-                }
-            }
-            .filter {
-                MobilePurchaseReconciliationFilters.needsTechnicianReconciliation(
-                    $0,
-                    technicianId: technicianId
-                )
-            }
-    }
-
-    private func fetchShoppingItems(
-        companyId: String,
-        technicianId: String,
-        purchases: [PurchasedItem]
-    ) async -> [ShoppingListItem] {
-        let collectionRef = Firestore.firestore()
-            .collection("companies")
-            .document(companyId)
-            .collection("shoppingList")
-
-        var itemsById: [String: ShoppingListItem] = [:]
-
-        func mergeSnapshot(_ snapshot: QuerySnapshot?) {
-            snapshot?.documents.forEach { document in
-                do {
-                    var item = try document.data(as: ShoppingListItem.self)
-                    if item.id.isEmpty {
-                        item.id = document.documentID
-                    }
-                    itemsById[item.id] = item
-                } catch {
-                    print("[MobilePurchaseReconciliationView][decodeShopping] \(error)")
-                }
-            }
-        }
-
-        func clean(_ value: String?) -> String {
-            (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        func mergeInQueries(field: String, values: [String], label: String) async {
-            let cleanValues = Array(Set(values.map { clean($0) }.filter { !$0.isEmpty }))
-
-            for chunk in cleanValues.chunked(into: 10) {
-                do {
-                    mergeSnapshot(
-                        try await collectionRef
-                            .whereField(field, in: chunk)
-                            .limit(to: shoppingCandidateFetchLimit)
-                            .getDocuments()
-                    )
-                } catch {
-                    print("[MobilePurchaseReconciliationView][\(label)] \(error)")
-                }
-            }
-        }
-
-        do {
-            mergeSnapshot(
-                try await collectionRef
-                    .whereField("purchaserId", isEqualTo: technicianId)
-                    .limit(to: shoppingCandidateFetchLimit)
-                    .getDocuments()
-            )
-        } catch {
-            print("[MobilePurchaseReconciliationView][shoppingByPurchaser] \(error)")
-        }
-
-        do {
-            mergeSnapshot(
-                try await collectionRef
-                    .whereField("userId", isEqualTo: technicianId)
-                    .limit(to: shoppingCandidateFetchLimit)
-                    .getDocuments()
-            )
-        } catch {
-            print("[MobilePurchaseReconciliationView][shoppingByUser] \(error)")
-        }
-
-        do {
-            mergeSnapshot(
-                try await collectionRef
-                    .whereField("assignedTechIds", arrayContains: technicianId)
-                    .limit(to: shoppingCandidateFetchLimit)
-                    .getDocuments()
-            )
-        } catch {
-            print("[MobilePurchaseReconciliationView][shoppingByAssignedTech] \(error)")
-        }
-
-        let purchaseIds = purchases.map(\.id).filter { !$0.isEmpty }
-        let purchaseIdSet = Set(purchaseIds)
-        var purchaseIdStartIndex = 0
-        while purchaseIdStartIndex < purchaseIds.count {
-            let purchaseIdEndIndex = min(purchaseIdStartIndex + 10, purchaseIds.count)
-            let purchaseIdChunk = Array(purchaseIds[purchaseIdStartIndex..<purchaseIdEndIndex])
-            do {
-                mergeSnapshot(try await collectionRef.whereField("purchasedItem", in: purchaseIdChunk).getDocuments())
-            } catch {
-                print("[MobilePurchaseReconciliationView][shoppingByPurchases] \(error)")
-            }
-            purchaseIdStartIndex = purchaseIdEndIndex
-        }
-
-        let purchaseJobIds = purchases.map {
-            firstNonEmpty($0.jobId, $0.workOrderId ?? "", $0.assignedJobId ?? "")
-        }
-        let purchaseCustomerIds = purchases.map(\.customerId)
-        let purchaseDatabaseIds = purchases.map(\.itemId)
-
-        await mergeInQueries(field: "jobId", values: purchaseJobIds, label: "shoppingByJob")
-        await mergeInQueries(field: "customerId", values: purchaseCustomerIds, label: "shoppingByCustomer")
-        await mergeInQueries(field: "dbItemId", values: purchaseDatabaseIds, label: "shoppingByDatabaseItem")
-        await mergeInQueries(field: "genericItemId", values: purchaseDatabaseIds, label: "shoppingByGenericItem")
-
-        let purchaseJobIdSet = Set(purchaseJobIds.map { clean($0) }.filter { !$0.isEmpty })
-        let purchaseCustomerIdSet = Set(purchaseCustomerIds.map { clean($0) }.filter { !$0.isEmpty })
-        let purchaseDatabaseIdSet = Set(purchaseDatabaseIds.map { clean($0) }.filter { !$0.isEmpty })
-
-        return itemsById.values
-            .filter { item in
-                let purchasedItem = item.purchasedItem?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let reverseLinkedToLoadedPurchase = purchaseIdSet.contains(purchasedItem)
-                let itemDatabaseIds = [
-                    item.dbItemId,
-                    item.genericItemId
-                ].map { clean($0) }
-                let belongsToTech = item.purchaserId == technicianId ||
-                    item.userId == technicianId ||
-                    item.assignedTechIds.contains(technicianId) ||
-                    reverseLinkedToLoadedPurchase
-                let matchesLoadedPurchaseContext =
-                    purchaseJobIdSet.contains(clean(item.jobId)) ||
-                    purchaseCustomerIdSet.contains(clean(item.customerId)) ||
-                    itemDatabaseIds.contains { purchaseDatabaseIdSet.contains($0) }
-
-                return (belongsToTech || matchesLoadedPurchaseContext) &&
-                    (reverseLinkedToLoadedPurchase || item.status.needsShoppingAction) &&
-                    (purchasedItem.isEmpty || reverseLinkedToLoadedPurchase)
-            }
-            .sorted {
-                ($0.datePurchased ?? .distantPast) > ($1.datePurchased ?? .distantPast)
-            }
-    }
-
-    private func fetchDatabaseItems(
-        companyId: String,
-        purchases: [PurchasedItem],
-        shoppingItems: [ShoppingListItem]
-    ) async -> [String: MobilePurchaseDatabaseItem] {
-        var databaseIds = Set<String>()
-
-        purchases
-            .map(\.itemId)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .forEach { databaseIds.insert($0) }
-
-        shoppingItems.forEach { item in
-            [item.dbItemId, item.genericItemId]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-                .forEach { databaseIds.insert($0) }
-        }
-
-        guard !databaseIds.isEmpty else { return [:] }
-
-        let databaseCollection = Firestore.firestore()
-            .collection("companies")
-            .document(companyId)
-            .collection("settings")
-            .document("dataBase")
-            .collection("dataBase")
-
-        var result: [String: MobilePurchaseDatabaseItem] = [:]
-
-        for chunk in Array(databaseIds).chunked(into: 10) {
-            do {
-                let snapshot = try await databaseCollection
-                    .whereField(FieldPath.documentID(), in: chunk)
-                    .getDocuments()
-
-                for document in snapshot.documents {
-                    result[document.documentID] = MobilePurchaseDatabaseItem(id: document.documentID, data: document.data())
-                }
-            } catch {
-                print("[MobilePurchaseReconciliationView][databaseItem] \(error)")
-            }
-        }
-
-        return result
-    }
-
-    private func connectedShoppingItem(for purchase: PurchasedItem) -> ShoppingListItem? {
-        let shoppingListItemId = purchase.shoppingListItemId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        return shoppingListItems.first { item in
-            (!shoppingListItemId.isEmpty && item.id == shoppingListItemId) ||
-            ((item.purchasedItem ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == purchase.id)
-        }
-    }
-
-    private func shoppingCandidates(for purchase: PurchasedItem) -> [ShoppingListItem] {
-        let connected = connectedShoppingItem(for: purchase)
-        let purchaseDatabaseId = purchase.itemId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let purchaseCustomerId = purchase.customerId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let purchaseJobId = firstNonEmpty(purchase.jobId, purchase.workOrderId ?? "", purchase.assignedJobId ?? "")
-
-        let candidates = shoppingListItems.filter { item in
-            if item.id == connected?.id {
-                return true
-            }
-
-            let existingPurchaseId = item.purchasedItem?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !existingPurchaseId.isEmpty {
-                return existingPurchaseId == purchase.id
-            }
-
-            let shoppingDatabaseIds = [
-                item.dbItemId,
-                item.genericItemId
-            ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-            if !purchaseDatabaseId.isEmpty && shoppingDatabaseIds.contains(purchaseDatabaseId) {
-                return true
-            }
-
-            if !purchaseCustomerId.isEmpty && item.customerId == purchaseCustomerId {
-                return true
-            }
-
-            if !purchaseJobId.isEmpty && item.jobId == purchaseJobId {
-                return true
-            }
-
-            return false
-        }
-
-        return candidates.uniqueByShoppingItemId().sorted { left, right in
-            let leftSameDatabase = shoppingItem(left, matchesDatabaseId: purchaseDatabaseId)
-            let rightSameDatabase = shoppingItem(right, matchesDatabaseId: purchaseDatabaseId)
-            if leftSameDatabase != rightSameDatabase {
-                return leftSameDatabase && !rightSameDatabase
-            }
-
-            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
-        }
-    }
-
-    private func shoppingItem(_ item: ShoppingListItem, matchesDatabaseId databaseId: String) -> Bool {
-        guard !databaseId.isEmpty else { return false }
-        return item.dbItemId == databaseId || item.genericItemId == databaseId
-    }
-
-    private func saveNotes(for purchase: PurchasedItem, notes: String) async {
-        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cleanNotes != purchase.notes.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-
-        await performPurchaseUpdate(
-            purchase: purchase,
-            updates: ["notes": cleanNotes],
-            title: "Purchase notes updated",
-            eventType: "notes_updated",
-            changes: [
-                historyChange("Notes", from: purchase.notes, to: cleanNotes)
-            ].compactMap { $0 }
-        )
-    }
-
-    private func connectShoppingItem(_ shoppingItem: ShoppingListItem, to purchase: PurchasedItem) async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        let purchaseRef = purchaseDocument(companyId: companyId, purchaseId: purchase.id)
-        let shoppingRef = shoppingDocument(companyId: companyId, shoppingItemId: shoppingItem.id)
-        let previousShoppingItemId = purchase.shoppingListItemId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let customerName = firstNonEmpty(purchase.customerName, shoppingItem.customerName ?? "")
-        let customerId = firstNonEmpty(purchase.customerId, shoppingItem.customerId ?? "")
-        let jobId = firstNonEmpty(purchase.jobId, purchase.workOrderId ?? "", shoppingItem.jobId ?? "")
-        let now = Timestamp(date: Date())
-
-        var purchaseUpdates: [String: Any] = [
-            "shoppingListItemId": shoppingItem.id,
-            "personalPurchase": false,
-            "personalPurchaseAssignedAt": FieldValue.delete(),
-            "personalPurchaseAssignedByUserId": FieldValue.delete(),
-            "personalPurchaseAssignedByUserName": FieldValue.delete(),
-            "updatedAt": now
-        ]
-        if purchase.customerId.isEmpty && !customerId.isEmpty {
-            purchaseUpdates["customerId"] = customerId
-            purchaseUpdates["customerName"] = customerName
-        }
-        if firstNonEmpty(purchase.jobId, purchase.workOrderId ?? "").isEmpty && !jobId.isEmpty {
-            purchaseUpdates["jobId"] = jobId
-            purchaseUpdates["workOrderId"] = jobId
-            purchaseUpdates["assignedJobId"] = jobId
-            purchaseUpdates["assignedToJob"] = true
-            purchaseUpdates["assignmentStatus"] = "assignedToJob"
-            purchaseUpdates["billingOwner"] = "job"
-            purchaseUpdates["jobBillingStatus"] = purchase.invoiced ? "invoiced" : "handledByJob"
-            purchaseUpdates["status"] = purchase.invoiced ? "Invoiced" : "Connected to Job"
-        }
-
-        var shoppingUpdates: [String: Any] = [
-            "purchasedItem": purchase.id,
-            "status": ShoppingListStatus.purchased.rawValue,
-            "datePurchased": Timestamp(date: purchase.date),
-            "invoiced": purchase.invoiced,
-            "needsAction": true,
-            "updatedAt": now
-        ]
-        if !customerId.isEmpty {
-            shoppingUpdates["customerId"] = customerId
-            shoppingUpdates["customerName"] = customerName
-        }
-        if !jobId.isEmpty {
-            shoppingUpdates["category"] = ShoppingListCategory.job.rawValue
-            shoppingUpdates["jobId"] = jobId
-        }
-
-        do {
-            if let jobId = shoppingItem.jobId, !jobId.isEmpty {
-                _ = try await Functions.functions().httpsCallable("reconcileJobMaterialPurchase").call([
-                    "companyId": companyId, "shoppingItemId": shoppingItem.id, "purchasedItemId": purchase.id
-                ])
-                await loadData()
-                return
-            }
-
-            try await purchaseRef.updateData(purchaseUpdates)
-            try await shoppingRef.updateData(shoppingUpdates)
-
-            if !previousShoppingItemId.isEmpty && previousShoppingItemId != shoppingItem.id {
-                try? await shoppingDocument(companyId: companyId, shoppingItemId: previousShoppingItemId)
-                    .updateData(["purchasedItem": "", "updatedAt": now])
-            }
-
-            try await recordHistory(
-                companyId: companyId,
-                purchaseId: purchase.id,
-                title: "Shopping list item connected",
-                eventType: "shopping_item_connected",
-                changes: [
-                    historyChange("Shopping Item", from: connectedShoppingItem(for: purchase)?.name ?? "", to: shoppingItem.name),
-                    historyChange("Customer", from: purchase.customerName, to: customerName),
-                    historyChange("Job", from: purchaseJobLabel(purchase), to: jobId.isEmpty ? purchaseJobLabel(purchase) : "Job connected")
-                ].compactMap { $0 }
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not connect that shopping list item."
-            print("[MobilePurchaseReconciliationView][connectShoppingItem] \(error)")
-        }
-    }
-
-    private func connectCustomer(_ customer: Customer, to purchase: PurchasedItem) async {
-        guard !customer.id.isEmpty else { return }
-
-        let nextName = customerDisplayName(customer)
-        await performPurchaseUpdate(
-            purchase: purchase,
-            updates: [
-                "customerId": customer.id,
-                "customerName": nextName,
-                "personalPurchase": false,
-                "personalPurchaseAssignedAt": FieldValue.delete(),
-                "personalPurchaseAssignedByUserId": FieldValue.delete(),
-                "personalPurchaseAssignedByUserName": FieldValue.delete()
-            ],
-            title: "Purchase customer updated",
-            eventType: "customer_updated",
-            changes: [
-                historyChange("Customer", from: purchase.customerName, to: nextName)
-            ].compactMap { $0 },
-            shoppingUpdates: [
-                "customerId": customer.id,
-                "customerName": nextName
-            ]
-        )
-    }
-
-    private func connectJob(_ job: Job, to purchase: PurchasedItem) async {
-        guard let companyId = masterDataManager.currentCompany?.id, !job.id.isEmpty else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        let purchaseRef = purchaseDocument(companyId: companyId, purchaseId: purchase.id)
-        let previousJobId = firstNonEmpty(purchase.jobId, purchase.workOrderId ?? "", purchase.assignedJobId ?? "")
-        let shouldMarkInvoiced = job.billingStatus == .invoiced || job.billingStatus == .paid
-        let jobLabel = job.internalId.isEmpty ? job.type : job.internalId
-        let now = Timestamp(date: Date())
-
-        var updates: [String: Any] = [
-            "jobId": job.id,
-            "workOrderId": job.id,
-            "assignedJobId": job.id,
-            "assignedToJob": true,
-            "assignmentStatus": "assignedToJob",
-            "billingOwner": "job",
-            "jobBillingStatus": shouldMarkInvoiced ? "invoiced" : "handledByJob",
-            "jobBillable": purchase.jobBillable ?? purchase.billable,
-            "jobBillingRate": purchase.jobBillingRate ?? purchase.billingRate ?? purchase.price,
-            "jobInternalId": job.internalId,
-            "jobName": job.type,
-            "customerId": firstNonEmpty(purchase.customerId, job.customerId),
-            "customerName": firstNonEmpty(purchase.customerName, job.customerName),
-            "personalPurchase": false,
-            "personalPurchaseAssignedAt": FieldValue.delete(),
-            "personalPurchaseAssignedByUserId": FieldValue.delete(),
-            "personalPurchaseAssignedByUserName": FieldValue.delete(),
-            "status": shouldMarkInvoiced ? "Invoiced" : "Connected to Job",
-            "updatedAt": now
-        ]
-
-        if shouldMarkInvoiced {
-            updates["invoiced"] = true
-            updates["invoiceStatus"] = "Invoiced"
-            updates["invoicedAt"] = now
-            updates["jobInvoicedAt"] = now
-        }
-
-        do {
-            try await purchaseRef.updateData(updates)
-            try? await Firestore.firestore()
-                .collection("companies")
-                .document(companyId)
-                .collection("workOrders")
-                .document(job.id)
-                .updateData(["purchasedItemsIds": FieldValue.arrayUnion([purchase.id])])
-
-            if !previousJobId.isEmpty && previousJobId != job.id {
-                try? await Firestore.firestore()
-                    .collection("companies")
-                    .document(companyId)
-                    .collection("workOrders")
-                    .document(previousJobId)
-                    .updateData(["purchasedItemsIds": FieldValue.arrayRemove([purchase.id])])
-            }
-
-            if let shoppingItem = connectedShoppingItem(for: purchase) {
-                try? await shoppingDocument(companyId: companyId, shoppingItemId: shoppingItem.id)
-                    .updateData([
-                        "category": ShoppingListCategory.job.rawValue,
-                        "jobId": job.id,
-                        "jobName": jobLabel,
-                        "customerId": firstNonEmpty(purchase.customerId, job.customerId),
-                        "customerName": firstNonEmpty(purchase.customerName, job.customerName),
-                        "invoiced": shouldMarkInvoiced || purchase.invoiced,
-                        "invoiceStatus": shouldMarkInvoiced ? "Invoiced" : "",
-                        "status": shouldMarkInvoiced ? "Invoiced" : ShoppingListStatus.purchased.rawValue,
-                        "updatedAt": now
-                    ])
-            }
-
-            try await recordHistory(
-                companyId: companyId,
-                purchaseId: purchase.id,
-                title: "Purchase job updated",
-                eventType: "job_updated",
-                changes: [
-                    historyChange("Job", from: purchaseJobLabel(purchase), to: jobLabel.isEmpty ? "Job connected" : jobLabel),
-                    historyChange("Customer", from: purchase.customerName, to: firstNonEmpty(purchase.customerName, job.customerName)),
-                    historyChange("Status", from: purchase.status ?? "", to: shouldMarkInvoiced ? "Invoiced" : "Connected to Job"),
-                    shouldMarkInvoiced ? historyChange("Invoiced", from: yesNo(purchase.invoiced), to: "Yes") : nil
-                ].compactMap { $0 }
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not connect that job."
-            print("[MobilePurchaseReconciliationView][connectJob] \(error)")
-        }
-    }
-
-    private func markReturned(_ purchase: PurchasedItem) async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        do {
-            try await PurchasedItemWorkflowService.shared.markReturnedAndDetach(
-                purchase: purchase,
-                companyId: companyId,
-                actorId: actorId,
-                actorName: actorName
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not mark that purchase returned."
-            print("[MobilePurchaseReconciliationView][markReturned] \(error)")
-        }
-    }
-
-    private func markPersonal(_ purchase: PurchasedItem) async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        do {
-            try await PurchasedItemWorkflowService.shared.markPersonalAndDetach(
-                purchase: purchase,
-                companyId: companyId,
-                actorId: actorId,
-                actorName: actorName
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not mark that purchase personal."
-            print("[MobilePurchaseReconciliationView][markPersonal] \(error)")
-        }
-    }
-
-    private func splitPurchase(
-        _ purchase: PurchasedItem,
-        quantity: Double,
-        customer: Customer?,
-        job: Job?,
-        notes: String
-    ) async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        do {
-            _ = try await PurchasedItemWorkflowService.shared.splitPurchase(
-                purchase: purchase,
-                companyId: companyId,
-                splitQuantity: quantity,
-                customer: customer,
-                job: job,
-                notes: notes,
-                actorId: actorId,
-                actorName: actorName
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not split that purchase."
-            print("[MobilePurchaseReconciliationView][splitPurchase] \(error)")
-        }
-    }
-
-    private func performPurchaseUpdate(
-        purchase: PurchasedItem,
-        updates: [String: Any],
-        title: String,
-        eventType: String,
-        changes: [String],
-        shoppingUpdates: [String: Any] = [:]
-    ) async {
-        guard let companyId = masterDataManager.currentCompany?.id else { return }
-        guard !changes.isEmpty else { return }
-
-        isUpdating = true
-        errorMessage = nil
-        defer { isUpdating = false }
-
-        var updatePayload = updates
-        updatePayload["updatedAt"] = Timestamp(date: Date())
-
-        do {
-            try await purchaseDocument(companyId: companyId, purchaseId: purchase.id)
-                .updateData(updatePayload)
-
-            if !shoppingUpdates.isEmpty, let shoppingItem = connectedShoppingItem(for: purchase) {
-                var linkedShoppingUpdates = shoppingUpdates
-                linkedShoppingUpdates["updatedAt"] = Timestamp(date: Date())
-                try? await shoppingDocument(companyId: companyId, shoppingItemId: shoppingItem.id)
-                    .updateData(linkedShoppingUpdates)
-            }
-
-            try await recordHistory(
-                companyId: companyId,
-                purchaseId: purchase.id,
-                title: title,
-                eventType: eventType,
-                changes: changes
-            )
-            await loadData()
-        } catch {
-            errorMessage = "Could not save purchase changes."
-            print("[MobilePurchaseReconciliationView][performPurchaseUpdate] \(error)")
-        }
-    }
-
-    private func recordHistory(
-        companyId: String,
-        purchaseId: String,
-        title: String,
-        eventType: String,
-        changes: [String]
-    ) async throws {
-        guard !changes.isEmpty else { return }
-
-        let now = Date()
-        let historyId = UUID().uuidString
-        let purchaseRef = purchaseDocument(companyId: companyId, purchaseId: purchaseId)
-        let payload: [String: Any] = [
-            "id": historyId,
-            "date": Timestamp(date: now),
-            "tech": actorName,
-            "actorId": actorId,
-            "actorName": actorName,
-            "source": "mobile",
-            "eventType": eventType,
-            "title": title,
-            "changes": changes,
-            "createdAt": Timestamp(date: now)
-        ]
-
-        try await purchaseRef.collection("history").document(historyId).setData(payload)
-        try await purchaseRef.updateData([
-            "lastHistoryEventId": historyId,
-            "lastHistoryEventTitle": title,
-            "lastHistoryEventType": eventType,
-            "lastHistoryEventAt": Timestamp(date: now),
-            "updatedAt": Timestamp(date: now)
-        ])
-    }
-
-    private func purchaseDocument(companyId: String, purchaseId: String) -> DocumentReference {
-        Firestore.firestore()
-            .collection("companies")
-            .document(companyId)
-            .collection("purchasedItems")
-            .document(purchaseId)
-    }
-
-    private func shoppingDocument(companyId: String, shoppingItemId: String) -> DocumentReference {
-        Firestore.firestore()
-            .collection("companies")
-            .document(companyId)
-            .collection("shoppingList")
-            .document(shoppingItemId)
-    }
-
-    private func purchaseJobLabel(_ purchase: PurchasedItem) -> String {
-        firstNonEmpty(purchase.jobInternalId ?? "", purchase.jobName ?? "", purchase.jobId.isEmpty ? "" : "Job connected")
-    }
-
-    private func customerDisplayName(_ customer: Customer) -> String {
-        if customer.displayAsCompany {
-            return firstNonEmpty(customer.company ?? "", "\(customer.firstName) \(customer.lastName)")
-        }
-
-        return firstNonEmpty("\(customer.firstName) \(customer.lastName)", customer.company ?? "")
-    }
-
-    private func historyChange(_ label: String, from previousValue: String, to nextValue: String) -> String? {
-        let previous = compactHistoryValue(previousValue)
-        let next = compactHistoryValue(nextValue)
-        guard previous != next else { return nil }
-        return "\(label): \(previous) -> \(next)"
-    }
-
-    private func compactHistoryValue(_ value: String) -> String {
-        let cleanValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanValue.isEmpty else { return "Blank" }
-        guard cleanValue.count > 140 else { return cleanValue }
-        return "\(String(cleanValue.prefix(137)))..."
-    }
-
-    private func yesNo(_ value: Bool) -> String {
-        value ? "Yes" : "No"
-    }
-
-    private func firstNonEmpty(_ values: String...) -> String {
-        for value in values {
-            let cleanValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleanValue.isEmpty {
-                return cleanValue
-            }
-        }
-
-        return ""
-    }
-}
-
-private struct MobilePurchaseReconciliationPurchaseRow: View {
-    let purchase: PurchasedItem
-    let databaseItem: MobilePurchaseDatabaseItem?
-    let connectedShoppingItem: ShoppingListItem?
-    let candidateCount: Int
+    private var loadIdentity: String { "\(scope)-\(lookbackDays)" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: connectedShoppingItem == nil ? "shippingbox" : "link.circle.fill")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(connectedShoppingItem == nil ? Color.orange : Color.poolGreen)
-                    .frame(width: 36, height: 36)
-                    .background((connectedShoppingItem == nil ? Color.orange : Color.poolGreen).opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    Text("\(purchase.venderName.isEmpty ? "Unknown vendor" : purchase.venderName) | \(shortDate(date: purchase.date))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                if let successMessage {
+                    Label(successMessage, systemImage: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.poolGreen)
+                        .mobileMainCard()
                 }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
-                detailLine(title: "Database", value: databaseLabel)
-                detailLine(title: "Customer", value: purchase.customerName.isEmpty ? "No customer connected" : purchase.customerName)
-                detailLine(title: "Job", value: jobLabel)
-                detailLine(title: "Shopping", value: shoppingLabel)
-            }
-
-            HStack(spacing: 6) {
-                statusChip(
-                    title: connectedShoppingItem == nil ? "\(candidateCount) candidate\(candidateCount == 1 ? "" : "s")" : "Connected",
-                    tint: connectedShoppingItem == nil ? .orange : .poolGreen
-                )
-                statusChip(title: purchase.returned == true ? "Returned" : "Not returned", tint: purchase.returned == true ? .orange : .gray)
-                statusChip(title: purchase.invoiced ? "Invoiced" : "Not invoiced", tint: purchase.invoiced ? .poolGreen : .poolRed)
-            }
-        }
-        .padding(14)
-        .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.07), lineWidth: 1)
-        )
-    }
-
-    private var databaseLabel: String {
-        if let databaseItem {
-            return databaseItem.name.isEmpty ? "Vendor item linked" : databaseItem.name
-        }
-
-        return purchase.itemId.isEmpty ? "No vendor item" : "Vendor item linked"
-    }
-
-    private var jobLabel: String {
-        if let jobInternalId = purchase.jobInternalId, !jobInternalId.isEmpty {
-            return jobInternalId
-        }
-
-        if let jobName = purchase.jobName, !jobName.isEmpty {
-            return jobName
-        }
-
-        return purchase.jobId.isEmpty && (purchase.workOrderId ?? "").isEmpty ? "No job connected" : "Job connected"
-    }
-
-    private var shoppingLabel: String {
-        connectedShoppingItem?.name ?? "Not connected"
-    }
-
-    private func detailLine(title: String, value: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .leading)
-
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func statusChip(title: String, tint: Color) -> some View {
-        Text(title)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(tint.opacity(0.10), in: Capsule())
-    }
-}
-
-private struct MobilePurchaseReconciliationDetailSheet: View {
-    let dataService: any ProductionDataServiceProtocol
-    let purchase: PurchasedItem
-    let databaseItem: MobilePurchaseDatabaseItem?
-    let connectedShoppingItem: ShoppingListItem?
-    let shoppingCandidates: [ShoppingListItem]
-    let isUpdating: Bool
-    let onSaveNotes: (PurchasedItem, String) async -> Void
-    let onConnectShoppingItem: (PurchasedItem, ShoppingListItem) async -> Void
-    let onConnectCustomer: (PurchasedItem, Customer) async -> Void
-    let onConnectJob: (PurchasedItem, Job) async -> Void
-    let onMarkReturned: (PurchasedItem) async -> Void
-    let onMarkPersonal: (PurchasedItem) async -> Void
-    let onSplitPurchase: (PurchasedItem, Double, Customer?, Job?, String) async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var draftNotes: String
-    @State private var showingCustomerPicker = false
-    @State private var showingJobPicker = false
-    @State private var showingSplitSheet = false
-    @State private var showingShoppingPicker = false
-    @State private var showingAllShoppingCandidates = false
-    @State private var selectedCustomer = MobilePurchaseReconciliationDefaults.emptyCustomer()
-    @State private var selectedJob = MobilePurchaseReconciliationDefaults.emptyJob()
-
-    init(
-        dataService: any ProductionDataServiceProtocol,
-        purchase: PurchasedItem,
-        databaseItem: MobilePurchaseDatabaseItem?,
-        connectedShoppingItem: ShoppingListItem?,
-        shoppingCandidates: [ShoppingListItem],
-        isUpdating: Bool,
-        onSaveNotes: @escaping (PurchasedItem, String) async -> Void,
-        onConnectShoppingItem: @escaping (PurchasedItem, ShoppingListItem) async -> Void,
-        onConnectCustomer: @escaping (PurchasedItem, Customer) async -> Void,
-        onConnectJob: @escaping (PurchasedItem, Job) async -> Void,
-        onMarkReturned: @escaping (PurchasedItem) async -> Void,
-        onMarkPersonal: @escaping (PurchasedItem) async -> Void,
-        onSplitPurchase: @escaping (PurchasedItem, Double, Customer?, Job?, String) async -> Void
-    ) {
-        self.dataService = dataService
-        self.purchase = purchase
-        self.databaseItem = databaseItem
-        self.connectedShoppingItem = connectedShoppingItem
-        self.shoppingCandidates = shoppingCandidates
-        self.isUpdating = isUpdating
-        self.onSaveNotes = onSaveNotes
-        self.onConnectShoppingItem = onConnectShoppingItem
-        self.onConnectCustomer = onConnectCustomer
-        self.onConnectJob = onConnectJob
-        self.onMarkReturned = onMarkReturned
-        self.onMarkPersonal = onMarkPersonal
-        self.onSplitPurchase = onSplitPurchase
-        _draftNotes = State(wrappedValue: purchase.notes)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
-                    purchaseDetailLink
-                    databaseSection
-                    contextSection
-                    shoppingSection
-                    notesSection
-                    actionsSection
+                if let loadError {
+                    Label(loadError, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                        .mobileMainCard()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-            }
-            .background(Color.listColor.ignoresSafeArea())
-            .environment(\.workspaceUsesRaisedPanels, true)
-            .navigationTitle("Purchase")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        dismiss()
+                if isLoading {
+                    ProgressView("Loading purchases…")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                } else if purchases.isEmpty && loadError == nil {
+                    ContentUnavailableView("You’re caught up", systemImage: "checkmark.circle",
+                                           description: Text("No purchases need review in this date range."))
+                }
+                ForEach(purchases) { purchase in
+                    Button {
+                        presentedPurchaseId = purchase.id
+                        selectedPurchase = purchase
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
+                                    .font(.headline)
+                                Text([purchase.venderName, shortDate(date: purchase.date), "Qty \(purchase.quantityString)"]
+                                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .mobileMainCard()
                     }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading || loadError != nil)
                 }
             }
-            .sheet(isPresented: $showingCustomerPicker) {
-                NavigationStack {
-                    CustomerPickerScreen(dataService: dataService, customer: $selectedCustomer)
-                }
+            .padding(14)
+        }
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationTitle("Reconcile Purchases")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: loadIdentity) {
+            if resolvedScope != scope {
+                resolvedScope = scope
+                resolvedIds = []
+                presentedPurchaseId = nil
             }
-            .sheet(isPresented: $showingJobPicker) {
-                NavigationStack {
-                    JobPickerScreen(dataService: dataService, job: $selectedJob)
-                }
+            purchases = []
+            successMessage = nil
+            await loadData()
+        }
+        .refreshable { await loadData() }
+        .sheet(item: $selectedPurchase, onDismiss: {
+            let purchaseId = presentedPurchaseId
+            presentedPurchaseId = nil
+            if let purchaseId, !resolvedIds.contains(purchaseId) {
+                Task { await refreshPurchaseAfterDetails(purchaseId) }
             }
-            .sheet(isPresented: $showingShoppingPicker) {
-                PurchaseShoppingListPickerSheet(dataService: dataService, purchaseId: purchase.id) { item in
-                    Task {
-                        await onConnectShoppingItem(purchase, item)
-                        dismiss()
-                    }
-                }
-                .presentationDetents([.medium, .large])
+        }) { purchase in
+            MobilePurchaseReconciliationDetailSheet(dataService: dataService, purchase: purchase) { action, fields in
+                try await save(purchase: purchase, action: action, fields: fields)
             }
-            .sheet(isPresented: $showingSplitSheet) {
-                PurchasedItemSplitSheet(
-                    dataService: dataService,
-                    purchase: purchase,
-                    isUpdating: isUpdating
-                ) { quantity, customer, job, notes in
-                    await onSplitPurchase(purchase, quantity, customer, job, notes)
-                    dismiss()
-                }
-                .presentationDetents([.medium, .large])
-            }
-            .onChange(of: selectedCustomer) { customer in
-                guard !customer.id.isEmpty else { return }
-                Task {
-                    await onConnectCustomer(purchase, customer)
-                    dismiss()
-                }
-            }
-            .onChange(of: selectedJob) { job in
-                guard !job.id.isEmpty else { return }
-                Task {
-                    await onConnectJob(purchase, job)
-                    dismiss()
-                }
-            }
+            .presentationDetents([.medium, .large])
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
-                .font(.title3.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 8) {
-                Label(purchase.venderName.isEmpty ? "Unknown vendor" : purchase.venderName, systemImage: "storefront")
-                Label(shortDate(date: purchase.date), systemImage: "calendar")
+        HStack {
+            Text(purchases.count == 1 ? "1 purchase needs review" : "\(purchases.count) purchases need review")
+                .font(.headline)
+            Spacer(minLength: 8)
+            Menu {
+                Picker("Date range", selection: $lookbackDays) {
+                    ForEach([30, 60, 90, 180, 365], id: \.self) { days in
+                        Text("Last \(days) days").tag(days)
+                    }
+                }
+            } label: {
+                Label("\(lookbackDays)d", systemImage: "calendar")
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-
-            HStack(spacing: 6) {
-                statusChip(title: purchase.billable ? "Billable" : "Not billable", tint: purchase.billable ? .poolGreen : .gray)
-                statusChip(title: purchase.invoiced ? "Invoiced" : "Not invoiced", tint: purchase.invoiced ? .poolGreen : .poolRed)
-                statusChip(title: purchase.returned == true ? "Returned" : "Not returned", tint: purchase.returned == true ? .orange : .gray)
-            }
+            .accessibilityLabel("Date range, last \(lookbackDays) days")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .mobileMainCard(material: true)
     }
 
-    private var purchaseDetailLink: some View {
-        NavigationLink {
-            PurchaseDetailView(purchase: purchase, dataService: dataService)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 34, height: 34)
-                    .background(Color.poolBlue.opacity(0.12), in: Circle())
+    @MainActor
+    private func loadData() async {
+        let requestId = UUID()
+        loadRequestId = requestId
+        guard let companyId = masterDataManager.currentCompany?.id, !technicianId.isEmpty else {
+            purchases = []
+            loadError = "Select a company with a loaded technician profile."
+            isLoading = false
+            return
+        }
+        isLoading = true
+        loadError = nil
+        defer { if loadRequestId == requestId { isLoading = false } }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Purchased Item Detail")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Open the full purchase record")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.07), lineWidth: 1)
+        let window = MobilePurchaseReconciliationFilters.dateWindow(lastDays: lookbackDays)
+        let technician = technicianId
+        do {
+            let snapshot = try await Firestore.firestore().collection("companies").document(companyId)
+                .collection("purchasedItems")
+                .whereField("techId", isEqualTo: technician)
+                .whereField("billable", isEqualTo: true)
+                .whereField("invoiced", isEqualTo: false)
+                .whereField("date", isGreaterThanOrEqualTo: window.start)
+                .whereField("date", isLessThan: window.end)
+                .order(by: "date", descending: true)
+                .getDocuments(source: .server)
+            let candidates = snapshot.documents.compactMap(MobilePurchaseReconciliationFilters.decodePurchase)
+            let loaded = try await MobilePurchaseReconciliationFilters.withoutReverseLinks(
+                candidates, companyId: companyId, includeJobs: masterDataManager.hasCompanyPermission("20"), source: .server
             )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var databaseSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Vendor Item", systemImage: "square.stack.3d.up")
-
-            Text(databaseItem?.name.isEmpty == false ? databaseItem!.name : (purchase.itemId.isEmpty ? "No vendor item connected" : "Vendor item linked"))
-                .font(.subheadline.weight(.semibold))
-
-            if let detailLine = databaseItem?.detailLine, !detailLine.isEmpty {
-                Text(detailLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileMainCard()
-    }
-
-    private var contextSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Customer / Job", systemImage: "person.text.rectangle")
-
-            detailLine(title: "Customer", value: purchase.customerName.isEmpty ? "No customer connected" : purchase.customerName)
-            detailLine(title: "Job", value: jobLabel)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    customerButton
-                    jobButton
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    customerButton
-                    jobButton
-                }
-            }
-
-            Button {
-                Task {
-                    await onMarkPersonal(purchase)
-                    dismiss()
-                }
-            } label: {
-                Label("Mark Personal Purchase", systemImage: "person.crop.circle.badge.checkmark")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle())
-            .disabled(isUpdating || purchase.returned == true || purchase.invoiced)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileMainCard()
-    }
-
-    private var customerButton: some View {
-        Button {
-            showingCustomerPicker = true
-        } label: {
-            Label(purchase.customerName.isEmpty ? "Add Customer" : "Change Customer", systemImage: "person.crop.circle.badge.plus")
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .buttonStyle(WorkspaceOutlinedButtonStyle())
-        .disabled(isUpdating)
-    }
-
-    private var jobButton: some View {
-        Button {
-            showingJobPicker = true
-        } label: {
-            Label(jobLabel == "No job connected" ? "Add Job" : "Change Job", systemImage: "briefcase")
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .buttonStyle(WorkspaceOutlinedButtonStyle())
-        .disabled(isUpdating)
-    }
-
-    private var shoppingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Shopping List Match", systemImage: "link")
-
-            if let connectedShoppingItem {
-                shoppingItemSummary(connectedShoppingItem, connected: true)
-            } else if shoppingCandidates.isEmpty {
-                Text("No suggested match. Search the shopping list to find the right item.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(Array(shoppingCandidates.prefix(showingAllShoppingCandidates ? shoppingCandidates.count : 5))) { item in
-                    Button {
-                        Task {
-                            await onConnectShoppingItem(purchase, item)
-                            dismiss()
-                        }
-                    } label: {
-                        shoppingItemSummary(item, connected: false)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isUpdating)
-                }
-
-                if shoppingCandidates.count > 5 {
-                    Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
-                            showingAllShoppingCandidates.toggle()
-                        }
-                    } label: {
-                        Label(
-                            showingAllShoppingCandidates ? "Show Fewer Matches" : "Show \(shoppingCandidates.count - 5) More Matches",
-                            systemImage: showingAllShoppingCandidates ? "chevron.up" : "chevron.down"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(WorkspaceOutlinedButtonStyle())
-                    .disabled(isUpdating)
-                }
-            }
-
-            Button {
-                showingShoppingPicker = true
-            } label: {
-                Label(connectedShoppingItem == nil ? "Search Shopping List" : "Change Shopping Item", systemImage: "magnifyingglass")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle())
-            .disabled(isUpdating)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileMainCard()
-    }
-
-    private var notesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                sectionTitle("Notes", systemImage: "note.text")
-                Spacer()
-                Button {
-                    Task {
-                        await onSaveNotes(purchase, draftNotes)
-                        dismiss()
-                    }
-                } label: {
-                    Text("Save")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .emerald))
-                .disabled(isUpdating || draftNotes.trimmingCharacters(in: .whitespacesAndNewlines) == purchase.notes.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-
-            TextEditor(text: $draftNotes)
-                .frame(minHeight: 110)
-                .padding(8)
-                .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileMainCard()
-    }
-
-    private var actionsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Status", systemImage: "checklist")
-
-            Button(role: .destructive) {
-                Task {
-                    await onMarkReturned(purchase)
-                    dismiss()
-                }
-            } label: {
-                Label("Mark Item Returned", systemImage: "arrow.uturn.backward.circle")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .rose))
-            .disabled(isUpdating || purchase.returned == true)
-
-            Button {
-                showingSplitSheet = true
-            } label: {
-                Label("Split Purchase", systemImage: "rectangle.split.2x1")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle())
-            .disabled(isUpdating || purchase.returned == true || purchase.invoiced || purchase.quantity <= 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .mobileMainCard()
-    }
-
-    private var jobLabel: String {
-        if let jobInternalId = purchase.jobInternalId, !jobInternalId.isEmpty {
-            return jobInternalId
-        }
-
-        if let jobName = purchase.jobName, !jobName.isEmpty {
-            return jobName
-        }
-
-        return purchase.jobId.isEmpty && (purchase.workOrderId ?? "").isEmpty ? "No job connected" : "Job connected"
-    }
-
-    private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .textCase(.uppercase)
-    }
-
-    private func detailLine(title: String, value: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 70, alignment: .leading)
-
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 0)
+            guard loadRequestId == requestId, !Task.isCancelled else { return }
+            purchases = loaded.filter { !resolvedIds.contains($0.id) }
+        } catch {
+            guard loadRequestId == requestId, !Task.isCancelled else { return }
+            loadError = error.userFacingMessage
         }
     }
 
-    private func shoppingItemSummary(_ item: ShoppingListItem, connected: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: connected ? "checkmark.circle.fill" : "cart")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(connected ? Color.poolGreen : Color.poolBlue)
-                .frame(width: 28)
+    @MainActor
+    private func refreshPurchaseAfterDetails(_ purchaseId: String) async {
+        guard let companyId = masterDataManager.currentCompany?.id else { return }
+        let activeScope = scope
+        do {
+            let snapshot = try await Firestore.firestore()
+                .collection("companies").document(companyId).collection("purchasedItems").document(purchaseId)
+                .getDocument(source: .server)
+            guard activeScope == scope else { return }
+            if let data = snapshot.data(), MobilePurchaseReconciliationFilters.isUnresolved(data) { return }
+            resolvedIds.insert(purchaseId)
+            purchases.removeAll { $0.id == purchaseId }
+            successMessage = "Purchase updated. Removed from Needs Review."
+            await onSaved()
+        } catch {
+            guard activeScope == scope else { return }
+            loadError = error.userFacingMessage
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name.isEmpty ? "Unnamed shopping item" : item.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
+    @MainActor
+    private func save(purchase: PurchasedItem, action: String, fields: [String: Any]) async throws {
+        guard let companyId = masterDataManager.currentCompany?.id else {
+            throw NSError(domain: "PurchaseReconciliation", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Select a company before saving."])
+        }
+        let payload = fields.merging([
+            "companyId": companyId, "purchasedItemId": purchase.id, "action": action
+        ]) { _, required in required }
+        let activeScope = scope
+        let response = try await Functions.functions().httpsCallable("reconcilePurchase").call(payload)
+        guard activeScope == scope else { return }
+        let result = response.data as? [String: Any] ?? [:]
+        switch action {
+        case "shopping":
+            successMessage = "Shopping list item linked."
+        case "job":
+            let job = (result["jobName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "job"
+            successMessage = "Linked to \(job). Removed from Needs Review."
+        case "approval":
+            successMessage = "Pending part approval created for \(result["customerName"] as? String ?? "the customer")."
+        case "split":
+            successMessage = "Purchase split. Match each portion separately."
+        case "personal":
+            successMessage = "Marked as personal."
+        default:
+            successMessage = "Marked returned."
+        }
+        if action != "split" {
+            resolvedIds.insert(purchase.id)
+            purchases.removeAll { $0.id == purchase.id }
+        }
+        presentedPurchaseId = nil
+        selectedPurchase = nil
+        if action == "split" { await loadData() }
+        await onSaved()
+    }
+}
 
-                if !item.description.isEmpty {
-                    Text(item.description)
-                        .font(.caption)
+private struct MobilePurchaseReconciliationDetailSheet: View {
+    private enum Picker: String, Identifiable {
+        case shopping, job, customer
+        var id: String { rawValue }
+    }
+
+    let dataService: any ProductionDataServiceProtocol
+    let purchase: PurchasedItem
+    let onSave: (String, [String: Any]) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var picker: Picker?
+    @State private var customer = MobilePurchaseReconciliationDefaults.emptyCustomer()
+    @State private var job = MobilePurchaseReconciliationDefaults.emptyJob()
+    @State private var requestId = UUID().uuidString
+    @State private var unitPrice = ""
+    @State private var splitQuantity = ""
+    @State private var showingSplit = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    private var unitPriceCents: Int? {
+        let amountText = unitPrice.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
+        guard let amount = Double(amountText), amount.isFinite, amount >= 0, amount <= 1_000_000,
+              amountText.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0 <= 2 else { return nil }
+        return Int((amount * 100).rounded())
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
+                        .font(.headline)
+                    Text([purchase.venderName, shortDate(date: purchase.date), "Qty \(purchase.quantityString)"]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 }
-
-                HStack(spacing: 6) {
-                    Text(item.status.rawValue)
-                    if let customerName = item.customerName, !customerName.isEmpty {
-                        Text(customerName)
+                if let errorMessage {
+                    Label(errorMessage, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                }
+                if isSaving { ProgressView("Saving purchase…") }
+                Section {
+                    Button {
+                        picker = .shopping
+                    } label: {
+                        Label("Match shopping list", systemImage: "cart")
+                            .font(.body.weight(.semibold))
                     }
-                    if let quantity = item.quantity, !quantity.isEmpty {
-                        Text("Qty \(quantity)")
+                    Button { picker = .job } label: {
+                        Label("Connect to a job", systemImage: "briefcase")
+                    }
+                    Button { picker = .customer } label: {
+                        Label(customer.id.isEmpty ? "Create pending part approval" : "Change customer", systemImage: "person.crop.circle")
+                    }
+                    if !customer.id.isEmpty {
+                        Text([customer.firstName, customer.lastName].filter { !$0.isEmpty }.joined(separator: " "))
+                            .foregroundStyle(.secondary)
+                        TextField("Customer unit price", text: $unitPrice)
+                            .keyboardType(.decimalPad)
+                        Button("Create pending part approval") {
+                            guard let unitPriceCents else { return }
+                            save("approval", fields: ["customerId": customer.id, "unitPriceCents": unitPriceCents])
+                        }
+                        .disabled(unitPriceCents == nil)
                     }
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                Section {
+                    if showingSplit {
+                        TextField("Quantity to split off", text: $splitQuantity)
+                            .keyboardType(.decimalPad)
+                        Text("Match each portion to its own shopping item, job, or customer after splitting.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        let quantity = Double(splitQuantity.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+                        Button("Save split") {
+                            if let quantity { save("split", fields: ["quantity": quantity]) }
+                        }
+                        .disabled((quantity ?? 0) <= 0 || (quantity ?? 0) >= purchase.quantity)
+                    }
+                    NavigationLink {
+                        PurchaseDetailView(purchase: purchase, dataService: dataService, onLinkJob: { job in
+                            try await onSave("job", ["jobId": job.id])
+                        })
+                    } label: {
+                        Label("Purchase details", systemImage: "doc.text")
+                    }
+                }
             }
-
-            Spacer(minLength: 0)
+            .disabled(isSaving)
+            .navigationTitle("Reconcile purchase")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More actions", systemImage: "ellipsis.circle") {
+                        if purchase.quantity > 0.000001 {
+                            Button("Split purchase", systemImage: "rectangle.split.2x1") { showingSplit = true }
+                        }
+                        Button("Mark personal", systemImage: "person") { save("personal") }
+                        Button("Mark returned", systemImage: "arrow.uturn.backward", role: .destructive) { save("returned") }
+                    }
+                    .disabled(isSaving)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.disabled(isSaving)
+                }
+            }
+            .interactiveDismissDisabled(isSaving)
+            .sheet(item: $picker) { selection in
+                switch selection {
+                case .shopping:
+                    PurchaseShoppingListPickerSheet(
+                        dataService: dataService, purchaseId: purchase.id, matchingPurchase: purchase
+                    ) { item in
+                        save("shopping", fields: ["shoppingItemId": item.id])
+                    }
+                case .job:
+                    NavigationStack {
+                        JobPickerScreen(dataService: dataService, job: Binding(
+                            get: { job },
+                            set: { selection in
+                                job = selection
+                                if !selection.id.isEmpty { save("job", fields: ["jobId": selection.id]) }
+                            }
+                        ))
+                    }
+                case .customer:
+                    NavigationStack { CustomerPickerScreen(dataService: dataService, customer: $customer) }
+                }
+            }
+            .onAppear {
+                if let rate = purchase.billingRate, rate > 0, unitPrice.isEmpty {
+                    unitPrice = String(format: "%.2f", rate / 100)
+                }
+                if purchase.quantity > 1, splitQuantity.isEmpty { splitQuantity = "1" }
+            }
         }
-        .padding(10)
-        .background((connected ? Color.poolGreen : Color.poolBlue).opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func statusChip(title: String, tint: Color) -> some View {
-        Text(title)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(tint)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(tint.opacity(0.10), in: Capsule())
+    @MainActor
+    private func save(_ action: String, fields: [String: Any] = [:]) {
+        guard !isSaving else { return }
+        isSaving = true
+        errorMessage = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(action, fields.merging(["requestId": requestId]) { value, _ in value })
+            } catch {
+                errorMessage = error.userFacingMessage
+                job = MobilePurchaseReconciliationDefaults.emptyJob()
+            }
+        }
     }
 }
 

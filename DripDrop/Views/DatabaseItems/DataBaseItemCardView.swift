@@ -103,7 +103,7 @@ struct DataBaseItemCardView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
 
-                    Text("\(dataBaseItem.category.rawValue) • \(dataBaseItem.subCategory.rawValue)")
+                    Text("\(dataBaseItem.category.rawValue) • \(dataBaseItem.subCategory ?? "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

@@ -41,6 +41,10 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     func getSalesAgreements(companyId: String) async throws -> [SalesAgreement] {
         return []
     }
+
+    func getSalesEstimates(companyId: String) async throws -> [SalesAgreement] {
+        return []
+    }
     
     func getSalesAgreements(companyId: String, customerId: String) async throws -> [SalesAgreement] {
         return []
@@ -1517,6 +1521,9 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
     }
     func uploadServiceStopTask(companyId:String,serviceStopId:String,task:ServiceStopTask) async throws {
     }
+    func createRouteStopTask(companyId: String, stop: ServiceStop, task: ServiceStopTask) async throws {
+        try await uploadServiceStopTask(companyId: companyId, serviceStopId: stop.id, task: task)
+    }
     func updateJobTaskDetails(companyId: String, jobId: String, task: JobTask) async throws {}
     func updateJobTaskName(companyId:String,jobId:String,taskId:String,name:String) throws {
     }
@@ -2342,7 +2349,7 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         return (path:"",name:"")
 
     }
-    func updateDataBaseItem(dataBaseItem: DataBaseItem, companyId: String, name: String, rate: Double, category: DataBaseItemCategory, description: String, sku: String, billable: Bool, color: String, size: String, sellPrice: Double, UOM: String, subCategory: DataBaseItemSubCategory) async throws {
+    func updateDataBaseItem(dataBaseItem: DataBaseItem, companyId: String, name: String, rate: Double, category: DataBaseItemCategory, description: String, sku: String, billable: Bool, color: String, size: String, sellPrice: Double, UOM: String, subCategory: String) async throws {
         
     }
     
@@ -4428,6 +4435,20 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         )
     }
 
+    func getCompanyTodoWorkspace(companyId: String) async throws -> ToDoWorkspace {
+        let todos = try await getAllCompanyToDoItems(companyId: companyId)
+        return ToDoWorkspace(todos: todos, boards: [], userIds: [], userId: "")
+    }
+
+    @MainActor
+    func watchCompanyTodoWorkspace(companyId: String) async throws -> AsyncThrowingStream<ToDoWorkspace, Error> {
+        let workspace = try await getCompanyTodoWorkspace(companyId: companyId)
+        return AsyncThrowingStream { continuation in
+            continuation.yield(workspace)
+            continuation.finish()
+        }
+    }
+
     func getAllCompanyToDoItems(companyId:String) async throws -> [ToDo]{
         return [
             ToDo(id: "1", title: "Check Harold Rice", status: .toDo, description: "Do some stuff", dateCreated: Date(), dateFinished: Date(), assignedTechId: "", creatorId: ""),
@@ -6450,7 +6471,7 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
                 "endDate":endDate
             ])
     }
-    func editDataBaseItem(companyId:String,dataBaseItemId:String,name:String,rate:Double,storeName:String,storeId:String,category:DataBaseItemCategory,subCategory:DataBaseItemSubCategory,description:String,sku:String,billable:Bool,color:String,size:String,UOM:UnitOfMeasurment) async throws {
+    func editDataBaseItem(companyId:String,dataBaseItemId:String,name:String,rate:Double,storeName:String,storeId:String,category:DataBaseItemCategory,subCategory: String?,description:String,sku:String,billable:Bool,color:String,size:String,UOM:UnitOfMeasurment) async throws {
         let dataBaseItem = DataBaseItem(
             id: dataBaseItemId,
             name: name,
@@ -6482,7 +6503,7 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         size:String,
         sellPrice:Double,
         UOM:UnitOfMeasurment,
-        subCategory:DataBaseItemSubCategory
+        subCategory: String
     ) async throws {
         let itemRef = DataBaseDocument(dataBaseId: dataBaseItem.id, companyId: companyId)
         
@@ -6499,7 +6520,7 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
             "size":size,
             "sellPrice":sellPrice,
             "UOM":UOM.rawValue,
-            "subCategory":subCategory.rawValue,
+            "subCategory":subCategory,
         ])
     }
     func updateReceiptPDFPath(companyId: String,receiptItemId:String,path:String) async throws {

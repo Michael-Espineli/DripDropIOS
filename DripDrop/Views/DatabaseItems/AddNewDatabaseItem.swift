@@ -25,7 +25,7 @@ struct AddNewDatabaseItem: View {
     @State var storeId:String = ""
     @State var storeName:String = ""
     @State var category:DataBaseItemCategory = .misc
-    @State var subCategory:DataBaseItemSubCategory = .misc
+    @State var subCategory = "Misc"
     @State var description:String = ""
     @State var dateUpdated:Date = Date()
     @State var billable:Bool = true
@@ -133,13 +133,7 @@ extension AddNewDatabaseItem {
                 }
             }
 
-            pickerField(title: "Subcategory", systemImage: "tray") {
-                Picker("Subcategory", selection: $subCategory) {
-                    ForEach(DataBaseItemSubCategory.allCases.filter { $0 != .na }, id:\.self) { subCategory in
-                        Text(subCategory.rawValue).tag(subCategory)
-                    }
-                }
-            }
+            databaseTextField(title: "Subcategory", placeholder: "Subcategory", text: $subCategory, systemImage: "tray")
 
             pickerField(title: "Unit", systemImage: "ruler") {
                 Picker("Unit", selection: $UOM) {
@@ -323,7 +317,7 @@ extension AddNewDatabaseItem {
         storeId = ""
         storeName = ""
         category = .misc
-        subCategory = .misc
+        subCategory = "Misc"
         UOM = .unit
         description = ""
         dateUpdated = Date()

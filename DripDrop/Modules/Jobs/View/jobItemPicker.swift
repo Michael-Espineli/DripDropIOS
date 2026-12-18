@@ -26,7 +26,7 @@ final class JobItemPickerViewModel:ObservableObject{
         storeName: "",
         venderId: "",
         category: .misc,
-        subCategory: .misc,
+        subCategory: "Misc",
         description: "",
         dateUpdated: Date(),
         sku: "",
@@ -110,7 +110,7 @@ extension jobItemPicker {
     var itemInfo: some View {
         VStack{
             Button(action: {
-                VM.selectedDataBaseItem = DataBaseItem(id: "", name: "", rate: 0, storeName: "", venderId: "", category: .misc,subCategory: .misc, description: "", dateUpdated: Date(), sku: "", billable: true, color: "", size: "",UOM:.ft)
+                VM.selectedDataBaseItem = DataBaseItem(id: "", name: "", rate: 0, storeName: "", venderId: "", category: .misc,subCategory: "Misc", description: "", dateUpdated: Date(), sku: "", billable: true, color: "", size: "",UOM:.ft)
             }, label: {
                 Text("Name: \(VM.selectedDataBaseItem.name) - \(String(VM.selectedDataBaseItem.rate)) - \(String(VM.selectedDataBaseItem.sellPrice ?? 0))")
                     

@@ -1389,7 +1389,7 @@ extension ServiceLocationStartUpViewInField {
                 Spacer()
             }
 
-            ForEach(EquipmentCategory.allCases, id: \.self) { category in
+            ForEach(EquipmentCategory.selectable(includingChemicalDispenser: masterDataManager.isFeatureEnabled(.chemicalDispensers)), id: \.self) { category in
                 equipmentCategorySection(category)
             }
             Button("Add Booster Pump", systemImage: "plus") {

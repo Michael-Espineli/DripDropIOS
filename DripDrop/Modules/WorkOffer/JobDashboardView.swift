@@ -18,6 +18,7 @@ struct JobDashboardView: View {
     let job: Job
     let summary: JobDashboardSummary
     let healthReport: JobWorkflowHealthReport
+    let planOptions: [JobPlanOption]
     let serviceLocation: ServiceLocation?
     let sourceRepairRequest: RepairRequest?
     let dataService: any ProductionDataServiceProtocol
@@ -41,11 +42,7 @@ struct JobDashboardView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
                 jobDetailsCard
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Remaining Work").font(.headline)
-                    Text("\(summary.remainingTaskCount) tasks · \(summary.remainingServiceCount) services · \(summary.remainingProductUnits.formatted()) product units")
-                    Text("\(summary.unassignedTaskCount) unassigned · \(summary.offeredTaskCount) offered · \(summary.unscheduledTaskCount) assigned, unscheduled · \(summary.scheduledTaskCount) scheduled · \(summary.blockedTaskCount) waiting for parts").font(.caption).foregroundStyle(.secondary)
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8))
+                planOptionsCard
                 healthCard
                 financialSnapshotCard
                 workPipelineCard
@@ -55,9 +52,43 @@ struct JobDashboardView: View {
                 Color.clear.frame(height: 90)
             }
             .padding(.horizontal, 14)
-            .padding(.top, 12)
         }
         .background(Color.listColor.ignoresSafeArea())
+    }
+
+    private var planOptionsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WorkspaceSectionHeading(title: "Customer Options", systemImage: "list.bullet.rectangle")
+
+            if planOptions.isEmpty {
+                Text("No saved plans.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(planOptions) { plan in
+                    let activePlanId = [job.activePlanId, job.activeSolutionId].compactMap { $0 }.first { !$0.isEmpty }
+                    let isActive = activePlanId.map { $0 == plan.id } ?? plan.isActive
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("#\(plan.rank) \(plan.recommendation)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(plan.name)
+                            .font(.subheadline.weight(.semibold))
+                        if !plan.description.isEmpty {
+                            Text(plan.description)
+                                .font(.subheadline)
+                        }
+                        Text(isActive ? "\(plan.status) · Active plan" : plan.status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .jobDashboardCard()
     }
 
     private var jobDetailsCard: some View {
@@ -321,7 +352,7 @@ struct JobDashboardView: View {
                 onGoToMaterials()
             } label: {
                 JobDashboardNavigationRow(
-                    title: "Materials",
+                    title: "Products",
                     subtitle: "Review planned and purchased materials.",
                     systemImage: "cart"
                 )
@@ -333,7 +364,7 @@ struct JobDashboardView: View {
             } label: {
                 JobDashboardNavigationRow(
                     title: "Customer Billing",
-                    subtitle: "Estimate, invoice, and payment workflow will live here.",
+                    subtitle: "Review estimates, invoices, and payments.",
                     systemImage: "doc.text"
                 )
             }

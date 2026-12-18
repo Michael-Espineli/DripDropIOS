@@ -16,7 +16,7 @@ def block(text, marker):
         end += 1
     return text[start:end] + '\n'
 stubs = '''import Foundation
-enum ServiceStopOperationStatus: String { case notFinished = "Not Finished" }
+enum ServiceStopOperationStatus: String { case notFinished = "Not Finished", finished = "Finished" }
 struct ServiceStop {
  var id: String
  var techId: String = "source"
@@ -28,6 +28,26 @@ struct ServiceStop {
 struct ServiceStopOrder { var id: String; var order: Int; var serviceStopId: String; var recurringServiceStopId: String }
 struct recurringRouteOrder { var order: Int; var recurringServiceStopId: String }
 struct RecurringRoute { var order: [recurringRouteOrder] }
+enum ActiveRouteStatus { case didNotStart, inProgress }
+struct ActiveRoute {
+ var id: String
+ var name: String
+ var date: Date
+ var serviceStopsIds: [String]
+ var order: [ServiceStopOrder]? = nil
+ var startTime: Date? = nil
+ var startMilage: Double? = nil
+ var techId: String
+ var techName: String
+ var durationMin: Int
+ var distanceMiles: Double
+ var status: ActiveRouteStatus
+ var totalStops: Int
+ var finishedStops: Int
+ var vehicalId: String
+ var dailyOrderOverride: Bool? = nil
+}
+extension Date { func startOfDay() -> Date { Calendar.current.startOfDay(for: self) } }
 struct CompanyUser { var id: String = "employeeDoc"; var userId: String = "target"; var userName: String = "Taylor" }
 enum DaysOfWeek: String { case monday = "Monday" }
 '''
@@ -59,6 +79,7 @@ stubs += block(source, 'func updateServiceStopPermanently(')
 stubs += block(source, 'private func reviewedRecurringChange(')
 stubs += block(source, 'private func verifiedRecurringResponse(') + '}\n'
 vm = (root / 'DripDrop/Modules/Dashboard/Logic/MobileDailyRouteDisplayViewModel.swift').read_text()
+stubs += block(vm, 'struct RouteBuilder {')
 stubs += block(vm, 'struct RouteOrderBuilder {')
 checks = r'''
 @main struct Checks {
@@ -98,6 +119,14 @@ checks = r'''
  let saved = [ServiceStopOrder(id:"two",order:1,serviceStopId:"two",recurringServiceStopId:"rss2"),ServiceStopOrder(id:"one",order:2,serviceStopId:"one",recurringServiceStopId:"rss1")]
  check(RouteOrderBuilder.build(serviceStops:[first,second],recurringRoute:planned,existingOrder:saved).map{$0.serviceStopId} == ["two","one"],"Saved daily order survives before route start")
  check(RouteOrderBuilder.build(serviceStops:[second,first],recurringRoute:planned,existingOrder:nil).map{$0.serviceStopId} == ["one","two"],"New routes use planned order")
+ var beforeStart = RouteBuilder.build(date:day, techId:"source", techName:"Alex", serviceStops:[first,second], recurringRoute:planned, existingActiveRoute:nil)!
+ beforeStart.order = saved
+ func rebuiltOrder() -> [String]? {
+   RouteBuilder.build(date:day, techId:"source", techName:"Alex", serviceStops:[first,second], recurringRoute:planned, existingActiveRoute:beforeStart)?.order?.map(\.serviceStopId)
+ }
+ check(rebuiltOrder() == ["one","two"], "Routes without a daily override still follow the plan before they start")
+ beforeStart.dailyOrderOverride = true
+ check(rebuiltOrder() == ["two","one"], "A saved daily override survives recomputing the unstarted route")
  let order = RouteOrderBuilder.build(serviceStops:[second,ServiceStop(id:"new")],recurringRoute:planned,existingOrder:saved)
  check(order.map{$0.serviceStopId} == ["two","new"],"Moved stops disappear and new stops append")
  check(order.map{$0.order} == [1,2],"Order indexes remain contiguous")

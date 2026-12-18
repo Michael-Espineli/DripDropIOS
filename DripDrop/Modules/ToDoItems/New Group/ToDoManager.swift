@@ -34,6 +34,7 @@ struct ToDo: Identifiable, Codable {
     var linkedCustomerId: String?
     var linkedJobId: String?
     var assignedTechId: String
+    var techId: String = ""
     var creatorId: String
 
     // New web todoItems fields.
@@ -43,6 +44,8 @@ struct ToDo: Identifiable, Codable {
     var boardMemberNames: [String]
     var scope: String
     var assignmentType: String
+    var boardShared: Bool
+    var assignedByUserId: String
     var assignedToUserId: String
     var assignedToCompanyUserDocId: String
     var assignedToName: String
@@ -110,6 +113,9 @@ struct ToDo: Identifiable, Codable {
         self.boardMemberNames = boardMemberNames
         self.scope = scope
         self.assignmentType = assignmentType
+        let shareWithBoard = scope == "team" && !boardId.isEmpty
+        self.boardShared = shareWithBoard
+        self.assignedByUserId = shareWithBoard ? "" : creatorId
         self.assignedToUserId = assignedToUserId ?? assignedTechId
         self.assignedToCompanyUserDocId = assignedToCompanyUserDocId
         self.assignedToName = assignedToName
@@ -139,7 +145,9 @@ struct ToDo: Identifiable, Codable {
         let rawStatus = Self.stringValue(data["status"], fallback: "open")
         let createdDate = Self.dateValue(data["createdAt"]) ?? Self.dateValue(data["dateCreated"]) ?? Date()
         let finishedDate = Self.dateValue(data["completedAt"]) ?? Self.dateValue(data["dateFinished"])
-        let assignedUserId = Self.stringValue(data["assignedToUserId"], fallback: Self.stringValue(data["assignedTechId"]))
+        let legacyTechId = Self.stringValue(data["techId"])
+        let assignedTech = Self.stringValue(data["assignedTechId"], fallback: legacyTechId)
+        let assignedUserId = Self.stringValue(data["assignedToUserId"], fallback: assignedTech)
         let createdUserId = Self.stringValue(data["createdByUserId"], fallback: Self.stringValue(data["creatorId"]))
 
         id = Self.stringValue(data["id"], fallback: fallbackId)
@@ -152,7 +160,8 @@ struct ToDo: Identifiable, Codable {
         dateFinished = finishedDate
         linkedCustomerId = Self.optionalStringValue(data["linkedCustomerId"]) ?? Self.optionalStringValue(data["customerId"])
         linkedJobId = Self.optionalStringValue(data["linkedJobId"]) ?? Self.optionalStringValue(data["jobId"])
-        assignedTechId = assignedUserId
+        assignedTechId = assignedTech.isEmpty ? assignedUserId : assignedTech
+        techId = legacyTechId
         creatorId = createdUserId
         boardId = Self.stringValue(data["boardId"])
         boardName = Self.stringValue(data["boardName"])
@@ -160,6 +169,8 @@ struct ToDo: Identifiable, Codable {
         boardMemberNames = Self.stringArrayValue(data["boardMemberNames"])
         scope = Self.stringValue(data["scope"], fallback: "team")
         assignmentType = Self.stringValue(data["assignmentType"], fallback: scope)
+        boardShared = Self.boolValue(data["boardShared"])
+        assignedByUserId = Self.stringValue(data["assignedByUserId"])
         assignedToUserId = assignedUserId
         assignedToCompanyUserDocId = Self.stringValue(data["assignedToCompanyUserDocId"])
         assignedToName = Self.stringValue(data["assignedToName"], fallback: "Team task")
@@ -190,6 +201,7 @@ extension ToDo {
         case linkedCustomerId
         case linkedJobId
         case assignedTechId
+        case techId
         case creatorId
         case boardId
         case boardName
@@ -197,6 +209,8 @@ extension ToDo {
         case boardMemberNames
         case scope
         case assignmentType
+        case boardShared
+        case assignedByUserId
         case assignedToUserId
         case assignedToCompanyUserDocId
         case assignedToName
@@ -223,9 +237,9 @@ extension ToDo {
             ?? Date()
         let finishedDate = try container.decodeIfPresent(Date.self, forKey: .completedAt)
             ?? container.decodeIfPresent(Date.self, forKey: .dateFinished)
-        let assignedUserId = try container.decodeIfPresent(String.self, forKey: .assignedToUserId)
-            ?? container.decodeIfPresent(String.self, forKey: .assignedTechId)
-            ?? ""
+        let legacyTechId = try container.decodeIfPresent(String.self, forKey: .techId) ?? ""
+        let assignedTech = try container.decodeIfPresent(String.self, forKey: .assignedTechId) ?? legacyTechId
+        let assignedUserId = try container.decodeIfPresent(String.self, forKey: .assignedToUserId) ?? assignedTech
         let createdUserId = try container.decodeIfPresent(String.self, forKey: .createdByUserId)
             ?? container.decodeIfPresent(String.self, forKey: .creatorId)
             ?? ""
@@ -240,7 +254,8 @@ extension ToDo {
         dateFinished = finishedDate
         linkedCustomerId = try container.decodeIfPresent(String.self, forKey: .linkedCustomerId)
         linkedJobId = try container.decodeIfPresent(String.self, forKey: .linkedJobId)
-        assignedTechId = assignedUserId
+        assignedTechId = assignedTech.isEmpty ? assignedUserId : assignedTech
+        techId = legacyTechId
         creatorId = createdUserId
         boardId = try container.decodeIfPresent(String.self, forKey: .boardId) ?? ""
         boardName = try container.decodeIfPresent(String.self, forKey: .boardName) ?? ""
@@ -248,6 +263,8 @@ extension ToDo {
         boardMemberNames = try container.decodeIfPresent([String].self, forKey: .boardMemberNames) ?? []
         scope = try container.decodeIfPresent(String.self, forKey: .scope) ?? "team"
         assignmentType = try container.decodeIfPresent(String.self, forKey: .assignmentType) ?? scope
+        boardShared = try container.decodeIfPresent(Bool.self, forKey: .boardShared) ?? false
+        assignedByUserId = try container.decodeIfPresent(String.self, forKey: .assignedByUserId) ?? ""
         assignedToUserId = assignedUserId
         assignedToCompanyUserDocId = try container.decodeIfPresent(String.self, forKey: .assignedToCompanyUserDocId) ?? ""
         assignedToName = try container.decodeIfPresent(String.self, forKey: .assignedToName) ?? "Team task"
@@ -279,6 +296,7 @@ extension ToDo {
         try container.encodeIfPresent(linkedCustomerId, forKey: .linkedCustomerId)
         try container.encodeIfPresent(linkedJobId, forKey: .linkedJobId)
         try container.encode(assignedTechId, forKey: .assignedTechId)
+        if !techId.isEmpty { try container.encode(techId, forKey: .techId) }
         try container.encode(creatorId, forKey: .creatorId)
         try container.encode(boardId, forKey: .boardId)
         try container.encode(boardName, forKey: .boardName)
@@ -286,6 +304,8 @@ extension ToDo {
         try container.encode(boardMemberNames, forKey: .boardMemberNames)
         try container.encode(scope, forKey: .scope)
         try container.encode(assignmentType, forKey: .assignmentType)
+        try container.encode(boardShared, forKey: .boardShared)
+        try container.encode(assignedByUserId, forKey: .assignedByUserId)
         try container.encode(assignedToUserId, forKey: .assignedToUserId)
         try container.encode(assignedToCompanyUserDocId, forKey: .assignedToCompanyUserDocId)
         try container.encode(assignedToName, forKey: .assignedToName)
@@ -400,27 +420,32 @@ extension ToDo {
         }
     }
 
-    var assignmentLabel: String {
-        if scope == "team" {
-            return "Team task"
-        }
-
-        if scope == "me" {
-            return "Assigned to me"
-        }
-
-        return assignedToName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Unassigned"
-            : "Assigned to \(assignedToName)"
+    private var assigneeIds: [String] {
+        [assignedToUserId, assignedToCompanyUserDocId, assignedTechId, techId].filter { !$0.isEmpty }
     }
 
-    var detailLine: String {
+    func assignmentLabel(for userIds: Set<String>) -> String {
+        if isAssigned(to: userIds) {
+            return "Assigned to me"
+        }
+        if assigneeIds.isEmpty && scope == "team" { return "Team task" }
+        let name = assignedToName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == "Team task" ? "Assigned" : "Assigned to \(name)"
+    }
+
+    func detailLine(for userIds: Set<String>) -> String {
         let board = boardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No board" : boardName
-        return "\(board) | \(assignmentLabel)"
+        return "\(board) | \(assignmentLabel(for: userIds))"
     }
 
     func isAssigned(to userId: String) -> Bool {
-        assignedToUserId == userId || createdByUserId == userId || (scope == "me" && !assignedToUserId.isEmpty && assignedToUserId == userId)
+        isAssigned(to: Set([userId]))
+    }
+
+    func isAssigned(to userIds: Set<String>) -> Bool {
+        let assignees = assigneeIds
+        return assignees.contains(where: userIds.contains)
+            || (assignees.isEmpty && scope == "me" && !createdByUserId.isEmpty && userIds.contains(createdByUserId))
     }
 
     static func sortByUrgency(_ left: ToDo, _ right: ToDo) -> Bool {
@@ -607,45 +632,217 @@ protocol ToDoManagerProtocol {
     //Delete
     func deleteToDo(companyId:String,toDoId:String) async throws
 }
-final class ToDoManager:ToDoManagerProtocol {
+struct ToDoBoard: Identifiable {
+    let id: String
+    let name: String
+}
 
-    static func visibleDocuments(companyId: String) async throws -> [QueryDocumentSnapshot] {
-        guard let uid = Auth.auth().currentUser?.uid else { return [] }
+struct ToDoWorkspace {
+    let todos: [ToDo]
+    let boards: [ToDoBoard]
+    let userIds: Set<String>
+    let userId: String
+
+    static let empty = ToDoWorkspace(todos: [], boards: [], userIds: [], userId: "")
+}
+
+final class ToDoManager:ToDoManagerProtocol {
+    private static let memberFields = [
+        "memberUserIds", "memberCompanyUserDocIds", "boardMemberUserIds",
+        "boardMemberCompanyUserDocIds", "boardMemberCompanyUserIds"
+    ]
+
+    private struct WorkspaceQueries {
+        let todoCollection: CollectionReference
+        let boards: [Query]
+        let todos: [Query]
+        let userIds: Set<String>
+        let userId: String
+
+        func sharedTodos(on boardId: String) -> Query {
+            todoCollection.whereField("boardId", isEqualTo: boardId).whereField("boardShared", isEqualTo: true)
+        }
+    }
+
+    private static func workspaceQueries(companyId: String) async throws -> WorkspaceQueries? {
+        guard let uid = Auth.auth().currentUser?.uid else { return nil }
         let db = Firestore.firestore(), company = db.collection("companies").document(companyId)
-        let companySnapshot = try await company.getDocument()
-        let accessSnapshot = try await db.collection("users").document(uid).collection("userAccess").document(companyId).getDocument()
+        async let companyRequest = company.getDocument(source: .server)
+        async let accessRequest = db.collection("users").document(uid).collection("userAccess").document(companyId).getDocument(source: .server)
+        let (companySnapshot, accessSnapshot) = try await (companyRequest, accessRequest)
         let access = accessSnapshot.data() ?? [:]
         let owner = companySnapshot.data()?["ownerId"] as? String == uid
         let inactive = Set(["inactive", "revoked", "past", "deleted", "declined", "pending", "invited", "rejected", "canceled", "cancelled", "expired"])
         let active = ["active", "isActive", "accessActive"].allSatisfy { access[$0] as? Bool != false }
             && access["revoked"] as? Bool != true
             && ["status", "userStatus", "companyUserStatus", "accessStatus", "userAccessStatus"].allSatisfy { !inactive.contains((access[$0] as? String ?? "").lowercased()) }
-        guard owner || (accessSnapshot.exists && active) else { return [] }
-        var role: [String: Any] = [:]
-        if let roleId = access["roleId"] as? String, !roleId.isEmpty {
-            role = try await company.collection("roles").document(roleId).getDocument().data() ?? [:]
-        }
-        let permissions = role["permissionIdList"] as? [String] ?? []
-        let name = (role["name"] as? String ?? "").lowercased()
-        let admin = ["owner", "admin", "manager"].contains(name) && name == (access["roleName"] as? String ?? "").lowercased()
+        guard owner || (accessSnapshot.exists && active) else { return nil }
+        let ids = Set([uid, access["companyUserId"] as? String, access["companyUserDocId"] as? String].compactMap { $0 }.filter { !$0.isEmpty })
         let todos = company.collection("todoItems")
-        if owner || admin || permissions.contains("310") { return try await todos.getDocuments().documents }
-        let ids = Array(Set([uid, access["companyUserId"] as? String, access["companyUserDocId"] as? String].compactMap { $0 }))
-        var documents: [String: QueryDocumentSnapshot] = [:]
-        var boards: Set<String> = []
-        let memberFields = ["memberUserIds", "memberCompanyUserDocIds", "boardMemberUserIds", "boardMemberCompanyUserDocIds", "boardMemberCompanyUserIds"]
-        for field in ["assignedToUserId", "assignedToCompanyUserDocId", "assignedTechId", "techId"] {
-            for document in try await todos.whereField(field, in: ids).getDocuments().documents { documents[document.documentID] = document }
+        let boards = company.collection("todoBoards")
+        let boardQueries = memberFields.map { boards.whereField($0, arrayContainsAny: Array(ids)) }
+        let todoQueries = [
+            todos.whereField("assignedToUserId", in: Array(ids)),
+            todos.whereField("assignedByUserId", isEqualTo: uid)
+        ]
+
+        return WorkspaceQueries(todoCollection: todos, boards: boardQueries, todos: todoQueries, userIds: ids, userId: uid)
+    }
+
+    static func getWorkspace(companyId: String) async throws -> ToDoWorkspace {
+        guard let queries = try await workspaceQueries(companyId: companyId) else { return .empty }
+        async let boardRequests = readDocuments(queries.boards)
+        async let todoRequests = readDocuments(queries.todos)
+        let (boardDocs, personalDocs) = try await (boardRequests, todoRequests)
+        let boardTaskDocs = try await readDocuments(boardDocs.keys.map { queries.sharedTodos(on: $0) })
+        let todoDocs = personalDocs.merging(boardTaskDocs) { _, boardTask in boardTask }
+        return buildWorkspace(boards: Array(boardDocs.values), todos: Array(todoDocs.values), queries: queries)
+    }
+
+    static func sharedReportDocuments(companyId: String) async throws -> [QueryDocumentSnapshot] {
+        guard let queries = try await workspaceQueries(companyId: companyId) else { return [] }
+        let boards = try await readDocuments(queries.boards)
+        let todos = try await readDocuments(boards.keys.map { queries.sharedTodos(on: $0) })
+        return Array(todos.values)
+    }
+
+    private static func buildWorkspace(boards: [QueryDocumentSnapshot], todos: [QueryDocumentSnapshot], queries: WorkspaceQueries) -> ToDoWorkspace {
+        let ids = queries.userIds
+        let orderedBoards = boards.sorted { left, right in
+            boardName(left).localizedStandardCompare(boardName(right)) == .orderedAscending
+        }.map { ToDoBoard(id: $0.documentID, name: boardName($0)) }
+        let boardNames = Dictionary(uniqueKeysWithValues: orderedBoards.map { ($0.id, $0.name) })
+        let items = todos.map { document in
+            var item = ToDo(document: document)
+            item.boardName = boardNames[item.boardId] ?? item.boardName
+            return item
+        }.filter {
+            !$0.isArchived && ($0.isAssigned(to: ids) || $0.assignedByUserId == queries.userId ||
+                ($0.boardShared && boardNames[$0.boardId] != nil))
         }
-        for field in memberFields {
-            for document in try await todos.whereField(field, arrayContainsAny: ids).getDocuments().documents { documents[document.documentID] = document }
-            for document in try await company.collection("todoBoards").whereField(field, arrayContainsAny: ids).getDocuments().documents { boards.insert(document.documentID) }
+        return ToDoWorkspace(todos: items.sorted(by: ToDo.sortByUrgency), boards: orderedBoards, userIds: ids, userId: queries.userId)
+    }
+
+    @MainActor
+    static func watchWorkspace(companyId: String) async throws -> AsyncThrowingStream<ToDoWorkspace, Error> {
+        guard let queries = try await workspaceQueries(companyId: companyId) else {
+            return AsyncThrowingStream { continuation in
+                continuation.yield(.empty)
+                continuation.finish()
+            }
         }
-        for document in try await todos.whereField("scope", isEqualTo: "me").whereField("createdByUserId", isEqualTo: uid).getDocuments().documents { documents[document.documentID] = document }
-        for board in boards {
-            for document in try await todos.whereField("boardId", isEqualTo: board).getDocuments().documents { documents[document.documentID] = document }
+        try Task.checkCancellation()
+
+        let (stream, continuation) = AsyncThrowingStream<ToDoWorkspace, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let listener = WorkspaceListener(queries: queries, continuation: continuation)
+        continuation.onTermination = { _ in
+            Task { @MainActor in listener.stop() }
         }
-        return Array(documents.values)
+        listener.start()
+        return stream
+    }
+
+    @MainActor
+    private final class WorkspaceListener {
+        let queries: WorkspaceQueries
+        let continuation: AsyncThrowingStream<ToDoWorkspace, Error>.Continuation
+        var registrations: [ListenerRegistration] = []
+        var boardRegistrations: [String: ListenerRegistration] = [:]
+        var boards: [Int: [QueryDocumentSnapshot]] = [:]
+        var assigned: [Int: [QueryDocumentSnapshot]] = [:]
+        var boardTodos: [String: [QueryDocumentSnapshot]] = [:]
+        var boardListenerIds: [String: UUID] = [:]
+        var hasEmitted = false
+        var stopped = false
+
+        init(queries: WorkspaceQueries, continuation: AsyncThrowingStream<ToDoWorkspace, Error>.Continuation) {
+            self.queries = queries
+            self.continuation = continuation
+        }
+
+        func start() {
+            for (index, query) in queries.todos.enumerated() {
+                registrations.append(listen(query) { documents, error in
+                    if let error { self.continuation.finish(throwing: error); return }
+                    self.assigned[index] = documents
+                    self.emit()
+                })
+            }
+            for (index, query) in queries.boards.enumerated() {
+                registrations.append(listen(query) { documents, error in
+                    if let error { self.continuation.finish(throwing: error); return }
+                    self.boards[index] = documents
+                    self.syncBoardListeners()
+                    self.emit()
+                })
+            }
+        }
+
+        private func syncBoardListeners() {
+            let current = Set(boards.values.flatMap { $0.map(\.documentID) })
+            for id in Set(boardRegistrations.keys).subtracting(current) {
+                boardRegistrations.removeValue(forKey: id)?.remove()
+                boardListenerIds.removeValue(forKey: id)
+                boardTodos.removeValue(forKey: id)
+            }
+            for id in current where boardRegistrations[id] == nil {
+                let listenerId = UUID()
+                boardListenerIds[id] = listenerId
+                boardRegistrations[id] = listen(queries.sharedTodos(on: id)) { documents, _ in
+                    guard self.boardListenerIds[id] == listenerId else { return }
+                    self.boardTodos[id] = documents
+                    self.emit()
+                }
+            }
+        }
+
+        private func listen(_ query: Query, receive: @escaping @MainActor ([QueryDocumentSnapshot], Error?) -> Void) -> ListenerRegistration {
+            query.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                guard error != nil || snapshot?.metadata.isFromCache == false else { return }
+                DispatchQueue.main.async {
+                    guard self?.stopped == false else { return }
+                    receive(snapshot?.documents ?? [], error)
+                }
+            }
+        }
+
+        private func emit() {
+            guard boards.count == queries.boards.count, assigned.count == queries.todos.count,
+                  hasEmitted || boardTodos.count == boardRegistrations.count else { return }
+            hasEmitted = true
+            let boardDocs = uniqueDocuments(boards.values.flatMap { $0 })
+            let todoDocs = uniqueDocuments(assigned.values.flatMap { $0 } + boardTodos.values.flatMap { $0 })
+            continuation.yield(ToDoManager.buildWorkspace(boards: boardDocs, todos: todoDocs, queries: queries))
+        }
+
+        private func uniqueDocuments(_ documents: [QueryDocumentSnapshot]) -> [QueryDocumentSnapshot] {
+            Array(Dictionary(documents.map { ($0.documentID, $0) }, uniquingKeysWith: { _, latest in latest }).values)
+        }
+
+        func stop() {
+            stopped = true
+            registrations.forEach { $0.remove() }
+            boardRegistrations.values.forEach { $0.remove() }
+            registrations.removeAll()
+            boardRegistrations.removeAll()
+        }
+    }
+
+    private static func readDocuments(_ queries: [Query]) async throws -> [String: QueryDocumentSnapshot] {
+        try await withThrowingTaskGroup(of: [QueryDocumentSnapshot].self) { group in
+            for query in queries {
+                group.addTask { try await query.getDocuments(source: .server).documents }
+            }
+            var documents: [String: QueryDocumentSnapshot] = [:]
+            for try await result in group {
+                for document in result { documents[document.documentID] = document }
+            }
+            return documents
+        }
+    }
+
+    private static func boardName(_ document: QueryDocumentSnapshot) -> String {
+        document.data()["name"] as? String ?? "Untitled Board"
     }
 
     //Collections
@@ -664,13 +861,18 @@ final class ToDoManager:ToDoManagerProtocol {
     
     //Read
     func getToDo(companyId:String,toDoId:String) async throws -> ToDo {
-        let snapshot = try await ToDoDocument(toDoId: toDoId, companyId: companyId).getDocument()
-        return ToDo(document: snapshot)
+        let snapshot = try await ToDoDocument(toDoId: toDoId, companyId: companyId).getDocument(source: .server)
+        var todo = ToDo(document: snapshot)
+        if !todo.boardId.isEmpty, !todo.boardId.contains("/") {
+            let board = try? await Firestore.firestore().collection("companies").document(companyId)
+                .collection("todoBoards").document(todo.boardId).getDocument(source: .server)
+            todo.boardName = board?.data()?["name"] as? String ?? todo.boardName
+        }
+        return todo
     }
 
     func getAllCompanyToDoItems(companyId:String) async throws -> [ToDo]{
-        return try await ToDoManager.visibleDocuments(companyId: companyId)
-            .map { ToDo(document: $0) }.filter { !$0.isArchived }.sorted(by: ToDo.sortByUrgency)
+        return try await ToDoManager.getWorkspace(companyId: companyId).todos
     }
     func getAllCompanyToDoItemsCount(companyId: String) async throws -> Int {
         return try await getAllCompanyToDoItems(companyId: companyId).count

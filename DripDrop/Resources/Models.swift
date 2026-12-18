@@ -79,6 +79,8 @@ struct FeatureFlag: Identifiable, Codable, Hashable {
             return "Pool Equipment Scanner"
         case 18:
             return "Tester Strips"
+        case 22:
+            return "Chemical Dispensers and Deliveries"
         default:
             return ""
         }
@@ -114,6 +116,8 @@ struct FeatureFlag: Identifiable, Codable, Hashable {
             return "Enables the iOS pool equipment scanner for identifying equipment, mapping above-ground pipe pathways, and collecting technician-confirmed learning feedback."
         case 18:
             return "Enables tester strip setup, service-stop photo scanning and reading autofill, and review of saved strip photos."
+        case 22:
+            return "Enables chemical dispenser tracking, site drum stock, and delivery requests."
         default:
             return ""
         }
@@ -135,6 +139,7 @@ enum FeatureFlagKey: String, CaseIterable {
     case poolEquipmentScanner = "feature_flag_015"
     case employeePayroll = "feature_flag_017"
     case testerStrips = "feature_flag_018"
+    case chemicalDispensers = "feature_flag_022"
 }
 
 struct AlertNotification: Identifiable, Codable, Hashable {
@@ -962,7 +967,7 @@ struct DataBaseItem:Identifiable,Codable,Hashable{
     var storeName : String
     var venderId : String
     var category : DataBaseItemCategory
-    var subCategory : DataBaseItemSubCategory
+    var subCategory: String?
     var description : String
     var dateUpdated : Date
     var sku : String
@@ -1198,6 +1203,15 @@ struct PurchasedItem:Identifiable,Codable,Equatable,Hashable{
     var notes : String
     var jobId: String
     var shoppingListItemId: String? = nil
+    var sourceShoppingListItemId: String? = nil
+    var installedShoppingListItemId: String? = nil
+    var partApprovalRequestId: String? = nil
+    var approvalRequestId: String? = nil
+    var customerApprovalRequestId: String? = nil
+    var partApprovalId: String? = nil
+    var invoiceId: String? = nil
+    var invoiceRef: String? = nil
+    var salesInvoiceId: String? = nil
     var status: String? = nil
     var workOrderId: String?
     var assignedJobId: String?

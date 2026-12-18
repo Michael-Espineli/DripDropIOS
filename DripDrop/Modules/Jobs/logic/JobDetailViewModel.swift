@@ -20,6 +20,14 @@ enum JobCommentFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum JobDetailLoadError: LocalizedError {
+    case invalidContext
+
+    var errorDescription: String? {
+        "This job could not be opened because its job or company ID is missing or invalid."
+    }
+}
+
 @MainActor
 final class JobDetailViewModel:ObservableObject{
     let dataService:any ProductionDataServiceProtocol
@@ -55,16 +63,11 @@ final class JobDetailViewModel:ObservableObject{
     @Published var editTaskItem: JobTask? = nil
 
     @Published var taskGroupItems : [JobTaskGroupItem] = []
-    @Published var description: String = "Tasks"
 
-    @Published private(set) var chosenView: String = "Plans"
-    @Published private(set) var viewOptionList:[String] = [
-        "Plans",
-        "Planned",
-        "Actual",
-        "Billing",
-        "History"
-    ]
+    @Published private(set) var detailLoadIssues: [String] = []
+    @Published private(set) var hasLoadedDetails = false
+    @Published private(set) var planOptions: [JobPlanOption] = []
+    @Published private(set) var laborLineItems: [JobLaborLineItem] = []
     @Published private(set) var jobTaskList:[JobTask] = []
     @Published private(set) var comments: [JobComment] = []
     @Published private(set) var historyEvents: [JobHistoryEvent] = []
@@ -76,7 +79,6 @@ final class JobDetailViewModel:ObservableObject{
     @Published private(set) var addingComment: Bool = false
     
     @Published private(set) var taskTypes:[String] = []
-    @Published private(set) var serviceStopIds:[String] = []
     
     @Published var shoppingItemList:[ShoppingListItem] = []
     @Published private(set) var purchasedItems: [PurchasedItem] = []
@@ -88,34 +90,17 @@ final class JobDetailViewModel:ObservableObject{
     @Published private(set) var serviceStops:[ServiceStop] = []
     @Published private(set) var actualPayLineItems: [TechnicianPayLineItem] = []
 
-    @Published private(set) var laborContracts:[LaborContract] = []
 
     @Published private(set) var jobTemplates:[JobTemplate] = []
     @Published private(set) var serviceStopTemplates:[ServiceStopTemplate] = []
     @Published private(set) var techList:[CompanyUser] = []
     
-    @Published private(set) var serviceLocations:[ServiceLocation] = []
-    @Published private(set) var serviceLocation:ServiceLocation? = nil
-    
-    @Published private(set) var bodiesOfWater: [BodyOfWater] = []
-    @Published private(set) var bodyOfWater:BodyOfWater? = nil
-    
-    @Published private(set) var equipmentList: [Equipment] = []
-    @Published private(set) var equipment:Equipment? = nil
-
-    @Published private(set) var purchasedPartCost: Double? = nil
-    @Published private(set) var shoppingListCost: Double? = nil
-    @Published private(set) var shoppingListPrice: Double? = nil
-    
-    @Published private(set) var updatedLaborCost: Double? = nil
-    @Published private(set) var employeeLaborCost: Double? = nil
-    @Published private(set) var employeeHours: Double = 0
-    @Published private(set) var employeeHourlyRate: Double = 2000
+    @Published private(set) var serviceLocation: ServiceLocation?
+    private let employeeHourlyRate: Double = 2000
 
     @Published var showLaborCostBreakDown: Bool = false
     @Published var showMaterialCostBreakDown: Bool = false
 
-    @Published private(set) var laborContractIds:[String] = []
     @Published private(set) var senderCompany:Company? = nil
     
     @Published private(set) var laborContract:LaborContract? = nil
@@ -153,152 +138,113 @@ final class JobDetailViewModel:ObservableObject{
     
 
     
-    func onLoad(companyId:String,serviceLocationId:String,job:Job) async throws {
+    func onLoad(companyId: String, serviceLocationId: String, job: Job) async throws {
+        guard Self.isDocumentID(companyId), Self.isDocumentID(job.id) else {
+            throw JobDetailLoadError.invalidContext
+        }
+        try Task.checkCancellation()
+
         loadedJobId = job.id
-        await loadHistory(companyId: companyId, jobId: job.id)
-        print("")
-        self.invoiceRef = job.invoiceRef ?? ""
-        self.invoiceNotes = job.invoiceNotes ?? ""
-        self.invoiceDate = job.invoiceDate
-        self.invoiceType = job.invoiceType
-        if job.billingStatus == .invoiced {
-            self.isInvoiced = true
+        invoiceRef = job.invoiceRef ?? ""
+        invoiceNotes = job.invoiceNotes ?? ""
+        invoiceDate = job.invoiceDate
+        invoiceType = job.invoiceType
+        isInvoiced = job.billingStatus == .invoiced
+        operationStatus = job.operationStatus
+        billingStatus = job.billingStatus
+        taskTypes = JobTaskType.allCases.map(\.rawValue)
+        laborLineItems = job.laborLineItems ?? job.estimateLaborLineItems ?? []
+
+        var issues: [String] = []
+        try await loadDetailSection("planned visits", issues: &issues) {
+            plannedServiceStops = try await dataService.fetchJobPlannedServiceStops(companyId: companyId, jobId: job.id)
         }
-        self.plannedServiceStops = try await dataService.fetchJobPlannedServiceStops(
-            companyId: companyId,
-            jobId: job.id
-        )
-        self.description = job.description
-        self.jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: job.id)
-        print("jobTaskList \(jobTaskList.count)")
-        
-        self.shoppingItemList = try await dataService.getAllShoppingListItemsByUserForJob(companyId: companyId, jobId: job.id, category: "Job")
-        print("shoppingItemList \(shoppingItemList.count)")
-  
-        self.operationStatus = job.operationStatus
-        self.billingStatus = job.billingStatus
-        self.sourceRepairRequest = nil
-        if let sourceRepairRequestId = job.sourceRepairRequestId,
-           !sourceRepairRequestId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            do {
-                self.sourceRepairRequest = try await dataService.getSpecificRepairRequest(
-                    companyId: companyId,
-                    repairRequestId: sourceRepairRequestId
-                )
-            } catch {
-                print("[][load source repair request] Error \(error)")
+        try await loadDetailSection("tasks", issues: &issues) {
+            jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: job.id)
+        }
+        try await loadDetailSection("products", issues: &issues) {
+            shoppingItemList = try await dataService.getAllShoppingListItemsByUserForJob(
+                companyId: companyId, jobId: job.id, category: "Job"
+            )
+        }
+        try await loadDetailSection("job plans", issues: &issues) {
+            planOptions = try await dataService.fetchJobPlanOptions(companyId: companyId, jobId: job.id)
+        }
+        if job.laborLineItems == nil, job.estimateLaborLineItems == nil {
+            try await loadDetailSection("services", issues: &issues) {
+                laborLineItems = try await dataService.fetchJobLaborLineItems(companyId: companyId, jobId: job.id)
             }
         }
-        var employeeMin = 0
-            //Other Company Stuff
+        try await loadDetailSection("service stops", issues: &issues) {
+            try await loadServiceStopsForJob(companyId: companyId, job: job, jobTasks: jobTaskList)
+        }
+        try await loadDetailSection("work offers", issues: &issues) {
+            workOffers = try await dataService.fetchWorkOffers(companyId: companyId, jobId: job.id)
+        }
+        try await loadDetailSection("purchased products", issues: &issues) {
+            try await getPurchaseCost(companyId: companyId, purchaseIds: job.purchasedItemsIds ?? [], jobId: job.id)
+        }
+        try await loadDetailSection("payroll", issues: &issues) {
+            actualPayLineItems = try await fetchActualPayLineItemsForLoadedStops(companyId: companyId, jobId: job.id)
+        }
+        try await loadDetailSection("company users", issues: &issues) {
+            techList = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
+        }
+
+        let locationCompanyId = job.otherCompany ? (job.senderId ?? "") : companyId
+        serviceLocation = nil
+        if Self.isDocumentID(locationCompanyId), Self.isDocumentID(serviceLocationId) {
+            try await loadDetailSection("service location", issues: &issues) {
+                serviceLocation = try await dataService.getServiceLocationById(companyId: locationCompanyId, locationId: serviceLocationId)
+            }
+        }
+        sourceRepairRequest = nil
+        if job.repairRequestSourcePath != "homeowner",
+           let repairRequestId = job.sourceRepairRequestId, Self.isDocumentID(repairRequestId) {
+            try await loadDetailSection("source repair request", issues: &issues) {
+                sourceRepairRequest = try await dataService.getSpecificRepairRequest(companyId: companyId, repairRequestId: repairRequestId)
+            }
+        }
         if job.otherCompany {
-            if let senderId = job.senderId {
-                    //Service Locations
-                self.serviceLocation = try await dataService.getServiceLocationById(companyId: senderId, locationId: serviceLocationId)
-                self.senderCompany = try await dataService.getCompany(companyId: senderId)
-                
-                //Items From other company
-                var total = 0
-                var price = 0
-                for item in shoppingItemList {
-                    if let id = item.dbItemId, let quantiyStr = item.quantity, let quantiy = Int(quantiyStr) {
-                        let dbItem = try await dataService.getDataBaseItem(companyId: senderId, dataBaseItemId: id)
-                        let subtotal = Int(dbItem.rate) * quantiy
-                        total = total + subtotal
-                        if let sellPrice = dbItem.sellPrice {
-                            let subPrice = Int(sellPrice) * quantiy
-                            price = price + subPrice
-                        }
-                    }
-                }
-                self.shoppingListCost = Double(total)
-                self.shoppingListPrice = Double(price)
-            }
-            if let receivedLaborContractId = job.receivedLaborContractId {
-                self.laborContract = try await dataService.getLaborContract(laborContractId: receivedLaborContractId)
-            }
-        } else {
-            self.serviceLocation = try await dataService.getServiceLocationById(companyId: companyId, locationId: serviceLocationId)
-            
-            var total = 0
-            var price = 0
-            for item in shoppingItemList {
-                if let id = item.dbItemId, let quantiyStr = item.quantity, let quantiy = Int(quantiyStr) {
-                    let dbItem = try await dataService.getDataBaseItem(companyId: companyId, dataBaseItemId: id)
-                    let subtotal = Int(dbItem.rate) * quantiy
-                    total = total + subtotal
-                    if let sellPrice = dbItem.sellPrice {
-                        let subPrice = Int(sellPrice) * quantiy
-                        price = price + subPrice
-                    }
+            if let senderId = job.senderId, Self.isDocumentID(senderId) {
+                try await loadDetailSection("sending company", issues: &issues) {
+                    senderCompany = try await dataService.getCompany(companyId: senderId)
                 }
             }
-            self.shoppingListCost = Double(total)
-            self.shoppingListPrice = Double(price)
+            if let contractId = job.receivedLaborContractId, Self.isDocumentID(contractId) {
+                try await loadDetailSection("labor contract", issues: &issues) {
+                    laborContract = try await dataService.getLaborContract(laborContractId: contractId)
+                }
+            }
         }
-        
-        //Get Task Types
-        self.taskTypes = JobTaskType.allCases.map(\.rawValue)
-        
-        //Labor Contractor Id and Service Stop Id
-        self.serviceStopIds = job.serviceStopIds
-        self.laborContractIds = []
-        self.serviceStops = []
-        self.laborContracts = []
-        
-        print("Received \(jobTaskList.count) Tasks")
-        for task in jobTaskList {
-            print("Task: \(task)") 
-            self.serviceStopIds.append(task.serviceStopId.id)
-            self.laborContractIds.append(task.laborContractId)
-            employeeMin = employeeMin + task.estimatedTime
-        }
-        
-        self.employeeHours = Double(employeeMin)/60
-        self.employeeLaborCost = Double(employeeHours) * employeeHourlyRate
-        print("")
-        try await loadServiceStopsForJob(companyId: companyId, job: job, jobTasks: jobTaskList)
-        print("got Service Stops")
-        
-        
-        self.laborContractIds.removeDuplicates()
-        self.laborContractIds.remove("")
-        var laborContractList:[LaborContract] = []
-        print("laborContractIds: \(laborContractIds)")
-        for id in laborContractIds {
-            laborContractList.append(try await dataService.getLaborContract(laborContractId: id))
-        }
-        self.laborContracts = laborContractList
-        print("got Labor Contracts")
-        
-        self.techList = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
 
-        //
-#warning(" Dont know if i Need these Developer")
-
-//        self.jobTemplates = try await SettingsManager.shared.getAllWorkOrderTemplates(companyId: companyId)
-//        self.serviceStopTemplates = try await SettingsManager.shared.getAllServiceStopTemplates(companyId: companyId)
-        
-        self.workOffers = try await dataService.fetchWorkOffers(
-            companyId: companyId,
-            jobId: job.id
-        )
-        
-        self.actualPayLineItems = try await fetchActualPayLineItemsForLoadedStops(
-            companyId: companyId, jobId: job.id
-        )
-        
-        try await getPurchaseCost(
-            companyId: companyId,
-            purchaseIds: job.purchasedItemsIds ?? [],
-            jobId: job.id
-        )
-        
+        try Task.checkCancellation()
+        detailLoadIssues = issues
+        hasLoadedDetails = true
         await loadComments(companyId: companyId, jobId: job.id)
     }
-    
+
+    private func loadDetailSection(
+        _ name: String,
+        issues: inout [String],
+        load: () async throws -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        do {
+            try await load()
+        } catch {
+            try Task.checkCancellation()
+            issues.append(name)
+            print("[JobDetailViewModel] Could not load \(name): \(error)")
+        }
+    }
+
+    private static func isDocumentID(_ value: String) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !value.contains("/")
+    }
+
     func loadHistory(companyId: String, jobId: String) async {
-        guard !companyId.isEmpty, !jobId.isEmpty else {
+        guard Self.isDocumentID(companyId), Self.isDocumentID(jobId) else {
             historyEvents = []
             historyLoading = false
             historyError = "Select a company to view job history."
@@ -312,6 +258,7 @@ final class JobDetailViewModel:ObservableObject{
     }
 
     func loadComments(companyId: String, jobId: String) async {
+        guard Self.isDocumentID(companyId), Self.isDocumentID(jobId) else { return }
         commentsLoading = true
         defer { commentsLoading = false }
         
@@ -400,219 +347,13 @@ final class JobDetailViewModel:ObservableObject{
         }
     }
     
-    func onDismissOfScheduleServiceStop(companyId:String,serviceLocationId:String,job:Job) async throws {
-        print("")
-        print("On Dismiss of schedule service stop")
-        self.jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: job.id)
-        print("jobTaskList")
-        print(jobTaskList)
-        
-        self.shoppingItemList = try await dataService.getAllShoppingListItemsByUserForJob(companyId: companyId, jobId: job.id, category: "Job")
-        print("shoppingItemList")
-        print(shoppingItemList)
-        
-        //Service Locations
-        if job.otherCompany {
-            if let senderId = job.senderId {
-                self.serviceLocation = try await dataService.getServiceLocationById(companyId: senderId, locationId: serviceLocationId)
-            }
-        } else {
-            self.serviceLocation = try await dataService.getServiceLocationById(companyId: companyId, locationId: serviceLocationId)
-        }
-        
-        //Get Task Types
-        self.taskTypes = JobTaskType.allCases.map(\.rawValue)
-        
-        //Labor Contractor Id and Service Stop Id
-        self.serviceStopIds = []
-        self.laborContractIds = []
-        self.serviceStops = []
-        self.laborContracts = []
-        
-        print("Received \(jobTaskList.count) Tasks")
-        for task in jobTaskList {
-            print("Task: \(task)")
-            self.serviceStopIds.append(task.serviceStopId.id)
-            self.laborContractIds.append(task.laborContractId)
-        }
-        
-        print("")
-        try await loadServiceStopsForJob(companyId: companyId, job: job, jobTasks: jobTaskList)
-        print("got Service Stops")
-        
-        
-        self.laborContractIds.removeDuplicates()
-        self.laborContractIds.remove("")
-        var laborContractList:[LaborContract] = []
-        print("laborContractIds: \(laborContractIds)")
-        for id in laborContractIds {
-            laborContractList.append(try await dataService.getLaborContract(laborContractId: id))
-        }
-        self.laborContracts = laborContractList
-        print("got Labor Contracts")
-        
-        self.techList = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
-        
-        self.workOffers = try await dataService.fetchWorkOffers(
-            companyId: companyId,
-            jobId: job.id
-        )
-
-        self.actualPayLineItems = try await fetchActualPayLineItemsForLoadedStops(
-            companyId: companyId, jobId: job.id
-        )
-
-    }
-    
-    func onDismissOfOfferLaborContract(companyId:String,serviceLocationId:String,job:Job) async throws {
-        print("")
-        print("On Dismiss of offer labor contract")
-        self.jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: job.id)
-        print("jobTaskList")
-        print(jobTaskList)
-        
-        self.shoppingItemList = try await dataService.getAllShoppingListItemsByUserForJob(companyId: companyId, jobId: job.id, category: "Job")
-        print("shoppingItemList")
-        print(shoppingItemList)
-        
-        //Service Locations
-        if job.otherCompany {
-            if let senderId = job.senderId {
-                self.serviceLocation = try await dataService.getServiceLocationById(companyId: senderId, locationId: serviceLocationId)
-            }
-        } else {
-            self.serviceLocation = try await dataService.getServiceLocationById(companyId: companyId, locationId: serviceLocationId)
-        }
-        
-        //Get Task Types
-        self.taskTypes = JobTaskType.allCases.map(\.rawValue)
-        
-        //Labor Contractor Id and Service Stop Id
-        self.serviceStopIds = []
-        self.laborContractIds = []
-        self.serviceStops = []
-        self.laborContracts = []
-        
-        print("Received \(jobTaskList.count) Tasks")
-        for task in jobTaskList {
-            print("Task: \(task)")
-            self.serviceStopIds.append(task.serviceStopId.id)
-            self.laborContractIds.append(task.laborContractId)
-        }
-        
-        print("")
-        try await loadServiceStopsForJob(companyId: companyId, job: job, jobTasks: jobTaskList)
-        print("got Service Stops")
-        
-        
-        self.laborContractIds.removeDuplicates()
-        self.laborContractIds.remove("")
-        var laborContractList:[LaborContract] = []
-        print("laborContractIds: \(laborContractIds)")
-        for id in laborContractIds {
-            laborContractList.append(try await dataService.getLaborContract(laborContractId: id))
-        }
-        self.laborContracts = laborContractList
-        print("got Labor Contracts")
-        
-        self.techList = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
-
-    }
-
-    func onChangeOfCustomer (companyId:String,customerId:String) async throws {
-        self.serviceLocations = try await dataService.getAllCustomerServiceLocationsId(companyId: companyId,customerId: customerId
-        )
-        
-        if serviceLocations.count != 0 {
-            self.serviceLocation = serviceLocations.first!
-        } else {
-            self.serviceLocation = ServiceLocation(
-                id: "",
-                nickName: "",
-                address: Address(streetAddress: "", city: "", state: "", zip: "", latitude: 0, longitude: 0),
-                gateCode: "",
-                mainContact: Contact(
-                    id: "",
-                    name: "",
-                    phoneNumber: "",
-                    email: ""
-                ),
-                bodiesOfWaterId: [],
-                rateType: "",
-                laborType: "",
-                chemicalCost: "",
-                laborCost: "",
-                rate: "",
-                customerId: "",
-                customerName: "",
-                preText: false,
-                isActive: true
-            )
-        }
-    }
-    
-    func onChangeOfServiceLocation(companyId:String,serviceLocation:ServiceLocation) async throws {
-        self.bodiesOfWater = try await dataService.getAllBodiesOfWaterByServiceLocation(companyId: companyId, serviceLocation: serviceLocation)
-
-        
-        if bodiesOfWater.count != 0 {
-            self.bodyOfWater = bodiesOfWater.first!
-        } else {
-            self.bodyOfWater = BodyOfWater(
-                id: "",
-                name: "",
-                gallons: "",
-                material: "",
-                customerId: "",
-                serviceLocationId: "",
-                lastFilled: Date(),
-                isActive: true
-            )
-        }
-    }
-    
-    func onChangeOfBodyOfWater(companyId:String,bodyOfWater:BodyOfWater) async throws {
-        self.equipmentList = try await EquipmentManager.shared.getEquipmentByBodyOfWater(companyId: companyId, bodyOfWater: bodyOfWater)
-
-        
-        if equipmentList.count != 0 {
-            equipment = equipmentList.first!
-        } else {
-            equipment = Equipment(
-                id: "",
-                name: "",
-                type: .filter,
-                typeId: "",
-                make: "",
-                makeId: "",
-                model: "",
-                modelId: "",
-                dateInstalled: Date(),
-                status: .operational,
-                needsService: true,
-                notes: "",
-                customerName: "",
-                customerId: "",
-                serviceLocationId: "",
-                bodyOfWaterId: "", 
-                isActive: true
-            )
-        }
-    }
-    
-    func updateDescription(companyId: String, jobId: String) async throws {
-        try await dataService.updateJobDescription(companyId: companyId, jobId: jobId, description: description)
-    }
-    
     func loadServiceStopsForJob(
         companyId: String,
         job: Job,
         jobTasks: [JobTask]
     ) async throws {
-        var ids = job.serviceStopIds
-        ids.append(contentsOf: jobTasks.map { $0.serviceStopId.id })
-        ids.removeDuplicates()
-        ids.remove("")
+        let ids = Set(job.serviceStopIds + jobTasks.map { $0.serviceStopId.id })
+            .filter { Self.isDocumentID($0) }
 
         var stopsById: [String: ServiceStop] = [:]
         print("serviceStopIds: \(ids)")
@@ -640,7 +381,6 @@ final class JobDetailViewModel:ObservableObject{
 
         self.serviceStops = Array(stopsById.values)
             .sorted { $0.serviceDate > $1.serviceDate }
-        self.serviceStopIds = self.serviceStops.map(\.id)
     }
 
     func getPurchaseCost(
@@ -648,31 +388,30 @@ final class JobDetailViewModel:ObservableObject{
         purchaseIds: [String],
         jobId: String
     ) async throws {
-        var total: Double = 0
         var itemsById: [String: PurchasedItem] = [:]
 
-        for id in purchaseIds {
-            let purchase = try await dataService.getSingleItem(
-                itemId: id,
-                companyId: companyId
-            )
-
-            itemsById[purchase.id] = purchase
+        for id in Set(purchaseIds) where Self.isDocumentID(id) {
+            do {
+                let purchase = try await dataService.getSingleItem(itemId: id, companyId: companyId)
+                itemsById[purchase.id] = purchase
+            } catch {
+                try Task.checkCancellation()
+                print("[JobDetailViewModel] Could not load linked purchase \(id): \(error)")
+            }
         }
 
         let attachedPurchases = try await Firestore.firestore()
             .collection("companies/\(companyId)/purchasedItems")
             .whereField("jobId", isEqualTo: jobId)
-            .getDocuments(as: PurchasedItem.self)
+            .getDocuments()
 
-        for purchase in attachedPurchases {
-            itemsById[purchase.id] = purchase
+        for document in attachedPurchases.documents {
+            if let purchase = try? document.data(as: PurchasedItem.self) {
+                itemsById[purchase.id] = purchase
+            }
         }
 
-        let items = Array(itemsById.values)
-        self.purchasedItems = items.sorted { $0.date > $1.date }
-        total = items.reduce(0) { $0 + $1.totalAfterTax }
-        self.purchasedPartCost = total
+        purchasedItems = itemsById.values.sorted { $0.date > $1.date }
     }
 
     func loadUnassignedPurchasedItems(
@@ -748,7 +487,6 @@ final class JobDetailViewModel:ObservableObject{
 
         purchasedItems = (attachedItems + purchasedItems.filter { !selectedIdSet.contains($0.id) })
             .sorted { $0.date > $1.date }
-        purchasedPartCost = purchasedItems.reduce(0) { $0 + $1.totalAfterTax }
         availablePurchasedItems.removeAll { selectedIdSet.contains($0.id) }
         let selectedDatabaseItemIds = Set(items.map(\.itemId))
         availablePurchasedItemCategories = availablePurchasedItemCategories.filter { key, _ in
@@ -1379,27 +1117,27 @@ final class JobDetailViewModel:ObservableObject{
             category = mappedCategory
         } else {
             switch dataBaseItem.subCategory {
-            case .heater:
+            case "Heater":
                 category = .heater
-            case .filter:
+            case "Filter":
                 category = .filter
                 needsService = true
                 serviceFrequency = 6
                 serviceFrequencyEvery = .monthly
-            case .pump:
+            case "Pump":
                 category = .pump
-            case .cleaner:
+            case "Cleaner":
                 category = .cleaner
-            case .saltCell:
+            case "Salt Cell":
                 category = .saltCell
                 needsService = true
                 serviceFrequency = 6
                 serviceFrequencyEvery = .monthly
-            case .light:
+            case "Light":
                 category = .light
-            case .controlSystem:
+            case "Control System":
                 category = .controlSystem
-            case .autoChlorinator:
+            case "Auto Chlorinator":
                 category = .autoChlorinator
             default:
                 category = .autoChlorinator
@@ -1856,7 +1594,7 @@ extension JobDetailViewModel {
     var actualPurchasedMaterialCostCents: Int {
         purchasedItems.filter { $0.returned != true && $0.personalPurchase != true && $0.assignmentStatus != "personal" }
             .reduce(0) { total, item in
-                total + (item.receiptLineTotalCents ?? Int(item.total.rounded()))
+                total + (item.receiptLineTotalCents ?? (Int(exactly: item.total.rounded()) ?? 0))
             }
     }
 
@@ -1869,10 +1607,11 @@ extension JobDetailViewModel {
     }
 
     var billablePurchasedMaterialPriceCents: Int {
-        Int(billablePurchasedItems.reduce(0.0) { partial, item in
-            let rate = item.jobMaterialBillingRate
-            return partial + (rate * item.quantity)
-        }.rounded())
+        let total = billablePurchasedItems.reduce(0.0) { partial, item in
+            let lineTotal = item.jobMaterialBillingRate * item.quantity
+            return partial + (lineTotal.isFinite ? lineTotal : 0)
+        }
+        return Int(exactly: total.rounded()) ?? 0
     }
 
     var shoppingItemsNeedPurchase: [ShoppingListItem] {
@@ -1891,14 +1630,56 @@ extension JobDetailViewModel {
 
 extension JobDetailViewModel {
 
-    func dashboardSummary(for job: Job) -> JobDashboardSummary {
+    var executionProgress: JobExecutionProgress {
         let openTasks = jobTaskList.filter { $0.status != .finished }
-        let openProducts = shoppingItemList.filter { $0.status != .installed && $0.shoppingListActive }
-        let activeOffers = workOffers.filter { ![WorkOfferStatus.rejected, .cancelled, .expired, .completed].contains($0.status) }
-        let offered = Set(activeOffers.flatMap(\.jobTaskIds))
-        let accepted = Set(activeOffers.flatMap { ($0.claims ?? []).filter { ["Accepted", "Scheduled", "In Progress"].contains($0.status) }.flatMap(\.taskIds) })
-        let blocked = Set(openProducts.filter { ![ShoppingListStatus.purchased, .delivered].contains($0.status) }.compactMap(\.linkedTaskId))
-        let ready = openTasks.filter { !blocked.contains($0.id) }
+        let completedTaskIds = Set(jobTaskList.filter { $0.status == .finished }.map(\.id))
+        let openProducts = shoppingItemList.filter { $0.status != .installed }
+        let outstandingTaskIds = Set(openProducts.compactMap(\.linkedTaskId))
+        let blockedTaskIds = Set(openProducts.filter {
+            $0.status != .purchased && $0.status != .delivered
+        }.compactMap(\.linkedTaskId))
+        let activeOffers = workOffers.filter {
+            ![WorkOfferStatus.rejected, .cancelled, .expired, .completed].contains($0.status)
+        }
+
+        var progress = JobExecutionProgress()
+        progress.remainingTaskCount = openTasks.count
+        progress.remainingProductUnits = openProducts.reduce(0) { total, item in
+            let quantity = Double(item.quantity ?? "") ?? 1
+            let installed = item.installedQuantity ?? 0
+            let orderedUnits = quantity.isFinite && quantity != 0 ? quantity : 1
+            return total + max(0, orderedUnits - (installed.isFinite ? installed : 0))
+        }
+        progress.remainingServiceCount = laborLineItems.filter { line in
+            let taskIds = line.linkedTaskIds
+            return line.completionStatus != "Finished" && (
+                taskIds.isEmpty || !completedTaskIds.isSuperset(of: taskIds)
+                    || !outstandingTaskIds.isDisjoint(with: taskIds)
+            )
+        }.count
+
+        for task in openTasks {
+            let offer = activeOffers.first { $0.jobTaskIds.contains(task.id) }
+            let hasAcceptedClaim = offer?.claims?.contains {
+                ["Accepted", "Scheduled"].contains($0.status) && $0.taskIds.contains(task.id)
+            } ?? false
+
+            if blockedTaskIds.contains(task.id) {
+                progress.blockedTaskCount += 1
+            } else if !task.serviceStopId.id.isEmpty {
+                progress.scheduledTaskCount += 1
+            } else if !task.workerId.isEmpty || hasAcceptedClaim {
+                progress.unscheduledTaskCount += 1
+            } else if offer != nil {
+                progress.offeredTaskCount += 1
+            } else {
+                progress.unassignedTaskCount += 1
+            }
+        }
+        return progress
+    }
+
+    func dashboardSummary(for job: Job) -> JobDashboardSummary {
         return JobDashboardSummary(
             jobRateCents: job.rate,
             plannedServiceStopLaborCents: plannedServiceStopLaborCents,
@@ -1912,15 +1693,7 @@ extension JobDetailViewModel {
             openOfferCount: workOffers.filter { $0.status.isOpen }.count,
             acceptedOfferCount: workOffers.filter { $0.status == .accepted }.count,
             acceptedOffersReadyToScheduleCount: workOffers.acceptedReadyToScheduleCount,
-            payrollNeedsReviewCount: actualPayrollNeedsReviewCount,
-            remainingTaskCount: jobTaskList.filter { $0.status != .finished }.count,
-            remainingProductUnits: openProducts.reduce(0) { $0 + max(0,(Double($1.quantity ?? "1") ?? 1) - ($1.installedQuantity ?? 0)) },
-            remainingServiceCount: (job.laborLineItems ?? []).filter { line in line.completionStatus != "Finished" && (line.linkedTaskIds.isEmpty || line.linkedTaskIds.contains { taskId in !jobTaskList.contains { $0.id == taskId && $0.status == .finished } } || openProducts.contains { line.linkedTaskIds.contains($0.linkedTaskId ?? "") }) }.count,
-            unassignedTaskCount: ready.filter { $0.workerId.isEmpty && !offered.contains($0.id) && $0.serviceStopId.id.isEmpty }.count,
-            unscheduledTaskCount: ready.filter { $0.serviceStopId.id.isEmpty && (!$0.workerId.isEmpty || accepted.contains($0.id)) }.count,
-            offeredTaskCount: ready.filter { $0.serviceStopId.id.isEmpty && $0.workerId.isEmpty && offered.contains($0.id) && !accepted.contains($0.id) }.count,
-            scheduledTaskCount: ready.filter { !$0.serviceStopId.id.isEmpty }.count,
-            blockedTaskCount: openTasks.filter { blocked.contains($0.id) }.count
+            payrollNeedsReviewCount: actualPayrollNeedsReviewCount
         )
     }
 

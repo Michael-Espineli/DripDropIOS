@@ -196,6 +196,7 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
     @Published var dateCreated: Date = Date()
     @Published var operationStatus: JobOperationStatus = .estimatePending
     @Published var billingStatus: JobBillingStatus = .draft
+    @Published var pricing = JobPricingDraft()
 
     @Published var installationParts: [WODBItem] = []
     @Published var installationPart: WODBItem = WODBItem(
@@ -253,14 +254,13 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
     @Published var isSubmitting: Bool = false
     @Published var issuePriority: JobIssuePriorityLevel = .defaultLevel
 
-    func onLoad(companyId: String, repairRequest: RepairRequest) async throws {
+    func onLoad(company: Company, userId: String?, roleName: String?, repairRequest: RepairRequest) async throws {
+        let companyId = company.id
         self.repairRequest = repairRequest
         self.issuePriority = repairRequest.normalizedIssuePriority
 
-        let workOrderCount = try await dataService.getWorkOrderCount(companyId: companyId)
-
         self.jobId = "comp_wo_" + UUID().uuidString
-        self.jobInternalId = "J" + String(workOrderCount)
+        self.jobInternalId = "Assigned when saved"
 
         self.description = repairRequest.description
         self.repairRequestPhotos = repairRequest.photoUrls
@@ -269,6 +269,12 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
             companyId: companyId,
             status: "Active"
         )
+        if let admin = defaultJobAdmin(
+            in: techList, defaultAdminId: company.defaultAdminId, currentUserId: userId,
+            ownerId: company.ownerId, currentRoleName: roleName
+        ) {
+            self.admin = admin
+        }
 
         self.taskTypes = JobTaskType.allCases.map(\.rawValue)
 
@@ -407,6 +413,9 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
 
         let fullCustomerName = customer.firstName + " " + customer.lastName
 
+        guard let estimatePricing = pricing.terms else {
+            throw NSError(domain: "JobCreation", code: 5, userInfo: [NSLocalizedDescriptionKey: "Enter valid estimate pricing."])
+        }
         var job = Job(
             id: jobId,
             internalId: jobInternalId,
@@ -437,92 +446,25 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
             invoiceType: nil,
             invoiceNotes: nil
         )
+        job.jobEstimatePricing = estimatePricing
         job.sourceRepairRequestId = repairRequest?.id
+        job.repairRequestSourcePath = "company"
+        job.repairRequestPhotos = repairRequestPhotos
         job.setIssuePriority(issuePriority)
 
-        try await dataService.uploadWorkOrder(
+        let scheduledTasks = Dictionary(uniqueKeysWithValues: serviceStopTasks.map { ($0.key.id, $0.value) })
+        let saved = try await dataService.commitNewJob(
             companyId: companyId,
-            workOrder: job
+            job: job,
+            scope: NewJobScope(
+                tasks: jobTaskList,
+                plannedStops: plannedServiceStops,
+                shoppingItems: shoppingItemList,
+                scheduledStops: serviceStops,
+                scheduledTasks: scheduledTasks
+            )
         )
-        
-        for plannedStop in plannedServiceStops {
-            try await dataService.saveJobPlannedServiceStop(plannedStop)
-        }
-        
-        for task in jobTaskList {
-            try await dataService.uploadJobTask(
-                companyId: companyId,
-                jobId: jobId,
-                task: task
-            )
-        }
-
-        for item in shoppingItemList {
-            var updatedItem = item
-            updatedItem.jobId = jobId
-            updatedItem.customerId = customer.id
-            updatedItem.customerName = fullCustomerName
-
-            try await dataService.addNewShoppingListItem(
-                companyId: companyId,
-                shoppingListItem: updatedItem
-            )
-        }
-
-        for stop in serviceStops {
-            try await dataService.uploadServiceStop(
-                companyId: companyId,
-                serviceStop: stop
-            )
-
-            let tasks: [ServiceStopTask] = serviceStopTasks[stop] ?? []
-
-            for task in tasks {
-                try await dataService.uploadServiceStopTask(
-                    companyId: companyId,
-                    serviceStopId: stop.id,
-                    task: task
-                )
-
-                try dataService.updateJobTaskWorkerId(
-                    companyId: companyId,
-                    jobId: job.id,
-                    taskId: task.id,
-                    workerId: stop.techId
-                )
-
-                try dataService.updateJobTaskWorkerName(
-                    companyId: companyId,
-                    jobId: job.id,
-                    taskId: task.id,
-                    workerName: stop.tech
-                )
-
-                try dataService.updateJobTaskWorkerType(
-                    companyId: companyId,
-                    jobId: job.id,
-                    taskId: task.id,
-                    workerType: .employee
-                )
-
-                try dataService.updateJobTaskServiceStopId(
-                    companyId: companyId,
-                    jobId: job.id,
-                    taskId: task.id,
-                    serviceStopId: IdInfo(
-                        id: stop.id,
-                        internalId: stop.internalId
-                    )
-                )
-
-                try await dataService.updateJobTaskStatus(
-                    companyId: companyId,
-                    jobId: job.id,
-                    taskId: task.id,
-                    status: .scheduled
-                )
-            }
-        }
+        self.jobInternalId = saved.internalId
 
         try await updateRepairRequestAfterJobCreated(companyId: companyId)
 
@@ -586,6 +528,7 @@ final class AddNewJobFromRepairRequestViewModel: ObservableObject {
         serviceLocation.id != "" &&
         admin.userId != "" &&
         admin.id != "" &&
+        pricing.terms != nil &&
         rateDouble >= 0 &&
         laborCostDouble >= 0
     }
@@ -734,7 +677,9 @@ struct AddNewJobFromRepairRequest: View {
             do {
                 if let company = masterDataManager.currentCompany {
                     try await VM.onLoad(
-                        companyId: company.id,
+                        company: company,
+                        userId: masterDataManager.user?.id,
+                        roleName: masterDataManager.role?.name,
                         repairRequest: repairRequest
                     )
                 } else {
@@ -953,6 +898,7 @@ extension AddNewJobFromRepairRequest {
     var info: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("Info", systemImage: "briefcase")
+            JobPricingFields(draft: $VM.pricing)
 
             Picker("Priority", selection: $VM.issuePriority) {
                 ForEach(JobIssuePriorityLevel.allCases) { priority in

@@ -346,7 +346,8 @@ final class PoolEquipmentScannerViewModel: ObservableObject {
 
     func addEquipmentDraft() {
         let nextIndex = equipmentDrafts.count
-        let category = EquipmentCategory.allCases[nextIndex % EquipmentCategory.allCases.count]
+        let categories = EquipmentCategory.selectable(includingChemicalDispenser: false)
+        let category = categories[nextIndex % categories.count]
         let catalogMatch = bestUniversalCatalogMatch(for: nil, category: category, index: nextIndex)
         equipmentDrafts.append(
             PoolEquipmentScanEquipmentDraft.draft(
@@ -570,7 +571,7 @@ final class PoolEquipmentScannerViewModel: ObservableObject {
             return searchText.contains("cleaner") || searchText.contains("vacuum")
         case .controlSystem:
             return searchText.contains("control") || searchText.contains("automation")
-        case .autoChlorinator:
+        case .autoChlorinator, .chemicalDispenser:
             return searchText.contains("chlorinator") || searchText.contains("feeder")
         case .other:
             return false
@@ -881,7 +882,7 @@ private extension PoolEquipmentScannerView {
 
             HStack(spacing: 8) {
                 Picker("Category", selection: draft.confirmedCategory) {
-                    ForEach(EquipmentCategory.allCases, id: \.self) { category in
+                    ForEach(EquipmentCategory.selectable(includingChemicalDispenser: masterDataManager.isFeatureEnabled(.chemicalDispensers)), id: \.self) { category in
                         Text(category.rawValue).tag(category)
                     }
                 }

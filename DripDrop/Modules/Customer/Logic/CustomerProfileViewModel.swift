@@ -311,6 +311,8 @@ struct CustomerPartApproval: Identifiable, Codable, Hashable {
     var approvalStatus: String?
     var fulfillmentStatus: String?
     var sourceType: String?
+    var sourceRecordType: String? = nil
+    var sourcePurchasedItemId: String? = nil
     var requestedAt: Date?
     var createdAt: Date?
     var updatedAt: Date?

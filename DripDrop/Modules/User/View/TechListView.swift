@@ -51,11 +51,9 @@ struct TechListView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 10)
 
-                if !searchTerm.isEmpty || searchField {
-                    searchBar
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
-                }
+                searchBar
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
 
                 directoryList
             }
@@ -91,13 +89,6 @@ struct TechListView: View {
 
                     Button(action: addUser) {
                         ListActionIcon(.add, title: "Add User")
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        searchField.toggle()
-                    } label: {
-                        ListActionIcon(.search, isSelected: searchField || !searchTerm.isEmpty)
                     }
                     .buttonStyle(.plain)
                 }
@@ -291,6 +282,7 @@ extension TechListView {
             .padding(.horizontal, 14)
             .padding(.top, 4)
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await reloadDirectory(for: selected)
         }
@@ -303,8 +295,9 @@ extension TechListView {
                 .foregroundStyle(.secondary)
 
             TextField("Search users", text: $searchTerm)
-                .focused($searchField, equals: true)
+                .focused($searchField)
                 .submitLabel(.search)
+                .onSubmit { searchField = false }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
@@ -319,6 +312,7 @@ extension TechListView {
                         .background(.thinMaterial, in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
         .font(.subheadline)
@@ -341,11 +335,11 @@ extension TechListView {
                     .background(.thinMaterial, in: Circle())
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(searchTerm.isEmpty ? "No \(selected.rawValue.lowercased()) users found." : "No matches found.")
+                    Text(searchTerms.isEmpty ? "No \(selected.rawValue.lowercased()) users found." : "No matches found.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text(searchTerm.isEmpty ? "Use the add action to invite a user." : "Try a different name, role, company, or status.")
+                    Text(searchTerms.isEmpty ? "Use the add action to invite a user." : "Try a different name or role.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -354,7 +348,7 @@ extension TechListView {
                 Spacer()
             }
 
-            if searchTerm.isEmpty {
+            if searchTerms.isEmpty {
                 Button(action: addUser) {
                     HStack {
                         Image(systemName: "plus")
@@ -387,25 +381,21 @@ extension TechListView {
             Button(action: addUser) {
                 ListActionIcon(.add, title: "Add User")
             }
-
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                    searchField.toggle()
-                }
-            } label: {
-                ListActionIcon(.search, isSelected: searchField || !searchTerm.isEmpty)
-            }
         }
     }
 
+    private var searchTerms: [String] {
+        searchTerm.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
     private var filteredCompanyUsers: [CompanyUser] {
-        let query = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let terms = searchTerms
         let users = VM.companyUsers.sorted { $0.userName.localizedCaseInsensitiveCompare($1.userName) == .orderedAscending }
 
-        guard !query.isEmpty else { return users }
+        guard !terms.isEmpty else { return users }
 
         return users.filter { user in
-            [
+            let searchableText = [
                 user.userName,
                 user.roleName,
                 user.status.rawValue,
@@ -414,21 +404,20 @@ extension TechListView {
                 companyUserVehicleLabel(user)
             ]
             .joined(separator: " ")
-            .lowercased()
-            .contains(query)
+            return terms.allSatisfy { searchableText.localizedStandardContains($0) }
         }
     }
 
     private var filteredPendingInvites: [Invite] {
-        let query = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let terms = searchTerms
         let invites = VM.pendingInviteList.sorted {
             "\($0.firstName) \($0.lastName)".localizedCaseInsensitiveCompare("\($1.firstName) \($1.lastName)") == .orderedAscending
         }
 
-        guard !query.isEmpty else { return invites }
+        guard !terms.isEmpty else { return invites }
 
         return invites.filter { invite in
-            [
+            let searchableText = [
                 invite.firstName,
                 invite.lastName,
                 invite.email,
@@ -437,8 +426,7 @@ extension TechListView {
                 invite.displayStatus
             ]
             .joined(separator: " ")
-            .lowercased()
-            .contains(query)
+            return terms.allSatisfy { searchableText.localizedStandardContains($0) }
         }
     }
 
@@ -450,7 +438,7 @@ extension TechListView {
     }
 
     private var directorySubtitle: String {
-        if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if searchTerms.isEmpty {
             return selected == .pending ? "Invitations awaiting a response." : "Active company users and their roles."
         }
 

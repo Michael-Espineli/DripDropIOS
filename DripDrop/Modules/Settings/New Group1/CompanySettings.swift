@@ -454,7 +454,7 @@
                                     }
                                 }
                             }
-                            if role.permissionIdList.contains(where: [ "820","840", "850", "860"].contains) {
+                            if ["820", "840", "850", "860", "920"].contains(where: role.hasPermission) {
                                 settingsSection(
                                     title: "Operations",
                                     systemImage: "building.2"
@@ -492,7 +492,7 @@
                                         .buttonStyle(.plain)
                                     }
 
-                                    if role.permissionIdList.contains("860") {
+                                    if role.hasPermission("860") {
                                         NavigationLink(value: Route.userRoles(dataService: dataService)) {
                                             settingsRow(
                                                 title: "User Roles",
@@ -502,14 +502,16 @@
                                         }
                                         .buttonStyle(.plain)
                                     }
-                                    NavigationLink(value: Route.jobTemplates(dataService: dataService)) {
-                                        settingsRow(
-                                            title: "Job Templates",
-                                            subtitle: "Reuseable Jobs Templates",
-                                            systemImage: "info.circle"
-                                        )
+                                    if role.hasPermission("920") {
+                                        NavigationLink(value: Route.jobTemplates(dataService: dataService)) {
+                                            settingsRow(
+                                                title: "Job Templates",
+                                                subtitle: "Manage reusable job templates.",
+                                                systemImage: "info.circle"
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                     
 
                                 }
@@ -532,7 +534,7 @@
                                 }
                             }
                             
-                            if role.permissionIdList.contains("420") {
+                            if role.hasPermission("420"), masterDataManager.isFeatureEnabled(.payroll) {
                                 settingsSection(
                                     title: "Pay Roll",
                                     systemImage: "doc.text"

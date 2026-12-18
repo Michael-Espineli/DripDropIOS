@@ -47,6 +47,7 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
     var bodyOfWaterId : String
     var photoUrls:[DripDropStoredImage]?
     var isActive:Bool
+    private(set) var hasStoredActiveStatus = true
     var dateUninstalled : Date?
     var fieldSurveyAudit: FieldSurveyEquipmentAudit?
     init(
@@ -153,6 +154,8 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
 
     private enum LegacyCodingKeys: String, CodingKey {
         case active
+        case operationStatus
+        case equipmentStatus
     }
 
     init(from decoder: Decoder) throws {
@@ -213,8 +216,12 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
         self.dateInstalled = try container.decodeIfPresent(Date.self, forKey: .dateInstalled)
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
 
-        let statusRaw = try container.decodeIfPresent(String.self, forKey: .status) ?? EquipmentStatus.operational.rawValue
-        self.status = EquipmentStatus(rawValue: statusRaw) ?? .operational
+        let storedStatus = [
+            try? container.decode(String.self, forKey: .status),
+            try? legacyContainer.decode(String.self, forKey: .operationStatus),
+            try? legacyContainer.decode(String.self, forKey: .equipmentStatus),
+        ].compactMap { $0 }.first { !$0.isEmpty }
+        self.status = storedStatus.flatMap { EquipmentStatus(storedValue: $0) } ?? .operational
 
         self.needsService = try container.decodeIfPresent(Bool.self, forKey: .needsService) ?? false
         self.cleanFilterPressure = decodeFlexibleInt(.cleanFilterPressure)
@@ -225,9 +232,9 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
         let decodedLegacyFrequency = decodeFlexibleInt(.serviceFrequencyEvery)
         self.serviceFrequency = decodedServiceFrequency ?? decodedLegacyFrequency
 
-        if let rawEvery = try container.decodeIfPresent(String.self, forKey: .serviceFrequencyEvery) {
+        if let rawEvery = try? container.decode(String.self, forKey: .serviceFrequencyEvery) {
             self.serviceFrequencyEvery = normalizeFrequencyUnit(rawEvery)
-        } else if let rawLegacyEvery = try container.decodeIfPresent(String.self, forKey: .serviceFrequency) {
+        } else if let rawLegacyEvery = try? container.decode(String.self, forKey: .serviceFrequency) {
             self.serviceFrequencyEvery = normalizeFrequencyUnit(rawLegacyEvery)
         } else {
             self.serviceFrequencyEvery = nil
@@ -240,9 +247,10 @@ struct Equipment:Identifiable,Codable,Equatable,Hashable{
         self.serviceLocationId = try container.decodeIfPresent(String.self, forKey: .serviceLocationId) ?? ""
         self.bodyOfWaterId = try container.decodeIfPresent(String.self, forKey: .bodyOfWaterId) ?? ""
         self.photoUrls = try container.decodeIfPresent([DripDropStoredImage].self, forKey: .photoUrls)
-        self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive)
-            ?? legacyContainer.decodeIfPresent(Bool.self, forKey: .active)
-            ?? true
+        let storedActiveStatus = (try? container.decode(Bool.self, forKey: .isActive))
+            ?? (try? legacyContainer.decode(Bool.self, forKey: .active))
+        self.hasStoredActiveStatus = storedActiveStatus != nil
+        self.isActive = storedActiveStatus ?? true
         self.dateUninstalled = try container.decodeIfPresent(Date.self, forKey: .dateUninstalled)
         self.fieldSurveyAudit = try? container.decodeIfPresent(FieldSurveyEquipmentAudit.self, forKey: .fieldSurveyAudit)
     }

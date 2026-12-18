@@ -7,13 +7,11 @@
 
 import Foundation
 import SwiftUI
-import FirebaseFirestore
 import MapKit
 
 @MainActor
 final class EquipmentViewModel:ObservableObject{
     private var dataService: any ProductionDataServiceProtocol
-    private let equipmentPageSize = 25
     init(dataService: any ProductionDataServiceProtocol) {
         self.dataService = dataService
     }
@@ -29,9 +27,11 @@ final class EquipmentViewModel:ObservableObject{
 
     @Published private(set) var equipment: Equipment? = nil
     @Published private(set) var part: EquipmentPart? = nil
-    private var lastDocument:DocumentSnapshot? = nil
-    @Published private(set) var hasMoreEquipment: Bool = true
-    @Published private(set) var isLoadingEquipmentPage: Bool = false
+    private var equipmentBoardRequestID = UUID()
+    @Published private(set) var equipmentBoardCompanyID: String?
+    @Published private(set) var isLoadingEquipmentBoard = false
+    @Published private(set) var equipmentBoardError: String?
+    @Published private var inactiveCustomerIDs: Set<String> = []
 
     //ARRAYS
     @Published private(set) var listOfEquipment:[Equipment] = []
@@ -223,34 +223,50 @@ final class EquipmentViewModel:ObservableObject{
     //----------------------------------------------------
     //                    READ
     //----------------------------------------------------
-    func getAllEquipmentBy25(companyId:String, reset: Bool = false) async throws{
-        if reset {
-            lastDocument = nil
-            hasMoreEquipment = true
+    func loadEquipmentBoard(companyId: String?) async {
+        let requestID = UUID()
+        equipmentBoardRequestID = requestID
+        if equipmentBoardCompanyID != companyId {
+            equipmentBoardCompanyID = companyId
             listOfEquipment = []
             displayEquipment = []
+            inactiveCustomerIDs = []
         }
-        guard !isLoadingEquipmentPage, hasMoreEquipment else { return }
+        equipmentBoardError = nil
+        isLoadingEquipmentBoard = companyId != nil
+        guard let companyId else { return }
+        defer {
+            if equipmentBoardRequestID == requestID {
+                isLoadingEquipmentBoard = false
+            }
+        }
 
-        isLoadingEquipmentPage = true
-        defer { isLoadingEquipmentPage = false }
+        async let equipment = dataService.getAllEquipment(companyId: companyId)
+        async let customers = try? dataService.getAllCustomers(companyId: companyId)
 
-        let page = try await dataService.getAllEquipmentCount(
-            companyId: companyId,
-            count: equipmentPageSize,
-            lastDocument: lastDocument
-        )
-
-        self.listOfEquipment.append(contentsOf: page.equipmentList)
-        self.lastDocument = page.lastDocument
-        self.hasMoreEquipment = page.equipmentList.count == equipmentPageSize && page.lastDocument != nil
-        filterEquipmentList()
+        do {
+            let (records, customerRecords) = try await (equipment, customers)
+            guard equipmentBoardRequestID == requestID, !Task.isCancelled else { return }
+            listOfEquipment = records
+            if let customerRecords {
+                inactiveCustomerIDs = Set(customerRecords.lazy.filter { !$0.active && !$0.id.isEmpty }.map(\.id))
+            } else {
+                equipmentBoardError = "Couldn’t verify customer activity. Refresh to try again."
+            }
+            filterEquipmentList()
+        } catch {
+            guard equipmentBoardRequestID == requestID, !Task.isCancelled else { return }
+            equipmentBoardError = "Couldn’t load equipment. Refresh to try again."
+        }
     }
+
+    func isActiveOnEquipmentBoard(_ equipment: Equipment) -> Bool {
+        equipment.hasStoredActiveStatus && equipment.isActive && !inactiveCustomerIDs.contains(equipment.customerId)
+    }
+
     func getAllEquipment(companyId: String) async throws {
         
         self.listOfEquipment = try await EquipmentManager.shared.getAllEquipment(companyId: companyId)
-        self.lastDocument = nil
-        self.hasMoreEquipment = false
         filterEquipmentList()
     }
     func getEquipmentSnapShot(companyId: String) async throws {

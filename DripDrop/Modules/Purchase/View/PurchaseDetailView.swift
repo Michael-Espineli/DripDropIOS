@@ -24,9 +24,11 @@ struct PurchaseDetailView: View {
     @StateObject private var jobVM : JobViewModel
     @State private var purchase : PurchasedItem
     @State private var useablePurchaseItem : PurchasedItem? = nil
+    private let onLinkJob: ((Job) async throws -> Void)?
 
     
-    init(purchase:PurchasedItem,dataService:any ProductionDataServiceProtocol){
+    init(purchase: PurchasedItem, dataService: any ProductionDataServiceProtocol, onLinkJob: ((Job) async throws -> Void)? = nil) {
+        self.onLinkJob = onLinkJob
         _customerVM = StateObject(wrappedValue: CustomerViewModel(dataService: dataService))
         _jobVM = StateObject(wrappedValue: JobViewModel(dataService: dataService))
         _purchase = State(wrappedValue: purchase)
@@ -188,7 +190,14 @@ struct PurchaseDetailView: View {
             Task{
                 if let company = masterDataManager.currentCompany, let useablePurchaseItem{
                     do {
-                        if job.id == "" {return}
+                        guard !job.id.isEmpty, !isPurchaseWorkflowUpdating else { return }
+                        isPurchaseWorkflowUpdating = true
+                        defer { isPurchaseWorkflowUpdating = false }
+                        purchaseWorkflowError = nil
+                        if let onLinkJob {
+                            try await onLinkJob(job)
+                            return
+                        }
                         try await vm.updateReceiptWorkOrder(currentItem: useablePurchaseItem, workOrderID:job.id , companyId: company.id)
                         try await jobVM.addPurchaseItemsToWorkOrder(workOrder: job, companyId: company.id, ids: [useablePurchaseItem.id])
                         displayJobName = job.internalId.isEmpty ? job.id : job.internalId
@@ -201,10 +210,8 @@ struct PurchaseDetailView: View {
                         self.purchase = updatedPurchase
                         self.useablePurchaseItem = updatedPurchase
                     } catch {
-                        print("")
-                        print("Error Purchase Detail View")
-                        print(error)
-                        print("")
+                        purchaseWorkflowError = error.userFacingMessage
+                        jobEntity.id = ""
                     }
                 }
             }
@@ -1222,19 +1229,35 @@ struct PurchaseShoppingListPickerSheet: View {
 
     let dataService: any ProductionDataServiceProtocol
     var purchaseId: String? = nil
+    var suggestedItems: [ShoppingListItem] = []
+    var matchingPurchase: PurchasedItem? = nil
     let onSelect: (ShoppingListItem) -> Void
 
     @State private var items: [ShoppingListItem] = []
     @State private var searchTerm = ""
-    @State private var isLoading = false
+    @State private var isLoading = true
     @State private var errorMessage: String?
 
-    private var filteredItems: [ShoppingListItem] {
-        let clean = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !clean.isEmpty else { return sortedItems }
+    private var eligibleItemsById: [String: ShoppingListItem] {
+        let mergedItems = Dictionary(
+            (items + suggestedItems).map { ($0.id, $0) },
+            uniquingKeysWith: { loadedItem, _ in loadedItem }
+        )
+        guard let purchaseId else { return mergedItems }
 
-        return sortedItems.filter { item in
-            [
+        return mergedItems.filter { _, item in
+            let linkedPurchaseId = item.purchasedItem?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard linkedPurchaseId.isEmpty || linkedPurchaseId == purchaseId else { return false }
+            guard matchingPurchase != nil else { return true }
+            let approvalStatus = (item.customerApprovalStatus ?? "").lowercased()
+            return item.billable != false && item.shoppingListActive && item.planWorkspaceOnly != true &&
+                item.returned != true && (item.customerApprovalRequired != true || ["approved", "resolved"].contains(approvalStatus))
+        }
+    }
+
+    private func searchResults(in items: [ShoppingListItem], matching query: String) -> [ShoppingListItem] {
+        items.filter { item in
+            query.isEmpty || [
                 item.id,
                 item.name,
                 item.description,
@@ -1247,15 +1270,7 @@ struct PurchaseShoppingListPickerSheet: View {
             ]
             .joined(separator: " ")
             .lowercased()
-            .contains(clean)
-        }
-    }
-
-    private var sortedItems: [ShoppingListItem] {
-        items.filter { item in
-            guard let purchaseId else { return true }
-            let linkedPurchaseId = item.purchasedItem?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return linkedPurchaseId.isEmpty || linkedPurchaseId == purchaseId
+            .contains(query)
         }.sorted {
             if $0.status == $1.status {
                 return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
@@ -1266,7 +1281,21 @@ struct PurchaseShoppingListPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let query = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let eligibleItems = eligibleItemsById
+        let matched = eligibleItems.values.filter { item in
+            guard let purchase = matchingPurchase else { return false }
+            let sameCatalogItem = !purchase.itemId.isEmpty && [item.dbItemId, item.itemId, item.genericItemId].contains(purchase.itemId)
+            let sameName = !purchase.name.isEmpty && item.name.localizedCaseInsensitiveCompare(purchase.name) == .orderedSame
+            return sameCatalogItem || sameName
+        }
+        let suggestions = query.isEmpty
+            ? searchResults(in: suggestedItems.compactMap { eligibleItems[$0.id] } + matched, matching: "")
+            : []
+        let suggestionIds = Set(suggestions.map(\.id))
+        let results = searchResults(in: eligibleItems.values.filter { !suggestionIds.contains($0.id) }, matching: query)
+
+        return NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
@@ -1289,33 +1318,39 @@ struct PurchaseShoppingListPickerSheet: View {
                         }
                     }
 
-                    Section {
-                        if isLoading {
+                    if !suggestions.isEmpty {
+                        Section("Suggested Matches") {
+                            ForEach(suggestions) { item in
+                                shoppingItemButton(item)
+                            }
+                        }
+                    }
+
+                    if isLoading {
+                        Section {
                             HStack {
                                 Spacer()
                                 ProgressView("Loading shopping list...")
                                 Spacer()
                             }
                             .padding(.vertical, 24)
-                        } else if filteredItems.isEmpty {
-                            ContentUnavailableView(
-                                "No Shopping Items Found",
-                                systemImage: "cart",
-                                description: Text("Adjust the search term or create a shopping list item first.")
-                            )
-                        } else {
-                            ForEach(filteredItems) { item in
-                                Button {
-                                    onSelect(item)
-                                    dismiss()
-                                } label: {
-                                    shoppingItemRow(item)
-                                }
-                                .buttonStyle(.plain)
-                            }
                         }
-                    } header: {
-                        Text("\(filteredItems.count) Shopping Items")
+                    }
+
+                    if !results.isEmpty {
+                        Section {
+                            ForEach(results) { item in
+                                shoppingItemButton(item)
+                            }
+                        } header: {
+                            Text(suggestions.isEmpty ? "\(results.count) Shopping Items" : "Other Shopping Items")
+                        }
+                    } else if suggestions.isEmpty && !isLoading && errorMessage == nil {
+                        ContentUnavailableView(
+                            "No Shopping Items Found",
+                            systemImage: "cart",
+                            description: Text("Adjust the search term or create a shopping list item first.")
+                        )
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -1335,6 +1370,17 @@ struct PurchaseShoppingListPickerSheet: View {
         }
     }
 
+    private func shoppingItemButton(_ item: ShoppingListItem) -> some View {
+        Button {
+            onSelect(item)
+            dismiss()
+        } label: {
+            shoppingItemRow(item)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func shoppingItemRow(_ item: ShoppingListItem) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: item.purchasedItem?.isEmpty == false ? "checkmark.circle.fill" : "cart")
@@ -1349,10 +1395,20 @@ struct PurchaseShoppingListPickerSheet: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(shoppingSubtitle(item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if !item.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(item.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                let subtitle = shoppingSubtitle(item)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
 
                 Text(item.status.rawValue)
                     .font(.caption2.weight(.semibold))
@@ -1381,11 +1437,11 @@ struct PurchaseShoppingListPickerSheet: View {
 
     @MainActor
     private func loadItems() async {
-        guard let company = masterDataManager.currentCompany else { return }
-
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
+
+        guard let company = masterDataManager.currentCompany else { return }
 
         do {
             items = try await dataService.getAllShoppingListItemsByCompany(companyId: company.id)

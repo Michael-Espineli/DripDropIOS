@@ -13,6 +13,7 @@ final class JobListViewModel: ObservableObject {
     @Published private(set) var role: [String: Any] = [:]
     @Published private(set) var loaded: Set<String> = []
     @Published private(set) var errors: [String: String] = [:]
+    let assignedToMe: Bool
     private var listeners: [ListenerRegistration] = []
     private var roleListener: ListenerRegistration?
     private var generation = UUID()
@@ -20,17 +21,28 @@ final class JobListViewModel: ObservableObject {
     private var userId = ""
     private var companyId = ""
 
-    init(mode: JobListMode) { filters.selectMode(mode) }
+    init(mode: JobListMode, assignedToMe: Bool = false) {
+        self.assignedToMe = assignedToMe
+        filters.selectMode(mode)
+    }
 
-    func start(companyId: String, userId: String) {
+    func start(companyId: String, userId: String, operationsOnly: Bool = false, finishedOnly: Bool = false, readCustomerTags: Bool = true, readCompanyUsers: Bool = true) {
         stop()
         self.companyId = companyId
         self.userId = userId
         selectedRegionTag = UserDefaults.standard.string(forKey: "jobListArea.\(userId).\(companyId)") ?? ""
         guard !companyId.isEmpty, !userId.isEmpty else { return }
         let company = Firestore.firestore().collection("companies").document(companyId)
-        // No date/admin constraints: web company-wide lists include old and unassigned jobs.
-        listen(company.collection("workOrders"), key: "jobs") { [weak self] documents in
+        let workOrders = company.collection("workOrders")
+        let jobsQuery: Query
+        if finishedOnly {
+            jobsQuery = workOrders.whereField("operationStatus", isEqualTo: JobOperationStatus.finished.rawValue)
+        } else if operationsOnly {
+            jobsQuery = workOrders.whereField("operationStatus", in: JobListMode.operations.operationStatuses.map(\.rawValue))
+        } else {
+            jobsQuery = workOrders
+        }
+        listen(jobsQuery, key: "jobs") { [weak self] documents in
             guard let self else { return }
             do {
                 self.jobs = try documents.map { document in
@@ -48,13 +60,21 @@ final class JobListViewModel: ObservableObject {
                 self.errors["jobs"] = "A job could not be read. Please refresh or check its saved data."
             }
         }
-        listen(company.collection("companyUsers"), key: "admins") { [weak self] documents in
-            let options = documents.map { JobListAdmin(documentId: $0.documentID, data: $0.data()) }
-            var seen: Set<String> = []
-            self?.admins = options.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let companyUsers = company.collection("companyUsers")
+        let adminsQuery: Query = assignedToMe ? companyUsers.whereField("userId", isEqualTo: userId) : companyUsers
+        if assignedToMe || readCompanyUsers {
+            listen(adminsQuery, key: "admins") { [weak self] documents in
+                let options = documents.map { JobListAdmin(documentId: $0.documentID, data: $0.data()) }
+                var seen: Set<String> = []
+                self?.admins = options.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            }
         }
-        listen(company.collection("customers"), key: "customers") { [weak self] documents in
-            self?.customers = Dictionary(uniqueKeysWithValues: documents.map { ($0.documentID, JobListRegionAccess.strings($0.data()["tags"])) })
+        if readCustomerTags {
+            listen(company.collection("customers"), key: "customers") { [weak self] documents in
+                self?.customers = Dictionary(uniqueKeysWithValues: documents.map { ($0.documentID, JobListRegionAccess.strings($0.data()["tags"])) })
+            }
+        } else {
+            loaded.insert("customers")
         }
         let token = generation
         listeners.append(Firestore.firestore().document("users/\(userId)/userAccess/\(companyId)").addSnapshotListener { [weak self] snapshot, failure in
@@ -93,14 +113,24 @@ final class JobListViewModel: ObservableObject {
         })
     }
 
+    func requiredSources(regionalAccessEnabled: Bool) -> [String] {
+        let sources = regionalAccessEnabled ? ["jobs", "customers", "access", "role"] : ["jobs"]
+        return assignedToMe ? sources + ["admins"] : sources
+    }
+
     func displayedJobs(regionalAccessEnabled: Bool) -> [Job] {
+        guard requiredSources(regionalAccessEnabled: regionalAccessEnabled).allSatisfy({ loaded.contains($0) && errors[$0] == nil }) else { return [] }
         let source: [Job]
         if regionalAccessEnabled {
-            guard ["customers", "access", "role"].allSatisfy({ loaded.contains($0) && errors[$0] == nil }) else { return [] }
             let access = JobListRegionAccess(userAccess: userAccess, role: role)
             source = jobs.filter { access.includes(customerId: $0.customerId, customers: customers, selectedTag: selectedRegionTag) }
         } else { source = jobs }
-        return filters.apply(to: source, admins: admins)
+        var effectiveFilters = filters
+        if assignedToMe {
+            effectiveFilters.adminFilterActive = true
+            effectiveFilters.adminIds = currentAdminIds
+        }
+        return effectiveFilters.apply(to: source, admins: admins)
     }
 
     var availableRegionTags: [String] {
@@ -111,6 +141,9 @@ final class JobListViewModel: ObservableObject {
         let fields = ["id", "uid", "userId", "companyUserId", "companyUserDocId"]
         let ids = Set([userId] + fields.compactMap { userAccess[$0] as? String })
         let matches = admins.filter { !$0.aliases.isDisjoint(with: ids) }
+        if assignedToMe {
+            return Set(ids.filter { !$0.isEmpty }).union(matches.map(\.id))
+        }
         return matches.isEmpty ? Set([userId].filter { !$0.isEmpty }) : Set(matches.map(\.id))
     }
 

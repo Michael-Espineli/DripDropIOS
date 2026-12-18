@@ -76,7 +76,7 @@ extension DataBaseItemView {
         WorkspaceIdentityHeader(
             title: dataBaseItem.name.isEmpty ? "Unnamed Item" : dataBaseItem.name,
             eyebrow: "Vendor Item",
-            subtitle: "\(dataBaseItem.category.rawValue) · \(dataBaseItem.subCategory.rawValue)",
+            subtitle: "\(dataBaseItem.category.rawValue) · \(dataBaseItem.subCategory ?? "")",
             systemImage: iconName,
             compact: true
         )

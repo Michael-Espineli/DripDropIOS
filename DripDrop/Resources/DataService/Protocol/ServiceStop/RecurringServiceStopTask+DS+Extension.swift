@@ -30,8 +30,9 @@ extension ProductionDataService {
     }
     //Create
     func uploadRecurringServiceStopTask(companyId:String,recurringServiceStopId:String,task:RecurringServiceStopTask) async throws {
-        try RecurringServiceStopTaskDocument(companyId: companyId,recurringServiceStopId: recurringServiceStopId,  taskId: task.id)
-            .setData(from:task, merge: false)
+        let data = try Firestore.Encoder().encode(task)
+        try await RecurringServiceStopTaskDocument(companyId: companyId,recurringServiceStopId: recurringServiceStopId, taskId: task.id)
+            .setData(data)
     }
     //Read
     func getRecurringServiceStopTasks(companyId:String,recurringServiceStopId:String) async throws -> [RecurringServiceStopTask] {

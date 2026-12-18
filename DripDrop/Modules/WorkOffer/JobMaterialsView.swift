@@ -21,6 +21,7 @@ struct JobMaterialsView: View {
     let onAttachPurchasedItem: () -> Void
     let onEditShoppingItem: (ShoppingListItem) -> Void
     let onDeleteShoppingItem: (ShoppingListItem) -> Void
+    var purchasesOnly = false
 
     private var needToPurchaseItems: [ShoppingListItem] {
         shoppingItems.filter { item in
@@ -59,16 +60,17 @@ struct JobMaterialsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
-                headerCard
-                summaryCard
-                plannedMaterialsCard
+                if !purchasesOnly {
+                    headerCard
+                    summaryCard
+                    plannedMaterialsCard
+                }
                 purchasedMaterialsCard
                 uninvoicedMaterialsCard
 
                 Color.clear.frame(height: 90)
             }
             .padding(.horizontal, 14)
-            .padding(.top, 12)
         }
         .background(Color.listColor.ignoresSafeArea())
     }
@@ -76,7 +78,7 @@ struct JobMaterialsView: View {
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Materials")
+                Text("Products")
                     .font(.title3.weight(.semibold))
 
                 Text("Track planned materials, actual purchases, billable items, and material cost differences.")
@@ -238,7 +240,7 @@ struct JobMaterialsView: View {
     private var purchasedMaterialsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Purchased Materials", systemImage: "receipt")
+                Label("Purchased Products", systemImage: "receipt")
                     .font(.headline.weight(.semibold))
 
                 Spacer()
@@ -435,7 +437,7 @@ struct JobPurchasedMaterialRow: View {
 
                     Spacer()
 
-                    Text(JobMaterialsMoneyFormatter.money(Int(item.totalAfterTax.rounded())))
+                    Text(JobMaterialsMoneyFormatter.money(Int(exactly: item.totalAfterTax.rounded()) ?? 0))
                         .font(.subheadline.weight(.semibold))
                 }
 
@@ -452,7 +454,7 @@ struct JobPurchasedMaterialRow: View {
                 .foregroundStyle(item.billable && !item.invoiced ? .orange : .secondary)
 
                 if item.billable {
-                    Text("Job billable total: \(JobMaterialsMoneyFormatter.money(Int(billableTotal.rounded())))")
+                    Text("Job billable total: \(JobMaterialsMoneyFormatter.money(Int(exactly: billableTotal.rounded()) ?? 0))")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

@@ -27,6 +27,7 @@ struct JobTaskGroupItem:Identifiable, Codable, Equatable{
     var manualPayOverrideNotes: String? = nil
     var payrollStackBehavior: String? = nil
     var payQuantity: Double? = nil
+    var bodyOfWaterId: String? = nil
     
     static func == (lhs: JobTaskGroupItem, rhs: JobTaskGroupItem) -> Bool {
         return lhs.id == rhs.id
@@ -487,5 +488,6 @@ struct RecurringServiceStopTask: Identifiable, Codable, Hashable, TaskItem {
     var manualPayOverrideNotes: String? = nil
     var payrollStackBehavior: String? = nil
     var payQuantity: Double? = nil
+    var bodyOfWaterId: String? = nil
 
 }

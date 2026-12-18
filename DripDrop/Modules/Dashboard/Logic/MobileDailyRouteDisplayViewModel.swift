@@ -188,9 +188,6 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         DaysOfWeek(rawValue: weekDay(date: Date()))!
         
     }
-    //Reorder Variables
-    @Published var draggedStop: ServiceStop? = nil
-    
     //Old Variables
     @Published private(set) var recurringRoute: RecurringRoute? = nil
     @Published private(set) var activeRoute: ActiveRoute? = nil
@@ -436,6 +433,7 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
             self.activeRoute = computedRoute
             
             let shouldPersistPlannedRouteSync = whoCalled == "RR" &&
+                previousActiveRoute?.dailyOrderOverride != true &&
                 previousActiveRoute?.status == .didNotStart &&
                 previousActiveRoute?.startTime == nil &&
                 previousActiveRoute?.startMilage == nil
@@ -1069,47 +1067,26 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
             serviceStopOrderList: workingOrderList
         )
     }
-    func reorderServiceStops(companyId: String?){
-        guard let companyId else {return}
-        guard let activeRoute else {return}
-        print("**  [MobileDailyRouteDisplayViewModel][reorderServiceStops]")
- 
-        let newOrder = generateNewOrder(
-            serviceStops: serviceStopList,
-            existingOrder: activeRoute.order
-        )
-        applyActiveRouteOrder(newOrder)
-        
-        Task{
-            do {
-                try await dataService.updateActiveRouteOrderList(
-                    companyId: companyId,
-                    activeRouteId: activeRoute.id,
-                    serviceStopOrderList: newOrder
-                )
-                self.alertMessage = "Route order saved."
-                self.showAlert = true
-            } catch {
-                print("  [MobileDailyRouteDisplayViewModel][reorderServiceStops] Error \(error)")
-                self.alertMessage = "Failed to save route order."
-                self.showAlert = true
-            }
-        }
+    func saveDailyRouteOrder(companyId: String, routeId: String, stopIds: [String]) async throws {
+        let result = try await FunctionsManager.shared.technicianWorkflow("manageRouteWork", payload: [
+            "action": "saveDailyOrder",
+            "companyId": companyId,
+            "routeId": routeId,
+            "stopIds": stopIds,
+            "timeZone": TimeZone.current.identifier
+        ])
+        guard let order = result["order"] as? [[String: Any]] else { throw FireBaseRead.unableToRead }
+        let savedOrder = try JSONDecoder().decode([ServiceStopOrder].self, from: JSONSerialization.data(withJSONObject: order))
+        guard activeRoute?.id == routeId, cachedCompanyId == companyId else { return }
+        applyActiveRouteOrder(savedOrder)
     }
-    func autoOrderServiceStopsForRoute() {
-        let autoOrderedStops = RouteAutoOrderBuilder.order(
-            serviceStops: serviceStopList,
+
+    func suggestedRouteOrder(for stops: [ServiceStop]) -> [ServiceStop] {
+        RouteAutoOrderBuilder.order(
+            serviceStops: stops,
             activeRoute: activeRoute,
             currentLocation: currentRouteLocation
         )
-
-        guard autoOrderedStops.map(\.id) != serviceStopList.map(\.id) else {
-            alertMessage = "Route is already in the suggested order."
-            showAlert = true
-            return
-        }
-
-        serviceStopList = autoOrderedStops
     }
 
     private func generateNewOrder(
@@ -1229,20 +1206,18 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
             recurring: recurringRoute.order,
             active: activeRouteOrder
         )
-        applyActiveRouteOrder(defaultOrder)
-
         Task{
             do {
-                try await dataService.updateActiveRouteOrderList(
+                try await saveDailyRouteOrder(
                     companyId: companyId,
-                    activeRouteId: activeRoute.id,
-                    serviceStopOrderList: defaultOrder
+                    routeId: activeRoute.id,
+                    stopIds: defaultOrder.map(\.serviceStopId)
                 )
                 self.alertMessage = "Route order reset to default."
                 self.showAlert = true
             } catch {
                 print("  [MobileDailyRouteDisplayViewModel][resetOrderToMatchRecurringRoute] Error \(error)")
-                self.alertMessage = "Failed to reset route order."
+                self.alertMessage = "Failed to reset route order. \(error.userFacingMessage)"
                 self.showAlert = true
             }
         }
@@ -1341,6 +1316,8 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
 
         if var route = activeRoute {
             route.order = normalizedOrder
+            route.serviceStopsIds = normalizedOrder.map(\.serviceStopId)
+            route.dailyOrderOverride = true
             activeRoute = route
             let orderDiff = ArRrOrderDiffer.diff(
                 active: route,
@@ -1888,7 +1865,7 @@ struct RouteBuilder {
             route.order = RouteOrderBuilder.build(
                 serviceStops: serviceStops,
                 recurringRoute: recurringRoute,
-                existingOrder: routeHasStarted ? existingActiveRoute?.order : nil
+                existingOrder: routeHasStarted || route.dailyOrderOverride == true ? existingActiveRoute?.order : nil
             )
             //Check if order is different than
             print("  [RouteBuilder][build] RouteOrder(updated): \(route.order?.count ?? 0)")

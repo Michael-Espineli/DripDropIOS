@@ -15,7 +15,7 @@ final class ChooseLineItemViewModel:ObservableObject{
         self.dataService = dataService
     }
     @Published var searchTerm:String = ""
-    @Published var DBItem:DataBaseItem = DataBaseItem(id: "", name: "", rate: 0, storeName: "", venderId: "", category: .misc,subCategory: .misc, description: "", dateUpdated: Date(), sku: "", billable: true, color: "", size: "",UOM:.ft)
+    @Published var DBItem:DataBaseItem = DataBaseItem(id: "", name: "", rate: 0, storeName: "", venderId: "", category: .misc,subCategory: "Misc", description: "", dateUpdated: Date(), sku: "", billable: true, color: "", size: "",UOM:.ft)
     @Published private(set) var dataServiceDisplayItems: [DataBaseItem] = []
     @Published private(set) var commonDataBaseItems: [DataBaseItem] = []
 
@@ -402,7 +402,7 @@ extension ChooseLineItemView {
                             storeName: "",
                             venderId: "",
                             category: .misc,
-                            subCategory: .misc,
+                            subCategory: "Misc",
                             description: "",
                             dateUpdated: Date(),
                             sku: "",

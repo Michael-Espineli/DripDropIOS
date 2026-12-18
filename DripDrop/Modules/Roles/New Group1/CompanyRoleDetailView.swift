@@ -158,7 +158,7 @@ extension CompanyRoleDetailView {
     }
 
     var permissionsCard: some View {
-        let selectedIds = Set(activeRole.permissionIdList)
+        let selectedIds = Set(activeRole.effectivePermissionIds)
         let groups = PermissionSelectionHelper.categoryGroups(from: VM.permissions).filter { category in
             category.permissions.contains { selectedIds.contains($0.id) }
         }

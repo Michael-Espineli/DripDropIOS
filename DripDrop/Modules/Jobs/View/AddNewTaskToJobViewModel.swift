@@ -79,7 +79,7 @@ final class AddNewTaskToJobViewModel:ObservableObject{
         storeName: "",
         venderId: "",
         category: .chems,
-        subCategory: .bushing,
+        subCategory: "Bushing",
         description: "",
         dateUpdated: Date(),
         sku: "",

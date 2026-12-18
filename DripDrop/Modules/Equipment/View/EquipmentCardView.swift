@@ -175,7 +175,7 @@ struct EquipmentCardView: View {
             return "wand.and.stars"
         case .controlSystem:
             return "switch.2"
-        case .autoChlorinator:
+        case .autoChlorinator, .chemicalDispenser:
             return "testtube.2"
         case .other:
             return "wrench.and.screwdriver"

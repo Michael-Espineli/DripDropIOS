@@ -425,6 +425,10 @@ final class BooksViewModel: ObservableObject {
     private func readReportSource(_ source: [String: Any], companyId: String, range: BooksDateRange) async throws -> Any {
         let path = source["path"] as! String
         do {
+            if path == "companies/\(companyId)/todoItems" {
+                return try await ToDoManager.sharedReportDocuments(companyId: companyId)
+                    .map { var data = $0.data(); data["id"] = $0.documentID; return data }
+            }
             if source["kind"] as? String == "document" {
                 return try await Firestore.firestore().document(path).getDocument().data() ?? [:]
             }

@@ -9,6 +9,33 @@
 
 import SwiftUI
 
+extension JobTaskType {
+    var requiresStopTaskBodyOfWater: Bool {
+        self == .fillWater || self == .emptyWater
+    }
+}
+
+struct StopTaskBodyOfWaterPicker: View {
+    let bodiesOfWater: [BodyOfWater]
+    let required: Bool
+    @Binding var bodyOfWaterId: String
+
+    var body: some View {
+        Picker("Body of Water", selection: $bodyOfWaterId) {
+            Text(required ? "Select a body of water" : "Service Location").tag("")
+            ForEach(bodiesOfWater) { water in
+                Text(taskWaterScopeLabel(water.id, bodiesOfWater: bodiesOfWater)).tag(water.id)
+            }
+        }
+    }
+}
+
+func taskWaterScopeLabel(_ id: String, bodiesOfWater: [BodyOfWater]) -> String {
+    guard !id.isEmpty else { return "Service Location" }
+    guard let water = bodiesOfWater.first(where: { $0.id == id }) else { return "Unavailable Body of Water" }
+    return water.name.isEmpty ? "Unnamed Body of Water" : water.name
+}
+
 @MainActor
 final class AddRecurringServiceStopTaskViewModel: ObservableObject {
     let dataService: any ProductionDataServiceProtocol
@@ -21,13 +48,15 @@ final class AddRecurringServiceStopTaskViewModel: ObservableObject {
     @Published var itemType: JobTaskType = .basic
     @Published var itemDescription: String = ""
     @Published var itemEstimatedTime: String = "0"
+    @Published var bodyOfWaterId = ""
 
     @Published var showError: Bool = false
     @Published var errorMessage: String = ""
 
     var canSubmit: Bool {
         !itemName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        Int(itemEstimatedTime) != nil
+        Int(itemEstimatedTime) != nil &&
+        (!itemType.requiresStopTaskBodyOfWater || !bodyOfWaterId.isEmpty)
     }
 
 
@@ -62,7 +91,8 @@ final class AddRecurringServiceStopTaskViewModel: ObservableObject {
             name: trimmedName,
             type: itemType,
             description: trimmedDescription,
-            estimatedTime: estimatedTime
+            estimatedTime: estimatedTime,
+            bodyOfWaterId: bodyOfWaterId.isEmpty ? nil : bodyOfWaterId
         )
     }
 
@@ -71,6 +101,7 @@ final class AddRecurringServiceStopTaskViewModel: ObservableObject {
         itemType = .basic
         itemDescription = ""
         itemEstimatedTime = "0"
+        bodyOfWaterId = ""
         showError = false
         errorMessage = ""
     }
@@ -85,17 +116,20 @@ struct AddRecurringServiceStopTask: View {
     @Binding var tasks: [JobTaskGroupItem]
     let subtitle: String
     let showsClearButton: Bool
+    let bodiesOfWater: [BodyOfWater]
 
     init(
         dataService: any ProductionDataServiceProtocol,
         tasks: Binding<[JobTaskGroupItem]>,
         subtitle: String = "Create a one-off task for this recurring service stop.",
-        showsClearButton: Bool = true
+        showsClearButton: Bool = true,
+        bodiesOfWater: [BodyOfWater] = []
     ) {
         _VM = StateObject(wrappedValue: AddRecurringServiceStopTaskViewModel(dataService: dataService))
         self._tasks = tasks
         self.subtitle = subtitle
         self.showsClearButton = showsClearButton
+        self.bodiesOfWater = bodiesOfWater
     }
 
     var body: some View {
@@ -196,6 +230,14 @@ extension AddRecurringServiceStopTask {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            if !bodiesOfWater.isEmpty || VM.itemType.requiresStopTaskBodyOfWater {
+                StopTaskBodyOfWaterPicker(
+                    bodiesOfWater: bodiesOfWater,
+                    required: VM.itemType.requiresStopTaskBodyOfWater,
+                    bodyOfWaterId: $VM.bodyOfWaterId
+                )
             }
 
             VStack(alignment: .leading, spacing: 8) {

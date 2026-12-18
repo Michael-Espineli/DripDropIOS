@@ -60,7 +60,13 @@ struct PermissionCategoryGroup: Identifiable, Sendable {
 enum PermissionSelectionHelper {
     private static let childPrefixes = ["Create", "Update", "Delete", "Respond", "Send", "Recommend"]
     private static let explicitParentNamesById: [String: String] = [
-        "628": "Service Agreements"
+        "102": "Purchases and Receipts",
+        "104": "Purchases and Receipts",
+        "106": "Purchases and Receipts",
+        "628": "Service Agreements",
+        "852": "Product Catalog and Vendor Items",
+        "854": "Product Catalog and Vendor Items",
+        "856": "Product Catalog and Vendor Items"
     ]
 
     struct Hierarchy: Sendable {
@@ -86,12 +92,21 @@ enum PermissionSelectionHelper {
             let categoryNames = permissions.map(\.category).filter { seenCategories.insert($0).inserted }
             self.childrenByParentId = childrenByParentId
             categoryGroups = categoryNames.map { category in
-                let groups = (byCategory[category] ?? [])
-                    .filter { parentsByChildId[$0.id]?.category != category }
+                let sharedOperationsIds: Set<String> = ["100", "102", "104", "106", "240", "242", "244", "246"]
+                var categoryPermissions = byCategory[category] ?? []
+                if category == "Operations" {
+                    categoryPermissions += permissions.filter { sharedOperationsIds.contains($0.id) }
+                }
+                let categoryIds = Set(categoryPermissions.map(\.id))
+                let groups = categoryPermissions
+                    .filter { permission in
+                        guard let parent = parentsByChildId[permission.id] else { return true }
+                        return !categoryIds.contains(parent.id)
+                    }
                     .map { permission in
                         PermissionSelectionGroup(
                             parent: permission,
-                            children: childrenByParentId[permission.id, default: []].filter { $0.category == category }
+                            children: childrenByParentId[permission.id, default: []].filter { categoryIds.contains($0.id) }
                         )
                     }
 
@@ -164,16 +179,16 @@ enum PermissionSelectionHelper {
         return orderedIds(from: selected, permissions: permissions)
     }
 
-    static func toggleCategory(
+    static func setCategory(
         _ categoryGroup: PermissionCategoryGroup,
+        enabled: Bool,
         selectedIds: [String],
         permissions: [PermissionModel]
     ) -> [String] {
         var selected = Set(selectedIds)
-        let shouldSelectCategory = selectionState(for: categoryGroup, selectedIds: selectedIds) != .selected
 
         for permission in categoryGroup.permissions {
-            if shouldSelectCategory {
+            if enabled {
                 selected.insert(permission.id)
             } else {
                 selected.remove(permission.id)
@@ -231,7 +246,7 @@ enum DefaultCompanyRolePermissions {
         case "Tech": return ["0","10","20","23","27","30","32","40","50","60","62","64","72","74","200","240","280","320","322","334"]
         case "Manager": return ["100","102","104","106","268","274","408","920","0","10","12","14","16","20","22","23","24","26","27","28","29","30","31","32","34","36","40","42","44","46","50","52","54","56","60","62","64","66","72","74","200","210","220","230","232","234","236","240","242","244","246","250","252","254","256","260","262","264","266","280","282","284","286","290","292","294","296","310","320","322","324","326","328","330","332","334","400","404","410","412","414","416","420","424","430","432","434","436","438","600","610","612","614","616","620","622","624","626","627","628","630","632","634","800","810","812","814","816","820","822","824","826","830","832","834","836","840","842","844","846","850","852","854","856","860","862","864","866","870","872","874","876","880","882","884","886","890","892","894","896","900","910"]
         case "Admin": return ["100","102","104","106","268","274","408","920","0","10","12","14","16","20","22","23","24","26","27","28","29","30","31","32","34","36","40","42","44","46","50","52","54","56","60","62","64","66","72","74","200","210","220","230","232","234","236","240","242","244","246","250","252","254","256","260","262","264","266","280","282","284","286","290","292","294","296","310","320","322","324","326","328","330","332","334","400","404","410","412","414","416","420","424","430","432","434","436","438","600","610","612","614","616","620","622","624","626","627","628","630","632","634","800","810","812","814","816","820","822","824","826","830","832","834","836","840","842","844","846","850","852","854","856","860","862","864","866","870","872","874","876","880","882","884","886","890","892","894","896","900","910"]
-        case "Office": return ["100","102","104","0","10","12","14","20","22","24","28","29","30","31","32","34","40","42","44","50","52","54","60","62","64","72","74","200","210","230","232","234","240","242","244","260","290","310","320","322","324","326","330","332","400","430","432","434","438","600","610","612","614","620","622","627","628","630","632","634","800","810","820","822","824","830","840","850","852","854","860","870","880","882","884"]
+        case "Office": return ["100","102","104","0","10","12","14","20","22","24","28","29","30","31","32","34","40","42","44","50","52","54","60","62","64","72","74","200","210","230","232","234","240","242","244","260","290","310","320","322","324","326","330","332","400","410","430","432","434","438","600","610","612","614","620","622","627","628","630","632","634","800","810","820","822","824","830","840","850","852","854","860","870","880","882","884"]
         default: return []
         }
     }
@@ -251,7 +266,9 @@ final class PermissionViewModel:ObservableObject{
         PermissionModel(id: "274", name: "Manage Performance Reviews", description: "Create and update performance reviews and personnel attachments.", category: "Management"),
         PermissionModel(id: "408", name: "Manage Connected Account", description: "Manage company Stripe connection and payout configuration.", category: "Finance"),
         PermissionModel(id: "920", name: "Manage Job Templates", description: "Manage job templates, availability, and template pay setup.", category: "Settings"),
-        PermissionModel(id: "0", name: "Operations", description: "Can See the Operations Tabs", category: "Operations"),
+        PermissionModel(id: "0", name: "Operations Dashboard", description: "Open the Operations Dashboard.", category: "Operations"),
+        PermissionModel(id: "2", name: "View Dashboard", description: "Open the selected company dashboard.", category: "Operations"),
+        PermissionModel(id: "108", name: "View Part Approvals", description: "Open the company Part Approvals workspace on web.", category: "Operations"),
         PermissionModel(id: "10", name: "Customer", description: "", category: "Operations"),
         PermissionModel(id: "12", name: "Create Customer", description: "", category: "Operations"),
         PermissionModel(id: "14", name: "Update Customer", description: "", category: "Operations"),
@@ -311,7 +328,9 @@ final class PermissionViewModel:ObservableObject{
         PermissionModel(id: "294", name: "Update Fleet", description: "", category: "Management"),
         PermissionModel(id: "296", name: "Delete Fleet", description: "", category: "Management"),
         PermissionModel(id: "300", name: "View Other Messages", description: "Can view company and customer conversations they are not directly included in.", category: "Management"),
-        PermissionModel(id: "310", name: "View All Todo Boards", description: "Can view every todo board and todo task, even when not assigned or listed as a board member.", category: "Management"),
+        PermissionModel(id: "302", name: "View Messages", description: "Open company conversations you participate in.", category: "Management"),
+        PermissionModel(id: "312", name: "View Todo List", description: "Open your assigned tasks and shared todo boards.", category: "Management"),
+        PermissionModel(id: "310", name: "Manage Todo Boards", description: "Can manage membership and settings for todo boards they belong to.", category: "Management"),
         PermissionModel(id: "320", name: "Offered Work", description: "Can open the offered work board.", category: "Management"),
         PermissionModel(id: "322", name: "Create Offered Work", description: "Can offer their own routes, route stops, or one-off work to a board or direct technician.", category: "Management"),
         PermissionModel(id: "324", name: "Update Offered Work", description: "Can post work on behalf of another technician and manage work offer details.", category: "Management"),
@@ -320,30 +339,31 @@ final class PermissionViewModel:ObservableObject{
         PermissionModel(id: "330", name: "Approve Offered Work", description: "Can approve work offers or accepted coverage when company settings require approval.", category: "Management"),
         PermissionModel(id: "332", name: "View All Offered Work", description: "Can view every direct offer, board post, route coverage offer, and incentive.", category: "Management"),
         PermissionModel(id: "334", name: "Accept Offered Work", description: "Can claim eligible board posts and direct work offers.", category: "Management"),
-        PermissionModel(id: "400", name: "Finance", description: "", category: "Finance"),
-        PermissionModel(id: "404", name: "Manage Customer Billing", description: "Can create and change customer invoices, record external payments, send invoices, and manage customer billing subscriptions. Does not grant payroll management.", category: "Finance"),
-        PermissionModel(id: "410", name: "Finished Jobs", description: "", category: "Finance"),
+        PermissionModel(id: "400", name: "View Sales and Billing", description: "View the Sales Dashboard, invoices, payment history, billing subscriptions, service catalog, and accounting.", category: "Finance"),
+        PermissionModel(id: "404", name: "Manage Customer Billing", description: "Includes Sales and Billing visibility. Manage customer invoices, payments, subscriptions, service agreements, and the service catalog.", category: "Finance"),
+        PermissionModel(id: "410", name: "Finished Jobs", description: "View the finished jobs billing queue. Jobs access opens full job details.", category: "Finance"),
         PermissionModel(id: "412", name: "Create Finished Jobs", description: "", category: "Finance"),
         PermissionModel(id: "414", name: "Update Finished Jobs", description: "", category: "Finance"),
         PermissionModel(id: "416", name: "Delete Finished Jobs", description: "", category: "Finance"),
-        PermissionModel(id: "420", name: "Payroll Information", description: "Can view payroll setup, pay statements, and technician pay line items.", category: "Finance"),
-        PermissionModel(id: "424", name: "Manage Payroll", description: "Can approve payroll, manage rates, and decide technician pay requests.", category: "Finance"),
+        PermissionModel(id: "420", name: "Payroll Information", description: "View Payroll, Payroll Setup, pay statements, technician pay line items, and PNL Viewer.", category: "Finance"),
+        PermissionModel(id: "424", name: "Manage Payroll", description: "Includes Payroll and PNL Viewer access. Approve payroll, manage rates, and decide technician pay requests.", category: "Finance"),
         PermissionModel(id: "430", name: "Service Agreements", description: "Can view service agreements.", category: "Finance"),
         PermissionModel(id: "432", name: "Create Service Agreements", description: "Can create service agreements.", category: "Finance"),
         PermissionModel(id: "434", name: "Update Service Agreements", description: "Can edit service agreements.", category: "Finance"),
         PermissionModel(id: "436", name: "Delete Service Agreements", description: "Can delete service agreements.", category: "Finance"),
         PermissionModel(id: "438", name: "Send Service Agreements", description: "Can send service agreements to customers.", category: "Finance"),
-        PermissionModel(id: "600", name: "Marketing", description: "", category: "Marketing"),
+        PermissionModel(id: "600", name: "Vendors and Contracts", description: "Open vendor and legacy contract pages.", category: "Finance"),
         PermissionModel(id: "610", name: "Leads", description: "", category: "Marketing"),
         PermissionModel(id: "612", name: "Respond Leads", description: "", category: "Marketing"),
         PermissionModel(id: "614", name: "Update Leads", description: "", category: "Marketing"),
         PermissionModel(id: "616", name: "Delete Leads", description: "", category: "Marketing"),
-        PermissionModel(id: "620", name: "Estimates", description: "", category: "Marketing"),
-        PermissionModel(id: "622", name: "Respond Estimates", description: "", category: "Marketing"),
-        PermissionModel(id: "624", name: "Update Estimates", description: "", category: "Marketing"),
-        PermissionModel(id: "626", name: "Delete Estimates", description: "", category: "Marketing"),
+        PermissionModel(id: "620", name: "Estimates", description: "Open Estimates and Initial Estimates.", category: "Finance"),
+        PermissionModel(id: "622", name: "Respond Estimates", description: "", category: "Finance"),
+        PermissionModel(id: "624", name: "Update Estimates", description: "", category: "Finance"),
+        PermissionModel(id: "626", name: "Delete Estimates", description: "", category: "Finance"),
         PermissionModel(id: "627", name: "Recommend Initial Survey Price", description: "Can save a technician's recommended service agreement price from an initial survey service stop.", category: "Marketing"),
         PermissionModel(id: "628", name: "Send Service Agreements From Field", description: "Can create and send a service agreement from an initial survey in the field.", category: "Finance"),
+        PermissionModel(id: "640", name: "View Public Page Settings", description: "Open the company public-page workspace.", category: "Marketing"),
         PermissionModel(id: "630", name: "Pipeline", description: "Can view the customer onboarding pipeline.", category: "Marketing"),
         PermissionModel(id: "632", name: "Create Pipeline", description: "Can sync leads and customers into the pipeline and add manual pipeline rows.", category: "Marketing"),
         PermissionModel(id: "634", name: "Update Pipeline", description: "Can update pipeline notes, manual signoffs, statuses, lead sources, and pipeline settings.", category: "Marketing"),
@@ -364,18 +384,18 @@ final class PermissionViewModel:ObservableObject{
         PermissionModel(id: "842", name: "Create Readings and Dosages", description: "", category: "Settings"),
         PermissionModel(id: "844", name: "Update Readings and Dosages", description: "", category: "Settings"),
         PermissionModel(id: "846", name: "Delete Readings and Dosages", description: "", category: "Settings"),
-        PermissionModel(id: "850", name: "Product Catalog and Vendor Items", description: "", category: "Settings"),
-        PermissionModel(id: "852", name: "Create Vendor Items", description: "", category: "Settings"),
-        PermissionModel(id: "854", name: "Update Vendor Items", description: "", category: "Settings"),
-        PermissionModel(id: "856", name: "Delete Vendor Items", description: "", category: "Settings"),
+        PermissionModel(id: "850", name: "Product Catalog and Vendor Items", description: "Open the Product Catalog and Vendor Items.", category: "Finance"),
+        PermissionModel(id: "852", name: "Create Vendor Items", description: "", category: "Finance"),
+        PermissionModel(id: "854", name: "Update Vendor Items", description: "", category: "Finance"),
+        PermissionModel(id: "856", name: "Delete Vendor Items", description: "", category: "Finance"),
         PermissionModel(id: "860", name: "User Roles", description: "", category: "Settings"),
         PermissionModel(id: "862", name: "Create User Roles", description: "", category: "Settings"),
         PermissionModel(id: "864", name: "Update User Roles", description: "", category: "Settings"),
         PermissionModel(id: "866", name: "Delete User Roles", description: "", category: "Settings"),
-        PermissionModel(id: "870", name: "Reports", description: "", category: "Settings"),
-        PermissionModel(id: "872", name: "Create Reports", description: "", category: "Settings"),
-        PermissionModel(id: "874", name: "Update Reports", description: "", category: "Settings"),
-        PermissionModel(id: "876", name: "Delete Reports", description: "", category: "Settings"),
+        PermissionModel(id: "870", name: "Reports", description: "", category: "Management"),
+        PermissionModel(id: "872", name: "Create Reports", description: "", category: "Management"),
+        PermissionModel(id: "874", name: "Update Reports", description: "", category: "Management"),
+        PermissionModel(id: "876", name: "Delete Reports", description: "", category: "Management"),
         PermissionModel(id: "880", name: "Terms Templates", description: "", category: "Settings"),
         PermissionModel(id: "882", name: "Create Terms Templates", description: "", category: "Settings"),
         PermissionModel(id: "884", name: "Update Terms Templates", description: "", category: "Settings"),

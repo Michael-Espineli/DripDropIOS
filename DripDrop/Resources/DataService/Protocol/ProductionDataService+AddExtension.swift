@@ -114,11 +114,11 @@ extension ProductionDataService {
         //        }
     }
     func updateCompanyUserAccess(companyId: String, companyUserId: String, updates: [String: String]) async throws -> [String: String] {
-        let response = try await FunctionsManager.shared.technicianWorkflow("updateCompanyUserAccess", payload: [
-            "companyId": companyId,
-            "companyUserId": companyUserId,
-            "updates": updates
-        ])
+        let response = try await FunctionsManager.shared.updateCompanyUserAccess(
+            companyId: companyId,
+            companyUserId: companyUserId,
+            updates: updates
+        )
         guard response["status"] as? Int == 200,
               let companyUser = response["companyUser"] as? [String: String],
               companyUser["id"] == companyUserId else {

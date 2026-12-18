@@ -22,6 +22,7 @@ struct AddNewRepairRequest: View {
 
     @Binding var isPresented: Bool
     @State var customer: Customer?
+    @State private var dismissAfterSubmitAlert = false
     private let initialCustomerId: String?
     private let initialServiceLocationId: String?
     private let initialEquipment: Equipment?
@@ -57,7 +58,7 @@ struct AddNewRepairRequest: View {
                 customerNoteCard
             }
             .padding(14)
-            .disabled(VM.screenLoading)
+            .disabled(VM.screenLoading || VM.isWaitingForConfirmation)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.listColor.ignoresSafeArea())
@@ -67,7 +68,9 @@ struct AddNewRepairRequest: View {
         .navigationTitle("Add Repair Request")
         .navigationBarTitleDisplayMode(.inline)
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {
-            Button("OK", role: .cancel) { }
+            Button("OK", role: .cancel) {
+                if dismissAfterSubmitAlert { dismiss() }
+            }
         }
         .task {
             print("")
@@ -398,12 +401,12 @@ extension AddNewRepairRequest {
                 if VM.screenLoading {
                     HStack(spacing: 8) {
                         ProgressView().tint(.white)
-                        Text("Submitting…")
+                        Text(VM.submissionStatus)
                     }
                 } else if focusedField != nil {
                     Label("Done", systemImage: "keyboard.chevron.compact.down")
                 } else {
-                    Label("Submit", systemImage: "checkmark")
+                    Label(VM.isWaitingForConfirmation ? "Check Status" : "Submit", systemImage: "checkmark")
                 }
             }
             .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
@@ -459,57 +462,47 @@ extension AddNewRepairRequest {
     }
 
     func submitRepairRequest() {
+        guard !VM.screenLoading else { return }
+        guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else {
+            handleSubmitError("Sign in and select a company to submit the repair request.")
+            return
+        }
+
+        VM.screenLoading = true
         Task {
-            VM.screenLoading = true
-
+            defer { VM.screenLoading = false }
             do {
-                if let company = masterDataManager.currentCompany,
-                   let user = masterDataManager.user {
-                    let userFullName = "\(user.firstName) \(user.lastName)"
+                let warning = try await VM.uploadRepairRequestWithValidation(
+                    companyId: company.id,
+                    requesterId: user.id,
+                    requesterName: "\(user.firstName) \(user.lastName)"
+                )
 
-                    try await VM.uploadRepairRequestWithValidation(
-                        companyId: company.id,
-                        requesterId: user.id,
-                        requesterName: userFullName
-                    )
-
-                    VM.alertMessage = "Successfully"
-                    print(VM.alertMessage)
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                if let warning {
+                    dismissAfterSubmitAlert = true
+                    VM.alertMessage = "Repair request saved. \(warning)"
                     VM.showAlert = true
-
-                    #if os(iOS)
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    #endif
-
-                    VM.screenLoading = false
-                    dismiss()
                 } else {
-                    VM.alertMessage = "Add Request Error Invalid User"
-                    VM.showAlert = true
-                    VM.screenLoading = false
+                    dismiss()
                 }
             } catch RepairRequestError.invalidCustomer {
-                handleSubmitError("Add Request Error Invalid Customer")
+                handleSubmitError("Select a customer for the repair request.")
             } catch RepairRequestError.invalidUser {
-                handleSubmitError("Add Request Error Invalid User")
-            } catch RepairRequestError.invalidStatus {
-                handleSubmitError("Add Request Error Invalid Status")
+                handleSubmitError("Sign in and select the company for this repair request.")
             } catch RepairRequestError.noDescription {
-                handleSubmitError("Add Request Error No Description")
-            } catch RepairRequestError.imagesNotLoaded {
-                handleSubmitError("Add Request Error Images Not Loaded")
+                handleSubmitError("Enter a description for the repair request.")
             } catch {
-                handleSubmitError("Add Request Error Other")
-                print(error)
+                handleSubmitError(error.userFacingMessage)
             }
         }
     }
 
     func handleSubmitError(_ message: String) {
         VM.alertMessage = message
-        print(VM.alertMessage)
         VM.showAlert = true
-        VM.screenLoading = false
 
         #if os(iOS)
         UINotificationFeedbackGenerator().notificationOccurred(.error)

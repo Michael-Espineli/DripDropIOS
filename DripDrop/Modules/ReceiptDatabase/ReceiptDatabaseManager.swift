@@ -107,7 +107,7 @@ final class DatabaseManager {
         storeName:String,
         storeId:String,
         category:DataBaseItemCategory,
-        subCategory:DataBaseItemSubCategory,
+        subCategory: String?,
         description:String,
         sku:String,
         billable:Bool,

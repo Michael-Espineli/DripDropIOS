@@ -704,20 +704,14 @@ extension CompanyUserDetailView {
             }
 
             if let companyUser {
-                if let role = VM.role {
-                    VStack(spacing: 8) {
-                        detailRow(
-                            title: "Assigned Role",
-                            value: role.name.isEmpty ? companyUser.roleName : role.name,
-                            systemImage: "tag"
-                        )
+                let roleName = [VM.role?.name, companyUser.roleName]
+                    .compactMap { $0 }
+                    .first { !$0.isEmpty } ?? "No role assigned"
 
-                        detailRow(
-                            title: "Role ID",
-                            value: role.id,
-                            systemImage: "number"
-                        )
+                VStack(spacing: 8) {
+                    detailRow(title: "Assigned Role", value: roleName, systemImage: "tag")
 
+                    if let role = VM.role {
                         detailRow(
                             title: "Permissions",
                             value: "\(activePermissionIds.count) of \(VM.standrdPermissions.count)",
@@ -736,12 +730,6 @@ extension CompanyUserDetailView {
                             systemImage: "text.alignleft"
                         )
                     }
-                } else {
-                    emptyState(
-                        title: "Role details unavailable.",
-                        message: companyUser.roleId.isEmpty ? "No role is assigned to this user." : "The assigned role could not be loaded.",
-                        systemImage: "person.badge.key"
-                    )
                 }
             } else {
                 emptyState(

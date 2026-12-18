@@ -9,7 +9,7 @@ import SwiftUI
 
 private enum ToDoListFilter: String, CaseIterable, Identifiable {
     case open
-    case mine
+    case team
     case attention
     case done
     case all
@@ -20,8 +20,8 @@ private enum ToDoListFilter: String, CaseIterable, Identifiable {
         switch self {
         case .open:
             return "Open"
-        case .mine:
-            return "Mine"
+        case .team:
+            return "Team"
         case .attention:
             return "Attention"
         case .done:
@@ -30,6 +30,13 @@ private enum ToDoListFilter: String, CaseIterable, Identifiable {
             return "All"
         }
     }
+}
+
+private enum ToDoBoardSelection: Hashable {
+    case mine
+    case assignedBy
+    case board(String)
+    case all
 }
 
 struct ToDoListView: View {
@@ -46,18 +53,20 @@ struct ToDoListView: View {
 
     @State private var showAddToDo: Bool = false
     @State private var selectedFilter: ToDoListFilter = .open
+    @State private var selectedBoard: ToDoBoardSelection = .mine
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 summaryCard
+                boardPicker
                 filterPicker
 
-                if toDoVM.isLoading && toDoVM.toDoList.isEmpty {
+                if toDoVM.isLoading && workspace.todos.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 40)
-                } else if let errorMessage = toDoVM.errorMessage {
+                } else if let errorMessage = toDoVM.errorMessage, workspaceIsCurrent {
                     emptyState(
                         title: "Todos unavailable",
                         message: errorMessage,
@@ -66,14 +75,14 @@ struct ToDoListView: View {
                 } else if filteredTodos.isEmpty {
                     emptyState(
                         title: "No todos here",
-                        message: "Items from the web todo board will show in this view.",
+                        message: selectedBoard == .mine ? "You have no assigned todos in this view." : "There are no todos in this view.",
                         systemImage: "checkmark.circle"
                     )
                 } else {
                     LazyVStack(spacing: 10) {
                         ForEach(filteredTodos) { toDo in
                             NavigationLink(value: Route.todoItemDetail(todoId: toDo.id, dataService: dataService)) {
-                                ToDoCardView(toDo: toDo)
+                                ToDoCardView(toDo: toDo, userIds: workspace.userIds)
                             }
                             .buttonStyle(.plain)
                         }
@@ -95,29 +104,72 @@ struct ToDoListView: View {
                     await loadTodos()
                 }
             }, content: {
-                AddToDoItem(dataService: dataService)
+                AddToDoItem(dataService: dataService, boards: workspace.boards, board: selectedSharedBoard)
             })
         }
         .refreshable {
             await loadTodos()
         }
-        .task(id: masterDataManager.currentCompany?.id) {
-            await loadTodos()
+        .onChange(of: workspaceIdentity) {
+            selectedBoard = .mine
+            selectedFilter = .open
+        }
+        .onChange(of: selectedBoard) {
+            if selectedBoard != .all && selectedFilter == .team { selectedFilter = .open }
+        }
+        .onChange(of: workspace.boards.map(\.id)) {
+            if case .board(let id) = selectedBoard, !workspace.boards.contains(where: { $0.id == id }) {
+                selectedBoard = .mine
+                selectedFilter = .open
+            }
+        }
+        .task(id: workspaceAccessIdentity) {
+            guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else { return }
+            await toDoVM.watchTodoWorkspace(companyId: company.id, userId: user.id)
         }
     }
 }
 
 private extension ToDoListView {
-    var currentUserId: String {
-        masterDataManager.user?.id ?? masterDataManager.companyUser?.userId ?? ""
+    var workspaceIdentity: [String?] {
+        [masterDataManager.currentCompany?.id, masterDataManager.user?.id]
+    }
+
+    var workspaceAccessIdentity: [String?] {
+        workspaceIdentity + [masterDataManager.hasCompanyPermission("312") ? "todos" : nil]
+    }
+
+    var workspace: ToDoWorkspace {
+        workspaceIsCurrent ? toDoVM.workspace : .empty
+    }
+
+    var workspaceIsCurrent: Bool {
+        toDoVM.workspaceCompanyId == masterDataManager.currentCompany?.id
+            && toDoVM.workspaceUserId == masterDataManager.user?.id
+    }
+
+    var boardTodos: [ToDo] {
+        switch selectedBoard {
+        case .mine:
+            return workspace.todos.filter { $0.isAssigned(to: workspace.userIds) }
+        case .assignedBy:
+            return workspace.todos.filter {
+                !workspace.userId.isEmpty && $0.assignedByUserId == workspace.userId && !$0.isAssigned(to: workspace.userIds)
+            }
+        case .board(let id):
+            return workspace.todos.filter { $0.boardShared && $0.boardId == id }
+        case .all:
+            return workspace.todos
+        }
+    }
+
+    var selectedSharedBoard: ToDoBoard? {
+        guard case .board(let id) = selectedBoard else { return nil }
+        return workspace.boards.first { $0.id == id }
     }
 
     var openTodos: [ToDo] {
-        toDoVM.toDoList.filter { $0.isOpen }.sorted(by: ToDo.sortByUrgency)
-    }
-
-    var mineTodos: [ToDo] {
-        openTodos.filter { currentUserId.isEmpty ? false : $0.isAssigned(to: currentUserId) }
+        boardTodos.filter { $0.isOpen }
     }
 
     var attentionTodos: [ToDo] {
@@ -125,21 +177,21 @@ private extension ToDoListView {
     }
 
     var doneTodos: [ToDo] {
-        toDoVM.toDoList.filter { !$0.isOpen && !$0.isArchived }
+        boardTodos.filter { !$0.isOpen }
     }
 
     var filteredTodos: [ToDo] {
         switch selectedFilter {
         case .open:
             return openTodos
-        case .mine:
-            return mineTodos
+        case .team:
+            return openTodos.filter { $0.scope == "team" }
         case .attention:
             return attentionTodos
         case .done:
             return doneTodos
         case .all:
-            return toDoVM.toDoList.filter { !$0.isArchived }.sorted(by: ToDo.sortByUrgency)
+            return boardTodos
         }
     }
 
@@ -163,7 +215,7 @@ private extension ToDoListView {
 
             HStack(spacing: 8) {
                 metric(title: "Open", value: "\(openTodos.count)", tint: .poolBlue)
-                metric(title: "Mine", value: "\(mineTodos.count)", tint: .poolGreen)
+                metric(title: "Attention", value: "\(attentionTodos.count)", tint: .poolGreen)
                 metric(title: "Done", value: "\(doneTodos.count)", tint: .gray)
             }
         }
@@ -171,9 +223,21 @@ private extension ToDoListView {
         .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
+    var boardPicker: some View {
+        Picker("Board", selection: $selectedBoard) {
+            Text("My Todos").tag(ToDoBoardSelection.mine)
+            Text("Assigned by Me").tag(ToDoBoardSelection.assignedBy)
+            ForEach(workspace.boards) { board in
+                Text(board.name).tag(ToDoBoardSelection.board(board.id))
+            }
+            Text("Accessible Todos").tag(ToDoBoardSelection.all)
+        }
+        .pickerStyle(.menu)
+    }
+
     var filterPicker: some View {
         Picker("Todo Filter", selection: $selectedFilter) {
-            ForEach(ToDoListFilter.allCases) { filter in
+            ForEach(ToDoListFilter.allCases.filter { $0 != .team || selectedBoard == .all }) { filter in
                 Text(filter.title).tag(filter)
             }
         }
@@ -212,14 +276,9 @@ private extension ToDoListView {
     }
 
     func loadTodos() async {
-        guard let company = masterDataManager.currentCompany else { return }
+        guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else { return }
 
-        do {
-            toDoVM.errorMessage = nil
-            try await toDoVM.readToDoCompanyList(companyId: company.id)
-        } catch {
-            toDoVM.errorMessage = error.userFacingMessage
-        }
+        await toDoVM.loadTodoWorkspace(companyId: company.id, userId: user.id)
     }
 }
 

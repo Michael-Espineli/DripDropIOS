@@ -772,6 +772,7 @@ private extension ServiceStopDetailView2 {
             dataService: dataService,
             taskList: $VM.taskList,
             serviceStopId: serviceStopId,
+            bodiesOfWater: VM.bodiesOfWater,
             isLoadingTasks: VM.isLoadingTasks,
             onPartApprovalCreated: {
                 await loadFollowUps()
@@ -1208,10 +1209,28 @@ struct JobStopMaterialsSheet: View {
     let dataService: any ProductionDataServiceProtocol
     let stop: ServiceStop
 
+    @State private var isUpdatingEstimate = false
+    @State private var awaitingPricingApproval = false
+    @State private var capReached = false
+    @State private var remainingCents: Int?
+    @State private var billableMinutes = ""
+    @State private var savedBillableMinutes: Int?
+    private struct UsageDraft {
+        var quantity = ""
+        var unit: String
+        var complete = true
+    }
+
+    @State private var drafts: [String: UsageDraft] = [:]
+    @State private var search = ""
+    @State private var showCompleted = false
+    @State private var saveMessage: String?
+    @State private var partRequestId = UUID().uuidString
     @State private var items: [ShoppingListItem] = []
     @State private var requestId = UUID().uuidString
     @State private var extraName = ""
     @State private var extraQuantity = "1"
+    @State private var extraUnit = "each"
     @State private var extraNote = ""
     @State private var showingExtra = false
     @State private var isSaving = false
@@ -1223,59 +1242,202 @@ struct JobStopMaterialsSheet: View {
         return masterDataManager.currentCompany?.id
     }
 
-    private var quantity: Double? {
-        Decimal(string: extraQuantity.trimmingCharacters(in: .whitespacesAndNewlines), locale: .current)
-            .map { NSDecimalNumber(decimal: $0).doubleValue }
+    private func quantity(from input: String) -> Double? {
+        guard let decimal = Decimal(string: input.trimmingCharacters(in: .whitespacesAndNewlines), locale: .current),
+              decimal > 0, decimal <= 100_000 else { return nil }
+        let value = NSDecimalNumber(decimal: decimal).doubleValue
+        return (value * 1_000_000).rounded() / 1_000_000 == value ? value : nil
+    }
+
+    private var pendingDrafts: [String: UsageDraft] {
+        drafts.filter { !$0.value.quantity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private var canSaveDrafts: Bool {
+        !pendingDrafts.isEmpty && pendingDrafts.count <= 100 &&
+            pendingDrafts.values.allSatisfy { quantity(from: $0.quantity) != nil }
+    }
+
+    private var visibleItems: [ShoppingListItem] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.filter { (showCompleted || isOpen($0)) && (term.isEmpty || $0.name.localizedCaseInsensitiveContains(term)) }
+    }
+
+    private func isOpen(_ item: ShoppingListItem) -> Bool {
+        item.materialUsageOnly != true && item.installedAt == nil && item.status != .installed &&
+            !["cancelled", "canceled", "deleted", "returned"].contains(item.status.rawValue.lowercased())
+    }
+
+    private func normalizedUnit(_ value: String?) -> String {
+        let unit = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["ft", "foot", "feet", "linear feet", "linear foot"].contains(unit) { return "ft" }
+        if ["", "each", "ea", "unit", "units", "count", "piece", "pieces"].contains(unit) { return "each" }
+        return unit
+    }
+
+    private func draft(for item: ShoppingListItem) -> Binding<UsageDraft> {
+        Binding {
+            drafts[item.id] ?? UsageDraft(unit: normalizedUnit(item.actualUsageUnit ?? item.usageUnit ?? item.quantityUnit))
+        } set: { value in
+            drafts[item.id] = value
+            partRequestId = UUID().uuidString
+        }
+    }
+
+    private func usageDescription(_ item: ShoppingListItem, unit: String) -> String {
+        var text: [String] = []
+        let plannedUnit = normalizedUnit(item.actualUsagePlannedUnit ?? item.usageUnit ?? item.quantityUnit)
+        let usedUnit = normalizedUnit(item.actualUsageUnit ?? unit)
+        let planned = item.actualUsagePlannedQuantity ?? Double(item.quantity ?? "")
+        if let planned, item.materialUsageOnly != true {
+            text.append("Estimated \(planned.formatted()) \(plannedUnit)")
+        }
+        if let purchased = item.actualUsagePurchasedQuantity {
+            text.append("Purchased \(purchased.formatted()) \(item.actualUsagePurchasedUnit ?? "each")")
+        }
+        let used = item.installedQuantity ?? 0
+        text.append("Used \(used.formatted()) \(usedUnit)")
+        if let planned, used > 0, plannedUnit == usedUnit, item.materialUsageOnly != true {
+            let variance = ((used - planned) * 1_000_000).rounded() / 1_000_000
+            if variance != 0 {
+                text.append("\(abs(variance).formatted()) \(usedUnit) \(variance > 0 ? "over" : "under") estimate")
+            }
+        }
+        return text.joined(separator: " · ")
+    }
+
+    private func saveDrafts() async {
+        guard canSaveDrafts else { return }
+        let pending = pendingDrafts
+        let entries: [[String: Any]] = pending.keys.sorted().compactMap { itemId in
+            guard let draft = pending[itemId], let used = quantity(from: draft.quantity) else { return nil }
+            return ["shoppingItemId": itemId, "quantity": used, "unit": draft.unit, "complete": draft.complete]
+        }
+        await save(["action": "recordUsage", "requestId": partRequestId, "entries": entries])
+    }
+
+    @ViewBuilder
+    private func materialRow(_ item: ShoppingListItem) -> some View {
+        let edit = draft(for: item)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(item.name).font(.headline)
+            Text(usageDescription(item, unit: edit.wrappedValue.unit))
+                .font(.footnote).foregroundStyle(.secondary)
+            if item.actualUsageReviewRequired == true {
+                Label("Review the customer approval before closing this part.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+            if item.materialUsageOnly == true {
+                Text(item.purchasedItem?.isEmpty == false ? "Extra part used · Purchase matched" : "Extra part used · Purchase match pending")
+                    .font(.caption)
+            } else if isOpen(item) {
+                HStack {
+                    TextField("Used now", text: edit.quantity)
+                        .accessibilityLabel("Quantity used for \(item.name)")
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                    Picker("Unit", selection: edit.unit) {
+                        Text("Each").tag("each")
+                        Text("Feet").tag("ft")
+                        let unit = edit.wrappedValue.unit
+                        if !["each", "ft"].contains(unit) { Text(unit).tag(unit) }
+                    }
+                    .disabled((item.installedQuantity ?? 0) > 0)
+                }
+                Toggle("Keep open", isOn: Binding(get: { !edit.wrappedValue.complete }, set: { edit.complete.wrappedValue = !$0 }))
+                    .font(.footnote)
+            }
+        }
+        .disabled(isSaving)
     }
 
     var body: some View {
         NavigationStack {
             List {
                 if let message { Text(message).foregroundStyle(.red) }
-                Section("Materials for this stop") {
-                    if isLoading {
-                        ProgressView()
-                    } else if items.isEmpty {
-                        Text("No job materials are assigned to this stop.")
-                    }
-                    ForEach(items) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.name).font(.headline)
-                            Text("\(item.status.rawValue) · Qty \(item.quantity ?? "—")").foregroundStyle(.secondary)
-                            if item.materialUsageOnly == true {
-                                Text(item.purchasedItem?.isEmpty == false ? "Extra part used · Purchase matched" : "Extra part used · Purchase match pending")
-                                    .font(.caption)
-                            } else if item.installedAt == nil && item.status != .installed &&
-                                ([.purchased, .delivered].contains(item.status) || item.datePurchased != nil || item.purchasedItem?.isEmpty == false) {
-                                Button("Mark Installed") {
-                                    Task { await save(["action": "install", "shoppingItemId": item.id]) }
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(isSaving)
-                            }
+                if let saveMessage { Text(saveMessage).foregroundStyle(.secondary) }
+                if isUpdatingEstimate {
+                    Section("Billable time") {
+                        if capReached {
+                            Label("Pause any work above the approved limit until the customer approves a higher amount.",
+                                  systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        } else if let remainingCents {
+                            LabeledContent("Remaining under the approved limit", value: JobBillingMoneyFormatter.money(remainingCents))
+                        }
+                        if awaitingPricingApproval {
+                            Text("Customer pricing approval pending.")
+                                .foregroundStyle(.secondary)
+                        }
+                        TextField("Billable minutes", text: $billableMinutes)
+                            .keyboardType(.numberPad)
+                        Button(savedBillableMinutes == nil ? "Confirm billable time" : "Update billable time") {
+                            Task { await saveBillableTime() }
+                        }
+                        .disabled(isSaving || (Int(billableMinutes).map { !(0...1440).contains($0) } ?? true))
+                        if let savedBillableMinutes {
+                            Text("\(savedBillableMinutes) minutes confirmed. Time counts when the visit is complete.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     }
+                }
+                Section("Parts for this visit") {
+                    Toggle("Show completed", isOn: $showCompleted)
+                    if isLoading {
+                        ProgressView()
+                    } else if visibleItems.isEmpty {
+                        Text("No matching materials.")
+                    }
+                    ForEach(visibleItems) { item in materialRow(item) }
                 }
                 Section {
                     if showingExtra {
                         TextField("Part name", text: $extraName)
                         TextField("Quantity used", text: $extraQuantity).keyboardType(.decimalPad)
+                        Picker("Unit", selection: $extraUnit) {
+                            Text("Each").tag("each")
+                            Text("Feet").tag("ft")
+                        }
                         TextField("Note", text: $extraNote)
+                        if isUpdatingEstimate {
+                            Text("An extra part needs customer-approved pricing before billing.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button("Save part used") {
-                            guard let quantity else { return }
+                            guard let quantity = quantity(from: extraQuantity) else { return }
                             Task {
                                 await save(["action": "useExtra", "requestId": requestId, "name": extraName,
-                                            "quantity": quantity, "note": extraNote])
+                                            "quantity": quantity, "unit": extraUnit, "note": extraNote])
                             }
                         }
-                        .disabled(isSaving || extraName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (quantity ?? 0) <= 0)
+                        .disabled(isSaving || extraName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quantity(from: extraQuantity) == nil)
                         Button("Cancel", role: .cancel) { showingExtra = false }.disabled(isSaving)
                     } else {
                         Button("Record extra part used", systemImage: "plus") { showingExtra = true }
                     }
                 }
             }
-            .navigationTitle("Job Materials")
+            .navigationTitle("Job Work & Parts")
+            .searchable(text: $search, prompt: "Find a part")
+            .safeAreaInset(edge: .bottom) {
+                if !pendingDrafts.isEmpty {
+                    VStack(spacing: 4) {
+                        if pendingDrafts.count > 100 {
+                            Text("Save at most 100 part quantities at a time.").font(.footnote)
+                        }
+                        Button(pendingDrafts.count == 1 ? "Save 1 part" : "Save \(pendingDrafts.count) parts") {
+                            Task { await saveDrafts() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isSaving || !canSaveDrafts)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(8)
+                    .background(.regularMaterial)
+                }
+            }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(isSaving) } }
             .task { await load() }
             .refreshable { await load() }
@@ -1288,9 +1450,43 @@ struct JobStopMaterialsSheet: View {
         do {
             let records = try await dataService.getAllShoppingListItemsByUserForJob(companyId: companyId, jobId: stop.jobId, category: ShoppingListCategory.job.rawValue)
             items = records.filter { item in
-                let assignedStop = item.serviceStopId ?? ""
-                return item.shoppingListActive && (assignedStop.isEmpty || assignedStop == stop.id)
+                let assignedStop = item.serviceStopId ?? item.scheduledServiceStopId ?? ""
+                let partiallyUsed = item.status != .installed && (item.installedQuantity ?? 0) > 0
+                return item.shoppingListActive && item.returned != true && item.planWorkspaceOnly != true &&
+                    (assignedStop.isEmpty || assignedStop == stop.id || partiallyUsed)
             }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        } catch {
+            message = error.userFacingMessage
+        }
+        do {
+            let pricing = try await FunctionsManager.shared.technicianWorkflow("manageJobEstimatePricing", payload: [
+                "companyId": companyId, "serviceStopId": stop.id, "action": "visit"
+            ])
+            isUpdatingEstimate = pricing["mode"] as? String == "updating"
+            awaitingPricingApproval = pricing["approvalPending"] as? Bool == true ||
+                (isUpdatingEstimate && pricing["accepted"] as? Bool != true)
+            capReached = pricing["atCap"] as? Bool == true
+            remainingCents = pricing["remainingCents"] as? Int
+            if let minutes = pricing["minutes"] as? Int, billableMinutes.isEmpty || savedBillableMinutes != minutes {
+                savedBillableMinutes = minutes
+                billableMinutes = String(minutes)
+            }
+        } catch {
+            if isUpdatingEstimate { message = error.userFacingMessage }
+        }
+    }
+
+    private func saveBillableTime() async {
+        guard let companyId, let minutes = Int(billableMinutes), !isSaving else { return }
+        isSaving = true
+        message = nil
+        defer { isSaving = false }
+        do {
+            _ = try await FunctionsManager.shared.technicianWorkflow("manageJobEstimatePricing", payload: [
+                "companyId": companyId, "serviceStopId": stop.id, "action": "time", "minutes": minutes
+            ])
+            savedBillableMinutes = minutes
+            await load()
         } catch {
             message = error.userFacingMessage
         }
@@ -1301,15 +1497,27 @@ struct JobStopMaterialsSheet: View {
         isSaving = true
         defer { isSaving = false }
         message = nil
+        saveMessage = nil
         var payload = data
         payload["companyId"] = companyId
         payload["serviceStopId"] = stop.id
         do {
-            _ = try await Functions.functions().httpsCallable("recordJobStopMaterial").call(payload)
+            let result = try await Functions.functions().httpsCallable("recordJobStopMaterial").call(payload)
+            if data["action"] as? String == "recordUsage" {
+                let response = result.data as? [String: Any]
+                let reviewCount = (response?["reviewCount"] as? NSNumber)?.intValue ?? 0
+                let count = pendingDrafts.count
+                drafts = [:]
+                partRequestId = UUID().uuidString
+                saveMessage = reviewCount > 0
+                    ? "Usage saved. Review quantities that differ from customer approvals."
+                    : "Usage saved for \(count) \(count == 1 ? "part" : "parts")."
+            }
             if data["action"] as? String == "useExtra" {
                 showingExtra = false
                 extraName = ""
                 extraQuantity = "1"
+                extraUnit = "each"
                 extraNote = ""
                 requestId = UUID().uuidString
             }
@@ -6702,7 +6910,7 @@ extension ServiceStopDetailView2 {
                                     .foregroundStyle(.primary)
                                     .lineLimit(2)
 
-                                Text(task.status.rawValue)
+                                Text([taskWaterScopeLabel(task.bodyOfWaterId, bodiesOfWater: VM.bodiesOfWater), task.status.rawValue].joined(separator: " · "))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

@@ -383,10 +383,10 @@ final class PurchasedItemsManager {
             }
         }
     }
-    func updatePurchasedWorkOrderId(currentItem:PurchasedItem,workOrderId:String,companyId: String) throws {
+    func updatePurchasedWorkOrderId(currentItem:PurchasedItem,workOrderId:String,companyId: String) async throws {
         let itemRef = PurchaseItemDocument(purchaseItemId: currentItem.id, companyId: companyId)
         
-        itemRef.updateData([
+        try await itemRef.updateData([
             "workOrderId": workOrderId,
             "jobId": workOrderId,
             "assignedJobId": workOrderId,
@@ -396,13 +396,7 @@ final class PurchasedItemsManager {
             "jobBillingStatus": "handledByJob",
             "jobBillable": currentItem.isJobBillable,
             "jobBillingRate": currentItem.jobMaterialBillingRate
-        ]) { err in
-            if let err = err {
-                print("Error updating document: \(err)")
-            } else {
-                print("Document successfully updated")
-            }
-        }
+        ])
     }
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     //                DELETE

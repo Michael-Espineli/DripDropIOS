@@ -103,8 +103,8 @@ extension ProductionDataService {
     }
         //Create
     func uploadRepairRequest(companyId:String,repairRequest:RepairRequest) async throws {
-        
-        try repairRequestCollection(companyId: companyId).document(repairRequest.id).setData(from:repairRequest, merge: false)
+        let data = try Firestore.Encoder().encode(repairRequest)
+        try await repairRequestDocument(companyId: companyId, repairRequestId: repairRequest.id).setData(data)
     }
     func addRepairRequestComment(
         companyId: String,
@@ -190,27 +190,25 @@ extension ProductionDataService {
     }
 
     func uploadRepairRequestImage(companyId: String,requestId:String, image: DripDropImage) async throws ->(path:String, name:String){
-        guard let data = image.image.jpegData(compressionQuality: 1) else {
-            throw URLError(.badURL)
+        let source = try FileManager.default.readImage(with: image.id)
+        let data = try uploadJPEGData(for: source)
+        let name = "\(image.id.uuidString).jpeg"
+        let reference = RepairRequestImageRefrence(companyId: companyId, id: requestId).child(name)
+        let metadata = StorageMetadata()
+        metadata.contentType = "image/jpeg"
+
+        let upload = AsyncThrowingStream<Void, Error> { continuation in
+            let task = reference.putData(data, metadata: metadata) { _, error in
+                continuation.finish(throwing: error)
+            }
+            continuation.onTermination = { result in
+                if case .cancelled = result { task.cancel() }
+            }
         }
-        let path = "\(UUID().uuidString).jpeg"
-        print("path >> \(path)")
-        
-        let meta = StorageMetadata()
-        meta.contentType = "image/jpeg"
-        print("meta >> \(meta)")
-        
-        let returnedMetaData = try await RepairRequestImageRefrence(companyId: companyId, id: requestId).child(path)
-            .putDataAsync(data,metadata: meta)
-        print("returnedMetaData >> \(returnedMetaData)")
-        
-        guard let returnedPath = returnedMetaData.path, let returnedName = returnedMetaData.name else {
-            throw URLError(.badServerResponse)
-        }
-        
-        print("SUCCESS 1")
-        let urlString = try await Storage.storage().reference(withPath: returnedPath).downloadURL().absoluteString
-        return (urlString,returnedName)
+        for try await _ in upload { }
+        try Task.checkCancellation()
+        let url = try await reference.downloadURL()
+        return (url.absoluteString, name)
     }
 
     //Delete

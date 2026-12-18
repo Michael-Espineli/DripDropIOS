@@ -26,7 +26,7 @@ final class EditLineItemFromReceiptViewModel:ObservableObject{
     @Published var storeName:String = ""
 
     @Published var category:DataBaseItemCategory = .misc
-    @Published var subCategory:DataBaseItemSubCategory = .misc
+    @Published var subCategory = "Misc"
     @Published var UOM:UnitOfMeasurment = .unit
     @Published var description:String = ""
     @Published var dateUpdated:Date = Date()
@@ -111,15 +111,7 @@ struct EditLineItemFromReceiptView: View {
                         Text(UOM.rawValue).tag(UOM)
                     }
                 }
-                HStack{
-
-                    Picker("", selection: $VM.subCategory) {
-                        Text("Pick Sub-Category").tag("Sub")
-                        ForEach(DataBaseItemSubCategory.allCases,id:\.self) { UOM in
-                            Text(UOM.rawValue).tag(UOM)
-                        }
-                    }
-                }
+                TextField("Subcategory", text: $VM.subCategory)
                 HStack{
                     Text("UOM: ")
                     Picker("", selection: $VM.UOM) {

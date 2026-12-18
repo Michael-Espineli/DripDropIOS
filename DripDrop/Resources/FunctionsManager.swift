@@ -129,6 +129,24 @@ final class FunctionsManager {
         return data
     }
 
+    func updateCompanyUserAccess(companyId: String, companyUserId: String, updates: [String: String]) async throws -> [String: Any] {
+        guard let currentUser = auth.currentUser else {
+            throw NSError(
+                domain: FunctionsErrorDomain,
+                code: FunctionsErrorCode.unauthenticated.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "You must be signed in to update company users."]
+            )
+        }
+
+        let idToken = try await currentUser.getIDToken()
+        return try await technicianWorkflow("updateCompanyUserAccess", payload: [
+            "companyId": companyId,
+            "companyUserId": companyUserId,
+            "updates": updates,
+            "idToken": idToken
+        ])
+    }
+
     func manageWork(companyId: String, offerId: String, action: String, extra: [String: Any] = [:]) async throws -> [String: Any] {
         var payload = extra
         payload["companyId"] = companyId; payload["offerId"] = offerId; payload["action"] = action
@@ -417,7 +435,8 @@ final class FunctionsManager {
                         "name": task.name,
                         "description": task.description,
                         "type": task.type.rawValue,
-                        "estimatedTime": task.estimatedTime
+                        "estimatedTime": task.estimatedTime,
+                        "bodyOfWaterId": task.bodyOfWaterId ?? ""
                     ] as [String: Any]
                 }
             ] as [String: Any]

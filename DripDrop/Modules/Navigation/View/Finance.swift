@@ -10,6 +10,20 @@ import MapKit
 import Firebase
 import Charts
 
+struct CompanyPermissionDestination<Content: View>: View {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    let permissions: [String]
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if permissions.contains(where: masterDataManager.hasCompanyPermission) {
+            content()
+        } else {
+            ContentUnavailableView("Company permission required", systemImage: "lock.shield")
+        }
+    }
+}
+
 struct Finance: View {
     @EnvironmentObject var navigationManager: NavigationStateManager
     @EnvironmentObject var masterDataManager: MasterDataManager
@@ -35,7 +49,7 @@ struct Finance: View {
                     headerCard
 
                     if let role = masterDataManager.role {
-                        if role.permissionIdList.contains("400") {
+                        if role.canAccessArea("Finance") {
                             financeOverview
                         } else {
                             emptyState(
@@ -160,13 +174,34 @@ extension Finance {
                 Spacer()
             }
 
-            if masterDataManager.isFeatureEnabled(.sales) {
+            if masterDataManager.isFeatureEnabled(.sales) && masterDataManager.hasCompanyPermission("400") {
                 sales
             }
-            payroll
-            purchases
-            receipts
-            vendors
+            if masterDataManager.isFeatureEnabled(.sales) &&
+                ["430", "404"].contains(where: masterDataManager.hasCompanyPermission) {
+                financeLink("Service Agreements", icon: "doc.text.fill", route: .serviceAgreements(dataService: dataService))
+            }
+            if masterDataManager.isFeatureEnabled(.marketing) {
+                if masterDataManager.hasCompanyPermission("620") {
+                    financeLink("Estimates", icon: "doc.text.magnifyingglass", route: .estimates(dataService: dataService))
+                }
+                if masterDataManager.hasCompanyPermission("410") {
+                    financeLink("Finished Jobs", icon: "checkmark.seal", route: .billingJobs(dataService: dataService))
+                }
+            }
+            if masterDataManager.hasCompanyPermission("850") {
+                financeLink("Product Catalog", icon: "shippingbox", route: .genericItems(dataService: dataService))
+            }
+            if masterDataManager.isFeatureEnabled(.payroll) && masterDataManager.hasCompanyPermission("420") {
+                payroll
+            }
+            if masterDataManager.hasCompanyPermission("100") {
+                purchases
+                receipts
+            }
+            if masterDataManager.hasCompanyPermission("600") {
+                vendors
+            }
 
             /*
              Roll these back in when they are ready for production:
@@ -182,6 +217,17 @@ extension Finance {
              receivedRecurringLaborContract
             */
         }
+    }
+
+    private func financeLink(_ title: String, icon: String, route: Route) -> some View {
+        NavigationLink(value: route) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 
     var snapshot: some View {

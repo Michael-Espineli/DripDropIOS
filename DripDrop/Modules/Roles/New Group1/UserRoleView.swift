@@ -87,7 +87,7 @@ extension UserRoleView {
     }
 
     var totalPermissionCount: Int {
-        roleVM.roleList.reduce(0) { $0 + $1.permissionIdList.count }
+        roleVM.roleList.reduce(0) { $0 + $1.effectivePermissionIds.count }
     }
 
     var headerCard: some View {
@@ -169,7 +169,7 @@ extension UserRoleView {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    Text("\(role.permissionIdList.count)")
+                    Text("\(role.effectivePermissionIds.count)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 7)

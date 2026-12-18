@@ -316,21 +316,21 @@ extension ServiceLocationDetailView {
 
                 Spacer()
 
-                Button(action: {
-                    changeContact.toggle()
-                }, label: {
-                    Label("Change", systemImage: "person.crop.circle.badge.plus")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.poolBlue)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(Color.poolBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                })
-                .buttonStyle(.plain)
+                Button("Change", systemImage: "person.crop.circle.badge.plus") {
+                    changeContact = true
+                }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+                .accessibilityLabel("Change main contact")
                 .sheet(isPresented: $changeContact, content: {
                     if let location = masterDataManager.selectedServiceLocation {
-                        ChangeServiceLocationContact(dataService: dataService, serviceLocation: location)
-                            .presentationDetents([.medium, .large])
+                        ChangeServiceLocationContact(dataService: dataService, serviceLocation: location) { contact in
+                            guard var updatedLocation = masterDataManager.selectedServiceLocation,
+                                  updatedLocation.id == location.id else { return }
+                            updatedLocation.mainContact = contact
+                            self.location = updatedLocation
+                            masterDataManager.selectedServiceLocation = updatedLocation
+                            onSave(updatedLocation)
+                        }
                     }
                 })
             }

@@ -22,7 +22,7 @@ final class NewDataBaseItemFromReceiptViewModel:ObservableObject{
     @Published var storeName:String = ""
 
     @Published var category:DataBaseItemCategory = .misc
-    @Published var subCategory:DataBaseItemSubCategory = .misc
+    @Published var subCategory = "Misc"
     @Published var UOM:UnitOfMeasurment = .unit
     @Published var sellPrice:String = ""
 
@@ -155,15 +155,7 @@ struct newDataBaseItemFromReceiptView: View {
                             Text(UOM.rawValue).tag(UOM)
                         }
                     }
-                    HStack{
-
-                        Picker("", selection: $VM.subCategory) {
-                            Text("Pick tech").tag("Tech")
-                            ForEach(DataBaseItemSubCategory.allCases,id:\.self) { UOM in
-                                Text(UOM.rawValue).tag(UOM)
-                            }
-                        }
-                    }
+                    TextField("Subcategory", text: $VM.subCategory)
                     HStack{
                         Text("UOM: ")
                         Picker("", selection: $VM.UOM) {

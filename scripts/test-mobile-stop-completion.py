@@ -38,7 +38,12 @@ import Foundation
 enum Status: String { case finished = "Finished", notFinished = "Not Finished", scheduled = "Scheduled", skipped = "Skipped" }
 typealias JobTaskStatus = Status
 typealias ServiceStopOperationStatus = Status
-struct ServiceStop { var id = "stop"; var internalId = "S1"; var jobId = "job"; var operationStatus = Status.notFinished; var otherCompany = false; var mainCompanyId: String? }
+enum ServiceStopCategory { case job, serviceAgreementEstimate }
+struct ServiceStop {
+    var id = "stop"; var internalId = "S1"; var jobId = "job"; var operationStatus = Status.notFinished
+    var otherCompany = false; var mainCompanyId: String?; var resolvedCategory = ServiceStopCategory.job
+}
+struct SurveyAutosave { func flush() async throws {} }
 struct Job { var internalId = "J1"; var type = "Repair"; var operationStatus = Status.notFinished }
 struct JobTask { var id = "task"; var status = Status.scheduled }
 struct ServiceStopTask { var id = "copy"; var jobTaskId = "task"; var status = Status.scheduled }
@@ -132,6 +137,7 @@ harness = r'''
 }
 @MainActor final class Harness {
     let masterDataManager = Master(); let VM = DetailVM(); let vm = Route(); let navigationManager = Navigation(); let dataService = Data()
+    let surveyProfileAutosave = SurveyAutosave(); let surveyEstimateAutosave = SurveyAutosave()
     var statusActionInProgress: Status?; var opStatus: Status?; var finishErrorMessage: String?
     var linkedJobCompletionFlow: FieldJobCompletionFlow?; var shouldNavigateBackAfterLinkedJobFlowDismiss = false
     var isLoadingLinkedJobReview = false; var failNotes = false

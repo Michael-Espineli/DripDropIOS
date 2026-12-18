@@ -586,8 +586,7 @@ extension Route {
     fileprivate var identityKey: AnyHashable? {
         switch self {
         // No associated identity — equal if kinds match
-        case .jobs,
-             .operation,
+        case .operation,
              .finace,
              .managment,
              .dashBoard,
@@ -682,6 +681,8 @@ extension Route {
             return nil
 
         // Cases with identity — return a stable identifier only
+        case .jobs(_, let assignedToMe):
+            return AnyHashable(assignedToMe)
         case .chat(let chat, _):
             return AnyHashable(chat.id)
         case .customer(let customer, _):

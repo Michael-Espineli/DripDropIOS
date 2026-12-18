@@ -34,7 +34,7 @@ struct CompanyRoleEditView: View {
         _companyId = State(initialValue: companyId)
         _name = State(initialValue: role.name)
         _description = State(initialValue: role.description)
-        _selectedPermissionList = State(initialValue: role.permissionIdList)
+        _selectedPermissionList = State(initialValue: role.effectivePermissionIds)
     }
 
     @State private var companyId: String?
@@ -186,24 +186,40 @@ extension CompanyRoleEditView {
                     .padding(.vertical, 5)
                     .background(.thinMaterial, in: Capsule())
 
-                Button {
-                    selectedPermissionList = PermissionSelectionHelper.toggleCategory(
-                        categoryGroup,
-                        selectedIds: selectedPermissionList,
-                        permissions: prepared.permissions
-                    )
-                } label: {
-                    Label(
-                        state == .selected ? "Clear" : "All",
-                        systemImage: state == .selected ? "xmark.circle" : "checkmark.circle"
-                    )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(state == .selected ? .secondary : Color.accentColor)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(.thinMaterial, in: Capsule())
+                if state != .selected {
+                    Button {
+                        selectedPermissionList = PermissionSelectionHelper.setCategory(
+                            categoryGroup,
+                            enabled: true,
+                            selectedIds: selectedPermissionList,
+                            permissions: prepared.permissions
+                        )
+                    } label: {
+                        Label("All", systemImage: "checkmark.circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                if state != .empty {
+                    Button {
+                        selectedPermissionList = PermissionSelectionHelper.setCategory(
+                            categoryGroup,
+                            enabled: false,
+                            selectedIds: selectedPermissionList,
+                            permissions: prepared.permissions
+                        )
+                    } label: {
+                        Label("Clear", systemImage: "xmark.circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             if categoryGroup.permissions.isEmpty {
@@ -268,6 +284,7 @@ extension CompanyRoleEditView {
         updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.description = description
         guard !updated.name.isEmpty else { return }
+        updated.workspacePermissionsConfigured = true
         updated.permissionIdList = PermissionSelectionHelper.normalizeSelection(selectedPermissionList, permissions: preparedPermissions.permissions)
         guard isOwner || masterDataManager.role?.canDelegate(updated) == true else {
             alertMessage = "You don’t have permission to assign this role name or its selected permissions."

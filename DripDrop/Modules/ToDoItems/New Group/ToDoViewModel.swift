@@ -13,10 +13,15 @@ import MapKit
 @MainActor
 final class ToDoViewModel:ObservableObject{
     @Published private(set) var toDoList:[ToDo] = []
+    @Published private(set) var workspace: ToDoWorkspace = .empty
+    private(set) var workspaceCompanyId: String?
+    private(set) var workspaceUserId: String?
     @Published private(set) var toDoListCount:Int? = nil
     @Published private(set) var selectedToDo: ToDo? = nil
     @Published private(set) var isLoading: Bool = false
     @Published var errorMessage: String? = nil
+    private var workspaceLoadId = UUID()
+    private var workspaceRevision = 0
 
     let dataService : any ProductionDataServiceProtocol
     init(dataService:any ProductionDataServiceProtocol){
@@ -121,10 +126,49 @@ final class ToDoViewModel:ObservableObject{
     }
 
     //READ
-    func readToDoCompanyList(companyId:String) async throws {
+    func loadTodoWorkspace(companyId: String, userId: String) async {
+        guard workspaceCompanyId == companyId, workspaceUserId == userId else { return }
+        let loadId = workspaceLoadId
+        let revision = workspaceRevision
+        do {
+            let result = try await dataService.getCompanyTodoWorkspace(companyId: companyId)
+            guard workspaceLoadId == loadId, workspaceRevision == revision, !Task.isCancelled else { return }
+            workspace = result
+            errorMessage = nil
+        } catch {
+            guard workspaceLoadId == loadId, workspaceRevision == revision, !Task.isCancelled else { return }
+            workspace = .empty
+            errorMessage = error.userFacingMessage
+        }
+    }
+
+    func watchTodoWorkspace(companyId: String, userId: String) async {
+        let loadId = UUID()
+        workspaceLoadId = loadId
+        workspaceCompanyId = companyId
+        workspaceUserId = userId
+        workspace = .empty
+        errorMessage = nil
         isLoading = true
-        defer { isLoading = false }
-        self.toDoList = try await dataService.getAllCompanyToDoItems(companyId: companyId)
+        defer {
+            if workspaceLoadId == loadId { isLoading = false }
+        }
+
+        do {
+            let updates = try await dataService.watchCompanyTodoWorkspace(companyId: companyId)
+            for try await result in updates {
+                guard workspaceLoadId == loadId, !Task.isCancelled else { return }
+                workspaceRevision += 1
+                workspace = result
+                errorMessage = nil
+                isLoading = false
+            }
+        } catch {
+            guard workspaceLoadId == loadId, !Task.isCancelled else { return }
+            workspaceRevision += 1
+            workspace = .empty
+            errorMessage = error.userFacingMessage
+        }
     }
     func readToDoCompanyListCount(companyId:String) async throws {
         self.toDoListCount = try await dataService.getAllCompanyToDoItemsCount(companyId: companyId)
@@ -141,7 +185,10 @@ final class ToDoViewModel:ObservableObject{
     func readToDo(companyId:String,toDoId:String) async throws {
         isLoading = true
         defer { isLoading = false }
-        selectedToDo = try await dataService.getToDo(companyId: companyId, toDoId: toDoId)
+        selectedToDo = nil
+        let todo = try await dataService.getToDo(companyId: companyId, toDoId: toDoId)
+        try Task.checkCancellation()
+        selectedToDo = todo
     }
     
     //UPDATE

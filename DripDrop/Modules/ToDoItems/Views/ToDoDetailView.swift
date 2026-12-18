@@ -10,6 +10,7 @@ import SwiftUI
 struct ToDoDetailView: View {
     @EnvironmentObject var masterDataManager: MasterDataManager
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
 
     @StateObject var toDoVM : ToDoViewModel
@@ -32,14 +33,22 @@ struct ToDoDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 if toDoVM.isLoading && currentTodo == nil {
                     ProgressView()
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 44)
+                        .padding(.vertical, 28)
+                        .modifier(WorkspacePanelSurface())
                 } else if let toDo = currentTodo {
-                    headerCard(toDo)
-                    editorCard(toDo)
+                    WorkspaceIdentityHeader(
+                        title: toDo.title,
+                        eyebrow: toDo.issueKey,
+                        subtitle: boardLabel(for: toDo),
+                        systemImage: "checklist",
+                        compact: true
+                    )
+                    statusCard(toDo)
+                    editorCard
                     if linkedCustomerId(for: toDo) != nil {
                         customerNoteActionCard(toDo)
                     }
@@ -48,10 +57,15 @@ struct ToDoDetailView: View {
                     emptyState
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color.listColor.ignoresSafeArea())
-        .navigationTitle("Issue Details")
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .navigationTitle("Todo Details")
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: loadIdentity) {
             await loadTodo()
         }
@@ -83,6 +97,7 @@ struct ToDoDetailView: View {
                         Image(systemName: "square.and.arrow.down")
                     }
                 }
+                .accessibilityLabel("Save Todo")
                 .disabled(currentTodo == nil || isSaving)
 
                 Button(role: .destructive) {
@@ -90,7 +105,8 @@ struct ToDoDetailView: View {
                 } label: {
                     Image(systemName: "trash")
                 }
-                .disabled(currentTodo == nil || isSaving)
+                .accessibilityLabel("Delete Todo")
+                .disabled(!canDeleteTodo || isSaving)
             }
         }
     }
@@ -98,11 +114,16 @@ struct ToDoDetailView: View {
 
 private extension ToDoDetailView {
     var currentTodo: ToDo? {
-        toDoVM.selectedToDo ?? masterDataManager.selectedToDo
+        toDoVM.selectedToDo ?? (todoId == nil ? masterDataManager.selectedToDo : nil)
+    }
+
+    var canDeleteTodo: Bool {
+        guard let userId = masterDataManager.user?.id, let todo = currentTodo else { return false }
+        return todo.assignedByUserId == userId || (todo.boardShared && todo.createdByUserId == userId)
     }
 
     var loadIdentity: String {
-        "\(masterDataManager.currentCompany?.id ?? "no-company")-\(todoId ?? masterDataManager.selectedToDo?.id ?? "no-todo")"
+        "\(masterDataManager.currentCompany?.id ?? "no-company")-\(masterDataManager.user?.id ?? "no-user")-\(todoId ?? masterDataManager.selectedToDo?.id ?? "no-todo")"
     }
 
     func loadTodo() async {
@@ -171,61 +192,41 @@ private extension ToDoDetailView {
         }
     }
 
-    func headerCard(_ toDo: ToDo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(toDo.issueKey) | \(toDo.boardName.isEmpty ? "No board" : toDo.boardName)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.poolBlue)
-                        .textCase(.uppercase)
-
-                    Text(toDo.title)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(3)
-                }
-
-                Spacer()
-
-                Image(systemName: "checklist")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.poolBlue)
-            }
-
-            HStack(spacing: 7) {
-                pill(text: toDo.statusLabel, color: statusColor(toDo))
-                pill(text: toDo.priorityLabel, color: priorityColor(toDo.priority))
-                pill(text: toDo.dueLabel, color: dueColor(toDo))
-            }
-        }
-        .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    func boardLabel(for toDo: ToDo) -> String {
+        toDo.boardName.isEmpty ? "No board" : toDo.boardName
     }
 
-    func editorCard(_ toDo: ToDo) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Title")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+    func statusCard(_ toDo: ToDo) -> some View {
+        WorkspaceStatusCard(
+            title: "Status",
+            systemImage: "checkmark.circle",
+            status: toDo.statusLabel,
+            tone: statusTone(toDo),
+            showsDisclosureIndicator: false
+        ) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(toDo.priorityLabel) priority")
+                    .foregroundStyle(priorityTone(toDo.priority).foreground(in: colorScheme))
+                Text(toDo.dueLabel)
+                    .foregroundStyle(dueTone(toDo).foreground(in: colorScheme))
+            }
+        }
+    }
+
+    var editorCard: some View {
+        WorkspacePanel(title: "Edit Todo", systemImage: "pencil") {
+            WorkspaceEditField(title: "Title") {
                 TextField("Title", text: $title, axis: .vertical)
                     .font(.body.weight(.semibold))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Notes")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+            WorkspaceEditField(title: "Notes") {
                 TextEditor(text: $description)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
                     .frame(minHeight: 120)
-                    .padding(8)
-                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
+                    .accessibilityLabel("Notes")
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -233,70 +234,48 @@ private extension ToDoDetailView {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Picker("Status", selection: $status) {
-                    ForEach(toDoStatus.allCases,id: \.self) { status in
+                    ForEach(toDoStatus.allCases, id: \.self) { status in
                         Text(status.title()).tag(status)
                     }
                 }
                 .pickerStyle(.segmented)
             }
         }
-        .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func metadataCard(_ toDo: ToDo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Details")
-                .font(.headline)
-
-            metadataRow("Assignee", toDo.assignmentLabel, systemImage: "person")
-            metadataRow("Board", toDo.boardName.isEmpty ? "No board" : toDo.boardName, systemImage: "rectangle.3.group")
-            metadataRow("Created", shortDateAndTime(date: toDo.dateCreated), systemImage: "calendar")
-            metadataRow("Updated", shortDateAndTime(date: toDo.updatedAt), systemImage: "clock")
+        WorkspacePanel(title: "Details", systemImage: "info.circle") {
+            WorkspaceDetailField(title: "Assignee", value: toDo.assignmentLabel(for: Set([
+                masterDataManager.user?.id, masterDataManager.companyUser?.id
+            ].compactMap { $0 })))
+            WorkspaceDetailField(title: "Board", value: boardLabel(for: toDo))
+            WorkspaceDetailField(title: "Created", value: shortDateAndTime(date: toDo.dateCreated))
+            WorkspaceDetailField(title: "Updated", value: shortDateAndTime(date: toDo.updatedAt))
 
             if toDo.reminderEnabled {
-                metadataRow("Alert", shortDateAndTime(date: toDo.reminderAt ?? toDo.dueAt), systemImage: "bell")
+                WorkspaceDetailField(title: "Alert", value: shortDateAndTime(date: toDo.reminderAt ?? toDo.dueAt))
             }
 
             if let relatedEntity = toDo.relatedEntity {
-                metadataRow(
-                    "Linked record",
-                    "\(relatedEntity.type): \(relatedEntity.label.isEmpty ? relatedEntity.id : relatedEntity.label)",
-                    systemImage: "link"
+                WorkspaceDetailField(
+                    title: "Linked record",
+                    value: "\(relatedEntity.type): \(relatedEntity.label.isEmpty ? relatedEntity.id : relatedEntity.label)"
                 )
             }
         }
-        .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     func customerNoteActionCard(_ toDo: ToDo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "text.bubble.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
-                    .frame(width: 34, height: 34)
-                    .background(Color.poolBlue.opacity(0.12), in: Circle())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Customer Notes")
-                        .font(.headline)
-
-                    Text(linkedCustomerName(for: toDo) ?? "Linked customer")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-            }
+        WorkspacePanel(title: "Customer Notes", systemImage: "text.bubble.fill") {
+            Text(linkedCustomerName(for: toDo) ?? "Linked customer")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
 
             if let customerNoteMessage {
+                let tone: WorkspaceTone = customerNoteMessage == "Added to customer notes." ? .emerald : .rose
                 Text(customerNoteMessage)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(customerNoteMessage == "Added to customer notes." ? Color.poolGreen : Color.poolRed)
-                    .lineLimit(2)
+                    .foregroundStyle(tone.foreground(in: colorScheme))
             }
 
             Button {
@@ -307,39 +286,15 @@ private extension ToDoDetailView {
                 if isAddingCustomerNote {
                     ProgressView()
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
                 } else {
                     Label("Add to Customer Notes", systemImage: "plus.message.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .accessibilityLabel("Add to Customer Notes")
             .disabled(isAddingCustomerNote)
-        }
-        .padding(16)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    func metadataRow(_ title: String, _ value: String, systemImage: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(value.isEmpty ? "None" : value)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 0)
         }
     }
 
@@ -480,60 +435,50 @@ private extension ToDoDetailView {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.vertical, 16)
+        .modifier(WorkspacePanelSurface())
     }
 
-    func pill(text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-
-    func statusColor(_ toDo: ToDo) -> Color {
+    func statusTone(_ toDo: ToDo) -> WorkspaceTone {
         if toDo.needsAttention {
-            return .orange
+            return .amber
         }
 
         switch toDo.statusKey {
         case "inprogress":
-            return .poolBlue
+            return .blue
         case "done", "finished", "complete", "completed":
-            return .poolGreen
+            return .emerald
         default:
-            return .gray
+            return .slate
         }
     }
 
-    func priorityColor(_ priority: String) -> Color {
+    func priorityTone(_ priority: String) -> WorkspaceTone {
         switch priority.lowercased() {
         case "urgent":
-            return .poolRed
+            return .rose
         case "high":
-            return .orange
+            return .amber
         case "low":
-            return .poolGreen
+            return .emerald
         default:
-            return .secondary
+            return .slate
         }
     }
 
-    func dueColor(_ toDo: ToDo) -> Color {
+    func dueTone(_ toDo: ToDo) -> WorkspaceTone {
         switch toDo.dueState {
         case .overdue:
-            return .poolRed
+            return .rose
         case .today:
-            return .orange
+            return .amber
         case .upcoming:
-            return .poolBlue
+            return .blue
         case .complete:
-            return .poolGreen
+            return .emerald
         case .none:
-            return .gray
+            return .slate
         }
     }
 }

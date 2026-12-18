@@ -19,6 +19,7 @@ struct ActiveRoute:Identifiable, Codable,Equatable{
     var date : Date
     var serviceStopsIds : [String]
     var order : [ServiceStopOrder]?
+    var dailyOrderOverride: Bool? = nil
     var startTime : Date?
     var endTime : Date?
     var startMilage: Double?
@@ -120,6 +121,7 @@ struct ActiveRoute:Identifiable, Codable,Equatable{
         case endMilage = "endMilage"
         case serviceStopsIds = "serviceStopsIds"
         case order = "order"
+        case dailyOrderOverride
         case startTime = "startTime"
         case endTime = "endTime"
         case techId = "techId"
@@ -272,6 +274,7 @@ struct ActiveRoute:Identifiable, Codable,Equatable{
         self.endMilage = decodeOptionalDouble(.endMilage) ?? decodeLegacyOptionalDouble(.endMileage)
         self.serviceStopsIds = (try? container.decodeIfPresent([String].self, forKey: .serviceStopsIds)) ?? []
         self.order = try? container.decodeIfPresent([ServiceStopOrder].self, forKey: .order)
+        self.dailyOrderOverride = try? container.decodeIfPresent(Bool.self, forKey: .dailyOrderOverride)
         self.startTime = try? container.decodeIfPresent(Date.self, forKey: .startTime)
         self.endTime = try? container.decodeIfPresent(Date.self, forKey: .endTime)
         self.techId = decodeString(.techId)
@@ -585,6 +588,15 @@ extension ProductionDataService {
             ])
     }
     func updateActiveRouteOrderList(companyId:String,activeRouteId:String,serviceStopOrderList:[ServiceStopOrder]) async throws {
+        try await writeActiveRouteOrder(
+            companyId: companyId, activeRouteId: activeRouteId,
+            serviceStopOrderList: serviceStopOrderList, dailyOrderOverride: true
+        )
+    }
+
+    private func writeActiveRouteOrder(
+        companyId: String, activeRouteId: String, serviceStopOrderList: [ServiceStopOrder], dailyOrderOverride: Bool?
+    ) async throws {
         //Replaced order with new order
         let ref = ActiveRouteDocument(companyId: companyId, activeRouteId: activeRouteId)
         var orderArray:[[String:Any]] = []
@@ -598,11 +610,12 @@ extension ProductionDataService {
             ]
             orderArray.append(data)
         }
-        try await ref.updateData([
+        var updates: [String: Any] = [
             "order":orderArray,
-            "serviceStopsIds":serviceStopOrderList.sorted { $0.order < $1.order }.map { $0.serviceStopId },
-            "dailyOrderOverride":true
-        ])
+            "serviceStopsIds":serviceStopOrderList.sorted { $0.order < $1.order }.map { $0.serviceStopId }
+        ]
+        if let dailyOrderOverride { updates["dailyOrderOverride"] = dailyOrderOverride }
+        try await ref.updateData(updates)
         
     }
     func updateActiveRouteName(companyId:String,activeRouteId:String,name:String){
@@ -993,7 +1006,7 @@ extension ProductionDataService {
                     let ref = ActiveRouteDocument(companyId: companyId, activeRouteId: diff.new.id)
                     var updates: [String: Any] = [:]
 
-                    if oldRoute.serviceStopsIds != diff.new.serviceStopsIds {
+                    if !diff.addedStopIds.isEmpty || !diff.removedStopIds.isEmpty {
                         updates[ActiveRoute.CodingKeys.serviceStopsIds.rawValue] = diff.new.serviceStopsIds
                     }
                     if oldRoute.totalStops != diff.new.totalStops {
@@ -1018,10 +1031,11 @@ extension ProductionDataService {
                     //If Order is Changed make updates to Ar Order
                     if diff.orderChanged {
                      print("    [ProductionDataService][applyRouteChanges] Update Order Changed")
-                        try await updateActiveRouteOrderList(
+                        try await writeActiveRouteOrder(
                             companyId: companyId,
                             activeRouteId: diff.new.id,
-                            serviceStopOrderList: diff.new.order ?? []
+                            serviceStopOrderList: diff.new.order ?? [],
+                            dailyOrderOverride: nil
                         )
                         
                     } else {

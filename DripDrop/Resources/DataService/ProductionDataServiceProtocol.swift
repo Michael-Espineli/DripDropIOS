@@ -7,6 +7,7 @@
 
 import Foundation
 import Firebase
+import FirebaseFunctions
 import FirebaseFirestore
 import FirebaseFirestoreSwift
 import SwiftUI
@@ -104,6 +105,7 @@ protocol ProductionDataServiceProtocol: Equatable {
         companyId: String,
         jobId: String
     ) async throws -> Int
+    func fetchJobPlanOptions(companyId: String, jobId: String) async throws -> [JobPlanOption]
     func fetchJobLaborLineItems(companyId: String, jobId: String) async throws -> [JobLaborLineItem]
     func fetchJobTemplateLaborLineItems(companyId: String, templateId: String) async throws -> [JobLaborLineItem]
     func commitNewJob(companyId: String, job: Job, scope: NewJobScope) async throws -> Job
@@ -568,6 +570,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     
     // MARK: - Shared Sales Billing
     func getSalesAgreements(companyId:String) async throws -> [SalesAgreement]
+    func getSalesEstimates(companyId: String) async throws -> [SalesAgreement]
     func getSalesAgreements(companyId:String,customerId:String) async throws -> [SalesAgreement]
     func getSalesAgreement(id: String) async throws -> SalesAgreement
     func getSalesBillingSubscriptions(companyId:String) async throws -> [SalesBillingSubscription]
@@ -708,6 +711,7 @@ protocol ProductionDataServiceProtocol: Equatable {
     func createCustomerEmailConfiguration(companyId:String,customerEmailConfig:CustomerEmailConfiguration) async throws
     func uploadJobTask(companyId:String,jobId:String,task:JobTask) async throws
     func uploadServiceStopTask(companyId:String,serviceStopId:String,task:ServiceStopTask) async throws 
+    func createRouteStopTask(companyId: String, stop: ServiceStop, task: ServiceStopTask) async throws
     //----------------------------------------------------
     //                    Read Functions
     //----------------------------------------------------
@@ -722,6 +726,8 @@ protocol ProductionDataServiceProtocol: Equatable {
     
     func searchForUsers(searchTerm:String) async throws -> [DBUser]
     func getToDo(companyId:String,toDoId:String) async throws -> ToDo
+    func getCompanyTodoWorkspace(companyId: String) async throws -> ToDoWorkspace
+    @MainActor func watchCompanyTodoWorkspace(companyId: String) async throws -> AsyncThrowingStream<ToDoWorkspace, Error>
     func getAllCompanyToDoItems(companyId:String) async throws -> [ToDo]
     func getAllCompanyToDoItemsCount(companyId: String) async throws -> Int
     func getAllTechnicanToDoItemsCount(companyId: String, techId: String) async throws -> Int
@@ -1223,7 +1229,7 @@ protocol ProductionDataServiceProtocol: Equatable {
         storeName:String,
         storeId:String,
         category:DataBaseItemCategory,
-        subCategory:DataBaseItemSubCategory,
+        subCategory: String?,
         description:String,
         sku:String,
         billable:Bool,
@@ -1231,7 +1237,7 @@ protocol ProductionDataServiceProtocol: Equatable {
         size:String,
         UOM:UnitOfMeasurment
     ) async throws 
-    func updateDataBaseItem(dataBaseItem:DataBaseItem,companyId: String,name:String,rate:Double,category:DataBaseItemCategory,description:String,sku:String,billable:Bool,color:String,size:String,sellPrice:Double,UOM:UnitOfMeasurment,subCategory:DataBaseItemSubCategory) async throws
+    func updateDataBaseItem(dataBaseItem:DataBaseItem,companyId: String,name:String,rate:Double,category:DataBaseItemCategory,description:String,sku:String,billable:Bool,color:String,size:String,sellPrice:Double,UOM:UnitOfMeasurment,subCategory: String) async throws
     func updateReceiptPDFPath(companyId: String,receiptItemId:String,path:String) async throws
     func updateRouteServiceStopId(companyId:String,activeRoute:ActiveRoute,serviceStopId:String) async throws
     func removeRouteServiceStopId(companyId:String,activeRoute:ActiveRoute,serviceStopId:String) async throws
@@ -1869,6 +1875,14 @@ extension ProductionDataServiceProtocol {
         let cleanCompanyId = companyId.trimmingCharacters(in: .whitespacesAndNewlines)
         let approvalId = approval.id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanCompanyId.isEmpty, !approvalId.isEmpty else { return }
+
+        if approval.sourceRecordType == "purchaseReconciliation" {
+            let callable = approved ? "approveReconciledPurchase" : "rejectPartApproval"
+            _ = try await Functions.functions().httpsCallable(callable).call([
+                "companyId": cleanCompanyId, "approvalId": approvalId, "note": note
+            ])
+            return
+        }
 
         let now = Date()
         let db = Firestore.firestore()

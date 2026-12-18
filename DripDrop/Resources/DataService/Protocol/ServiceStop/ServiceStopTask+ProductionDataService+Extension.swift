@@ -25,8 +25,9 @@ extension ProductionDataService {
    }
     //Create
     func uploadServiceStopTask(companyId:String,serviceStopId:String,task:ServiceStopTask) async throws {
-        try serviceStopTaskDocument(serviceStopId: serviceStopId, companyId: companyId, taskId: task.id)
-            .setData(from:task, merge: false)
+        let data = try Firestore.Encoder().encode(task)
+        try await serviceStopTaskDocument(serviceStopId: serviceStopId, companyId: companyId, taskId: task.id)
+            .setData(data)
     }
 
     func createRouteStopTask(companyId: String, stop: ServiceStop, task: ServiceStopTask) async throws {

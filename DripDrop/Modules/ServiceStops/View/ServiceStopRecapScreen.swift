@@ -1349,7 +1349,7 @@
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
 
-                                    Text(task.status.rawValue)
+                                    Text([taskWaterScopeLabel(task.bodyOfWaterId, bodiesOfWater: VM.bodiesOfWater), task.status.rawValue].joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1625,7 +1625,7 @@
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
 
-                                    Text(task.status.rawValue)
+                                    Text([taskWaterScopeLabel(task.bodyOfWaterId, bodiesOfWater: bodiesOfWater), task.status.rawValue].joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1878,7 +1878,7 @@
                         Text("Light")
                             .bold(true)
                         Text("\(measurements.status)")
-                    case .autoChlorinator:
+                    case .autoChlorinator, .chemicalDispenser:
                         Text("Light")
                             .bold(true)
                         Text("\(measurements.status)")

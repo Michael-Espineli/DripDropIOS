@@ -9,6 +9,12 @@
 
 
 import SwiftUI
+import PhotosUI
+import FirebaseAuth
+import FirebaseFirestore
+import FirebaseStorage
+import AVKit
+import UniformTypeIdentifiers
 
 struct JobDetailView: View {
     init(job:Job,dataService:any ProductionDataServiceProtocol){
@@ -26,7 +32,6 @@ struct JobDetailView: View {
     @State var job:Job
 
     @State var view:String = "Plans"
-    @State var jobId:String = "J"
 
     @State private var showAdminSelector: Bool = false
     @State private var showOperationStatusSelector: Bool = false
@@ -37,14 +42,16 @@ struct JobDetailView: View {
     
     @State private var showBillingActionsSheet: Bool = false
     @State private var showCommentsSheet: Bool = false
+    @State private var showHistorySheet = false
+    @State private var initialLoadError: String?
     @State private var showJobCloseout = false
+    @State private var plannedVisitToSchedule: JobPlannedServiceStop?
 
         //Body Of Water
 
     @State var jobTemplate:JobTemplate = JobTemplate(companyId: "", name: "", createdByUserId: "")
     @State var serviceStopTemplate:ServiceStopTemplate = ServiceStopTemplate(id: "", name: "", type: "", typeImage: "", dateCreated: Date(), color: "")
     
-    @State var dateCreated:Date = Date()
     @State var description:String = ""
     
     @State var operationStatus:JobOperationStatus = .estimatePending
@@ -55,94 +62,9 @@ struct JobDetailView: View {
         job.operationStatus == .finished || VM.operationStatus == .finished
     }
     
-    @State var customer:Customer = Customer(
-        id: "",
-        firstName: "",
-        lastName: "",
-        email: "",
-        billingAddress: Address(
-            streetAddress: "",
-            city: "",
-            state: "",
-            zip: "",
-            latitude: 0,
-            longitude: 0
-        ),
-        active: true,
-        displayAsCompany: true,
-        hireDate: Date(),
-        billingNotes: "",
-        linkedInviteId: UUID().uuidString
-    )
-    
-    @State var serviceLocations:[ServiceLocation] = []
-    @State var serviceLocation:ServiceLocation = ServiceLocation(
-        id: "",
-        nickName: "",
-        address: Address(
-            streetAddress: "",
-            city: "",
-            state: "",
-            zip: "",
-            latitude: 0,
-            longitude: 0
-        ),
-        gateCode: "",
-        mainContact: Contact(
-            id: "",
-            name: "",
-            phoneNumber: "",
-            email: ""
-        ),
-        bodiesOfWaterId: [],
-        rateType: "",
-        laborType: "",
-        chemicalCost: "",
-        laborCost: "",
-        rate: "",
-        customerId: "",
-        customerName: "",
-        preText: false,
-        isActive: true
-    )
-    
-    @State var bodyOfWaterList:[BodyOfWater] = []
-    @State var bodyOfWater:BodyOfWater = BodyOfWater(
-        id: "",
-        name: "",
-        gallons: "",
-        material: "",
-        customerId: "",
-        serviceLocationId: "", 
-        lastFilled: Date(),
-        isActive: true
-    )
-    
-    @State var equipmentList:[Equipment] = []
-    @State var equipment:Equipment = Equipment(
-        id: "",
-        name: "",
-        type: .filter,
-        typeId: "",
-        make: "",
-        makeId: "",
-        model: "",
-        modelId: "",
-        dateInstalled: Date(),
-        status: .operational,
-        needsService: true,
-        notes: "",
-        customerName: "",
-        customerId: "",
-        serviceLocationId: "",
-        bodyOfWaterId: "", 
-        isActive: true
-    )
-    
     @State var admin:CompanyUser = CompanyUser(id: "", userId: "", userName: "", roleId: "", roleName: "", dateCreated: Date(), status: .active, workerType: .contractor)
     @State var tech:DBUser = DBUser(id: "",email:"",firstName: "",lastName: "", exp: 0,recentlySelectedCompany: "")
     
-    @State var serviceStopIds:[String] = []
     
 //    @State var installationParts:[WODBItem] = []
 //    @State var installationPart:WODBItem = WODBItem(id: "", name: "", quantity: 0, cost: 0, genericItemId: "")
@@ -184,7 +106,6 @@ struct JobDetailView: View {
     @State var serviceStopDescription:String = "0"
     
     @State var serviceStopList:[ServiceStop] = []
-    @State var workingJob:Job? = nil
     @State var isLoading:Bool = false
     
     @State var bodyOfWaterPicker:Bool = false
@@ -204,6 +125,7 @@ struct JobDetailView: View {
 
     private func beginEditingJobInfo() {
         guard masterDataManager.hasCompanyPermission("24") else { return }
+        view = "Plans"
         resetEditInfoFields()
         VM.isEdit = true
     }
@@ -216,9 +138,15 @@ struct JobDetailView: View {
                     jobDetailSummaryHeader
                         .padding(.horizontal, 14)
                         .padding(.top, 10)
-                        .padding(.bottom, 8)
 
                     jobDetailTabs
+                        .padding(.vertical, 8)
+
+                    if let message = initialLoadError {
+                        detailLoadNotice(message)
+                    } else if !VM.detailLoadIssues.isEmpty {
+                        detailLoadNotice("Could not load \(VM.detailLoadIssues.joined(separator: ", ")).")
+                    }
                 } else if !isEditingJobInfo {
                 // Other tabs keep their own editing controls.
                 HStack {
@@ -246,7 +174,7 @@ struct JobDetailView: View {
                     }
 
                 case "Planned":
-                    plannedWebDetailView
+                    jobPlanView
 
                 case "Tasks":
                     if VM.isEdit {
@@ -255,7 +183,7 @@ struct JobDetailView: View {
                         taskView
                     }
 
-                case "Materials":
+                case "Materials", "Purchases":
                     if VM.isEdit {
                         editShoppingListView
                     } else {
@@ -264,11 +192,17 @@ struct JobDetailView: View {
 
                 case "Actual", "Offers", "Schedule":
                     actualWorkView
+                case "Photos":
+                    if let company = masterDataManager.currentCompany {
+                        JobPhotosView(
+                            companyId: company.id, job: job, dataService: dataService,
+                            canUpload: canAddJobPhoto(company: company)
+                        )
+                        .id("\(company.id)/\(job.id)")
+                    }
                     
                 case "Billing":
                     billingView
-                case "History":
-                    historyView
                 default:
                     info
                 }
@@ -284,36 +218,26 @@ struct JobDetailView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                if !isEditingJobInfo {
+                    Button {
+                        showHistorySheet = true
+                    } label: {
+                        Label("View job history", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if !VM.isEdit, (view == "Plans" || view == "Overview"), masterDataManager.hasCompanyPermission("24") {
                     WorkspaceEditButton(action: beginEditingJobInfo)
                 }
             }
         }
         .navigationBarBackButtonHidden(isSavingJobInfo)
-        .sheet(isPresented: $VM.isPresentServiceStop,
-               onDismiss: {
-            Task {
-                if let currentCompany = masterDataManager.currentCompany {
-                    do {
-                        try await VM.onDismissOfScheduleServiceStop(
-                            companyId: currentCompany.id,
-                            serviceLocationId: job.serviceLocationId,
-                            job: job
-                        )
-
-                        await VM.reloadWorkOffers(
-                            companyId: currentCompany.id,
-                            jobId: job.id
-                        )
-                    } catch {
-                        print(error)
-                    }
-                }
-
-                VM.scheduledServiceStopToEdit = nil
-            }
-        },
-               content: {
+        .sheet(isPresented: $VM.isPresentServiceStop, onDismiss: {
+            plannedVisitToSchedule = nil
+            VM.scheduledServiceStopToEdit = nil
+            Task { await loadDetails(refreshJob: true) }
+        }) {
             if let currentCompany = masterDataManager.currentCompany {
                 ScheduleServiceStopView(
                     dataService: dataService,
@@ -326,6 +250,7 @@ struct JobDetailView: View {
                     jobTaskList: VM.jobTaskList,
                     plannedServiceStops: VM.plannedServiceStops,
                     editingServiceStop: VM.scheduledServiceStopToEdit,
+                    preselectedPlannedVisit: plannedVisitToSchedule,
                     serviceStopTypeUseCase: .jobVisit
                 )
                 .presentationDetents([.medium, .large])
@@ -333,7 +258,7 @@ struct JobDetailView: View {
                 Text("Missing company.")
                     .presentationDetents([.medium])
             }
-        })
+        }
         .alert("Delete Scheduled Stop?", isPresented: $VM.showDeleteScheduledServiceStopConfirmation) {
             Button("Delete", role: .destructive) {
                 Task {
@@ -378,7 +303,7 @@ struct JobDetailView: View {
             if let companyId = masterDataManager.currentCompany?.id {
                 JobCloseoutSheet(companyId: companyId, job: job, dataService: dataService, onComplete: {
                     showJobCloseout = false
-                    Task { do { let updated = try await dataService.getWorkOrderById(companyId:companyId,workOrderId:job.id); job = updated; try await VM.onLoad(companyId:companyId,serviceLocationId:updated.serviceLocationId,job:updated) } catch { print("[JobCloseout] Refresh failed") } }
+                    Task { await loadDetails(refreshJob: true) }
                 })
             }
         }
@@ -397,70 +322,25 @@ struct JobDetailView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .task {
-            
-            do {
-                if let company = masterDataManager.currentCompany {
-                    workingJob = job
-                    dateCreated = job.dateCreated
-                    
-                    description = job.description
-                    operationStatus = job.operationStatus
-                    billingStatus = job.billingStatus
-                    customer.id = job.customerId
-                    customer.firstName = job.customerName
-                    
-                    serviceStopIds = job.serviceStopIds
-                    applyJobAdmin(job)
-                    laborCost = String(job.laborCost)
-                    rate = job.rate
-                    
-                    try await VM.onLoad(
-                        companyId: company.id,
-                        serviceLocationId: job.serviceLocationId,
-                        job: job
-                    )
-                }
-            } catch {
-                print("")
-                print("Job - task - [JobDetailView]")
-                print(error)
-                print("")
+        .sheet(isPresented: $showHistorySheet) {
+            NavigationStack {
+                historyView
+                    .navigationTitle("Job History")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showHistorySheet = false }
+                        }
+                    }
+                    .task {
+                        await VM.loadHistory(companyId: masterDataManager.currentCompany?.id ?? "", jobId: job.id)
+                    }
             }
         }
-        .onChange(of: masterDataManager.selectedJob, perform: { job1 in
-            Task {
-                
-                do {
-                    if let company = masterDataManager.currentCompany,let job = job1 {
-                        workingJob = job
-                        dateCreated = job.dateCreated
-                        jobTemplate.name = job.type
-                        
-                        description = job.description
-                        operationStatus = job.operationStatus
-                        billingStatus = job.billingStatus
-                        customer.id = job.customerId
-                        customer.firstName = job.customerName
-                        
-                        serviceStopIds = job.serviceStopIds
-                        applyJobAdmin(job)
-                        rate = job.rate
-                        laborCost = String(job.laborCost)
-                        
-                        try await VM.onLoad(companyId: company.id, serviceLocationId: job.serviceLocationId, job: job)
-                    }
-                } catch {
-                    
-                    print("")
-                    print("Job - masterDataManager.selectedJob - [JobDetailView]")
-                    print(error)
-                    print("")
-                }
-                
-            }
-            
-        })
+        .task(id: masterDataManager.currentCompany?.id) {
+            resetEditInfoFields()
+            await loadDetails()
+        }
         .alert("Delete Job?", isPresented: $showDeleteConfirmation) {
             Button("Delete", role: .destructive) {
                 Task {
@@ -512,74 +392,48 @@ struct JobDetailView: View {
                 showDeleteConfirmation = true
             }
         }
-        .onChange(of: customer, perform: { cus in
-            Task{
-                do {
-                    if let company = masterDataManager.currentCompany {
-                        if cus.id != "" {
-                            try await VM.onChangeOfCustomer(companyId: company.id, customerId: cus.id)
-                        }
-                    }
-                } catch {
-                    print("")
-                    print("Job - customer - [JobDetailView]")
-                    print(error)
-                    print("")
-                }
-            }
-        })
-        
-        .onChange(of: serviceLocation, perform: { loc in
-            Task{
-                do {
-                    if let company = masterDataManager.currentCompany {
-                        if loc.id != "" {
-                            try await VM.onChangeOfServiceLocation(companyId: company.id, serviceLocation: loc)
-                        }
-                    }
-                } catch {
-                    print("")
-                    print("Job - serviceLocation - [JobDetailView]")
-                    print(error)
-                    print("")
-                }
-            }
-        })
-        .onChange(of: bodyOfWater,perform: {BOW in
-            Task{
-                do {
-                    if let company = masterDataManager.currentCompany {
-                        if BOW.id != "" {
-                            try await VM.onChangeOfBodyOfWater(companyId: company.id, bodyOfWater: BOW)
-                        }
-                    }
-                } catch {
-                    print("")
-                    print("Job - bodyOfWater - [JobDetailView]")
-                    print(error)
-                    print("")
-                }
-            }
-        })
-        .onChange(of: VM.description, perform: { description in
-                Task{
-                    do {
-                        print(description)
-                        if let company = masterDataManager.currentCompany {
-                                try await VM.updateDescription(companyId: company.id, jobId: job.id)
-                        }
-                    } catch {
-                        print("")
-                        print(error)
-                        print("")
-                    }
-                }
-        })
     }
 
+    private func loadDetails(refreshJob: Bool = false) async {
+        guard let company = masterDataManager.currentCompany else { return }
+        do {
+            if refreshJob {
+                let updatedJob = try await dataService.getWorkOrderById(companyId: company.id, workOrderId: job.id)
+                try Task.checkCancellation()
+                job = updatedJob
+            }
+            try await VM.onLoad(companyId: company.id, serviceLocationId: job.serviceLocationId, job: job)
+            initialLoadError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            initialLoadError = error.userFacingMessage
+        }
+    }
 }
 
 extension JobDetailView {
+    private func detailLoadNotice(_ message: String) -> some View {
+        HStack {
+            Text(message)
+                .font(.caption)
+            Spacer()
+            Button("Retry") { Task { await loadDetails() } }
+                .font(.caption.weight(.semibold))
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
+    }
+
+    private func jobWebURL(section: String) -> URL? {
+        guard !job.id.isEmpty, !job.id.contains("/") else { return nil }
+        let base = AppEnvironment.current == .dev ? "https://the-pool-app-dev.web.app" : "https://dripdrop-poolapp.com"
+        return URL(string: base)?
+            .appendingPathComponent("company/jobs/detail")
+            .appendingPathComponent(job.id)
+            .appendingPathComponent(section)
+    }
+
     private var jobDetailSummaryHeader: some View {
         WorkspaceIdentityHeader(
             title: job.type.isEmpty ? "Job" : job.type,
@@ -592,10 +446,18 @@ extension JobDetailView {
 
     private var jobDetailTabs: some View {
         WorkspaceDetailTabBar {
-            ForEach(VM.viewOptionList, id: \.self) { option in
+            ForEach(["Plans", "Planned", "Actual", "Photos", "Billing"], id: \.self) { option in
                 jobDetailTabButton(option)
             }
         }
+    }
+
+    private func canAddJobPhoto(company: Company) -> Bool {
+        guard let userId = masterDataManager.user?.id else { return false }
+        let role = masterDataManager.role
+        return company.ownerId == userId || job.createdByUserId == userId ||
+            role?.effectivePermissionIds.contains("20") == true ||
+            ["owner", "admin", "manager"].contains(role?.name.lowercased() ?? "")
     }
 
     private func jobDetailTabButton(_ option: String) -> some View {
@@ -621,6 +483,7 @@ extension JobDetailView {
         case "Planned": return "Job Plan"
         case "Actual": return "Schedule & Work"
         case "Materials": return "Products"
+        case "Photos": return "Photos & Videos"
         default: return option
         }
     }
@@ -636,7 +499,7 @@ extension JobDetailView {
         case "Planned":
             return ["Tasks", "Materials"].contains(view)
         case "Actual":
-            return ["Offers", "Schedule"].contains(view)
+            return ["Offers", "Schedule", "Purchases"].contains(view)
         default:
             return false
         }
@@ -695,8 +558,8 @@ extension JobDetailView {
         case "Schedule": return "calendar"
         case "Materials": return "cart.fill"
         case "Actual": return "hammer.fill"
+        case "Photos": return "photo.on.rectangle"
         case "Billing": return "creditcard.fill"
-        case "History": return "clock.arrow.circlepath"
         default: return "square.grid.2x2.fill"
         }
     }
@@ -707,6 +570,7 @@ extension JobDetailView {
             job: job,
             summary: VM.dashboardSummary(for: job),
             healthReport: VM.workflowHealthReport(for: job),
+            planOptions: VM.planOptions,
             serviceLocation: VM.serviceLocation,
             sourceRepairRequest: VM.sourceRepairRequest,
             dataService: dataService,
@@ -735,6 +599,10 @@ extension JobDetailView {
             },
             onEditInfo: beginEditingJobInfo,
             onSendEstimate: {
+                if usesJobEstimatePricing {
+                    view = "Billing"
+                    return
+                }
                 Task {
                     do {
                         if let company = masterDataManager.currentCompany {
@@ -752,9 +620,17 @@ extension JobDetailView {
                 }
             },
             onMarkAccepted: {
+                if usesJobEstimatePricing {
+                    view = "Billing"
+                    return
+                }
                 VM.isPresentingMarkEstiamteAsAccepted = true
             },
             onMarkInvoiced: {
+                if usesJobEstimatePricing {
+                    view = "Billing"
+                    return
+                }
                 if VM.billingStatus == .invoiced {
                     Task {
                         do {
@@ -836,147 +712,141 @@ extension JobDetailView {
 //        }
     }
 
-    var plannedWebDetailView: some View {
-        let summary = VM.dashboardSummary(for: job)
+    var jobPlanView: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if let url = jobWebURL(section: "create-plans") {
+                    Link(destination: url) {
+                        Label("Open Plan Editor on Web", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .blue))
+                }
 
-        return ZStack {
-            Color.listColor.ignoresSafeArea()
+                plannedServicesCard
+                plannedServiceStopsCard
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Planned")
-                                    .font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 12) {
+                    Button {
+                        view = "Tasks"
+                    } label: {
+                        JobDashboardNavigationRow(
+                            title: "Tasks",
+                            subtitle: "\(VM.jobTaskList.count) tasks",
+                            systemImage: "checklist"
+                        )
+                    }
+                    .buttonStyle(.plain)
 
-                                Text("Tasks and materials for \(job.internalId).")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        view = "Materials"
+                    } label: {
+                        JobDashboardNavigationRow(
+                            title: "Products",
+                            subtitle: "\(VM.shoppingItemList.count) planned products",
+                            systemImage: "cart"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .basicCard()
+            }
+            .padding([.horizontal, .bottom], 14)
+        }
+        .refreshable { await loadDetails() }
+        .sheet(isPresented: $VM.isAddPlannedServiceStop, onDismiss: {
+            if let company = masterDataManager.currentCompany {
+                Task {
+                    do {
+                        try await VM.reloadPlannedServiceStops(
+                            companyId: company.id,
+                            jobId: job.id
+                        )
+                    } catch {
+                        print("[][reloadPlannedServiceStops] Error \(error)")
+                    }
+                }
+            }
+        }) {
+            if let company = masterDataManager.currentCompany {
+                AddJobPlannedServiceStopView(
+                    companyId: company.id,
+                    jobId: job.id,
+                    jobTasks: VM.jobTaskList,
+                    existingPlannedStops: VM.plannedServiceStops,
+                    dataService: dataService,
+                    onSaved: {
+                        Task {
+                            do {
+                                try await VM.reloadPlannedServiceStops(
+                                    companyId: company.id,
+                                    jobId: job.id
+                                )
+                            } catch {
+                                print("[][planned stop saved reload] Error \(error)")
                             }
-
-                            Spacer()
-
-                            Image(systemName: "checklist")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 36, height: 36)
-                                .background(.thinMaterial, in: Circle())
-                        }
-
-                        HStack(spacing: 10) {
-                            JobDashboardSummaryChip(
-                                title: "Revenue",
-                                value: JobDashboardMoneyFormatter.money(summary.plannedRevenueCents),
-                                systemImage: "dollarsign.circle"
-                            )
-
-                            JobDashboardSummaryChip(
-                                title: "Labor",
-                                value: JobDashboardMoneyFormatter.money(summary.plannedLaborCents),
-                                systemImage: "person.text.rectangle"
-                            )
-
-                            JobDashboardSummaryChip(
-                                title: "Products",
-                                value: JobDashboardMoneyFormatter.money(summary.plannedMaterialPriceCents),
-                                systemImage: "cart"
-                            )
                         }
                     }
-                    .basicCard()
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionHeader("Planned Work", systemImage: "square.grid.2x2")
-
-                        Button {
-                            view = "Tasks"
-                        } label: {
-                            JobDashboardNavigationRow(
-                                title: "Tasks",
-                                subtitle: "\(VM.jobTaskList.count) task(s), \(VM.plannedLaborMinutes) planned minutes.",
-                                systemImage: "checklist"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            view = "Materials"
-                        } label: {
-                            JobDashboardNavigationRow(
-                                title: "Materials",
-                                subtitle: "\(VM.shoppingItemList.count) planned item(s), \(VM.purchasedItems.count) purchased item(s).",
-                                systemImage: "cart"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .basicCard()
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionHeader("Plan Snapshot", systemImage: "doc.text")
-
-                        JobDashboardDetailRow(
-                            title: "Planned Service Labor",
-                            value: JobDashboardMoneyFormatter.money(summary.plannedServiceStopLaborCents)
-                        )
-
-
-                        JobDashboardDetailRow(
-                            title: "Planned Material Cost",
-                            value: JobDashboardMoneyFormatter.money(summary.plannedMaterialCostCents)
-                        )
-
-                        JobDashboardDetailRow(
-                            title: "Projected Profit",
-                            value: JobDashboardMoneyFormatter.money(summary.plannedProfitCents),
-                            valueIsWarning: summary.plannedProfitCents < 0
-                        )
-                    }
-                    .basicCard()
-
-                    Color.clear.frame(height: 90)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
+                )
+                .presentationDetents([.medium, .large])
+            } else {
+                Text("Missing company.")
+                    .presentationDetents([.medium])
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                Button {
-                    view = "Plans"
-                } label: {
-                    Label("Plans", systemImage: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(.plain)
+        .alert("Delete Planned Stop?", isPresented: $VM.showDeletePlannedServiceStopConfirmation) {
+            Button("Delete", role: .destructive) {
+                Task {
+                    do {
+                        guard let company = masterDataManager.currentCompany,
+                              let plannedStop = VM.plannedServiceStopToDelete else {
+                            return
+                        }
 
-                Button {
-                    view = "Actual"
-                } label: {
-                    Label("Actual", systemImage: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        try await VM.deletePlannedServiceStop(
+                            companyId: company.id,
+                            plannedStop: plannedStop
+                        )
+
+                        VM.plannedServiceStopToDelete = nil
+                    } catch {
+                        print("[][delete planned stop] Error \(error)")
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(.regularMaterial)
+
+            Button("Cancel", role: .cancel) {
+                VM.plannedServiceStopToDelete = nil
+            }
+        } message: {
+            Text("This only removes the planned visit. It does not delete scheduled service stops or tasks.")
         }
+    }
+
+    private var plannedServicesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Services", systemImage: "wrench.and.screwdriver")
+            if VM.laborLineItems.isEmpty {
+                Text("No services added.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(VM.laborLineItems) { line in
+                    JobDashboardDetailRow(
+                        title: line.name ?? line.catalogItemName ?? "Service",
+                        value: JobDashboardMoneyFormatter.money(line.priceCents)
+                    )
+                }
+            }
+        }
+        .basicCard()
     }
 
     var historyView: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("History", systemImage: "clock.arrow.circlepath")
-                Text("Who created this job and what changed afterward.")
+                Text("Created \(job.dateCreated.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1069,7 +939,7 @@ extension JobDetailView {
             
             JobEditInfoReadOnlyRow(
                 title: "Customer",
-                value: "\(customer.firstName) \(customer.lastName)",
+                value: job.customerName,
                 systemImage: "person"
             )
             
@@ -1364,12 +1234,7 @@ extension JobDetailView {
             )
             
             VM.isEdit = false
-            
-            try await VM.onLoad(
-                companyId: company.id,
-                serviceLocationId: job.serviceLocationId,
-                job: job
-            )
+            await loadDetails(refreshJob: true)
             if reviewCompletion { showJobCloseout = true }
         } catch {
             print("[][Error Updating Job] Error: \(error)")
@@ -1397,9 +1262,10 @@ extension JobDetailView {
 
         let plannedMaterialsPrice = VM.plannedMaterialPriceCents
 
-        let suggested = Int((Double(plannedLabor) * 2.4).rounded()) + plannedMaterialsPrice
-
-        rate = max(0, suggested)
+        let suggested = (Double(plannedLabor) * 2.4 + Double(plannedMaterialsPrice)).rounded()
+        if let suggestedRate = Int(exactly: suggested) {
+            rate = max(0, suggestedRate)
+        }
     }
     
     var taskHeaderCard: some View {
@@ -1566,7 +1432,7 @@ extension JobDetailView {
                 Button {
                     view = "Actual"
                 } label: {
-                    Label("Actual", systemImage: "chevron.right")
+                    Label("Schedule & Work", systemImage: "chevron.right")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -1611,12 +1477,10 @@ extension JobDetailView {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
                     taskHeaderCard
-                    plannedServiceStopsCard
                     taskListCard
                     addTaskActionsCard
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 12)
                 .padding(.bottom, 20)
             }
         }
@@ -1656,73 +1520,6 @@ extension JobDetailView {
                 tasks: $VM.taskGroupItems
             )
         }
-        .sheet(isPresented: $VM.isAddPlannedServiceStop, onDismiss: {
-            if let company = masterDataManager.currentCompany {
-                Task {
-                    do {
-                        try await VM.reloadPlannedServiceStops(
-                            companyId: company.id,
-                            jobId: job.id
-                        )
-                    } catch {
-                        print("[][reloadPlannedServiceStops] Error \(error)")
-                    }
-                }
-            }
-        }) {
-            if let company = masterDataManager.currentCompany {
-                AddJobPlannedServiceStopView(
-                    companyId: company.id,
-                    jobId: job.id,
-                    jobTasks: VM.jobTaskList,
-                    existingPlannedStops: VM.plannedServiceStops,
-                    dataService: dataService,
-                    onSaved: {
-                        Task {
-                            do {
-                                try await VM.reloadPlannedServiceStops(
-                                    companyId: company.id,
-                                    jobId: job.id
-                                )
-                            } catch {
-                                print("[][planned stop saved reload] Error \(error)")
-                            }
-                        }
-                    }
-                )
-                .presentationDetents([.medium, .large])
-            } else {
-                Text("Missing company.")
-                    .presentationDetents([.medium])
-            }
-        }
-        .alert("Delete Planned Stop?", isPresented: $VM.showDeletePlannedServiceStopConfirmation) {
-            Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        guard let company = masterDataManager.currentCompany,
-                              let plannedStop = VM.plannedServiceStopToDelete else {
-                            return
-                        }
-
-                        try await VM.deletePlannedServiceStop(
-                            companyId: company.id,
-                            plannedStop: plannedStop
-                        )
-
-                        VM.plannedServiceStopToDelete = nil
-                    } catch {
-                        print("[][delete planned stop] Error \(error)")
-                    }
-                }
-            }
-
-            Button("Cancel", role: .cancel) {
-                VM.plannedServiceStopToDelete = nil
-            }
-        } message: {
-            Text("This only removes the planned visit. It does not delete scheduled service stops or tasks.")
-        }
     }
     var editTaskView: some View {
         ZStack{
@@ -1751,7 +1548,7 @@ extension JobDetailView {
                             JobTaskCardView(dataService: dataService, jobId: job.id, jobTask: task)
                             Button(action: {
                                 if let currentCompany = masterDataManager.currentCompany {
-                                    VM.deleteJobTaskItem(companyId: currentCompany.id, jobId: jobId, task: task)
+                                    VM.deleteJobTaskItem(companyId: currentCompany.id, jobId: job.id, task: task)
                                     VM.onDismissAddTaskSheet(companyId: currentCompany.id, serviceLocationId: job.serviceLocationId, jobId: job.id)
                                 }
                             }, label: {
@@ -1795,7 +1592,7 @@ extension JobDetailView {
                         .sheet(item: $VM.editShoppingItem, onDismiss: {
                                 //Get updated shopping List Item List
                             if let currentCompany = masterDataManager.currentCompany {
-                                VM.onDismissAddShoppingListItem(companyId: currentCompany.id, serviceLocationId: job.serviceLocationId, jobId: jobId)
+                                VM.onDismissAddShoppingListItem(companyId: currentCompany.id, serviceLocationId: job.serviceLocationId, jobId: job.id)
                             }
                         }) { item in
                             EditShoppingListItem(dataService: dataService, item: item)
@@ -1813,9 +1610,9 @@ extension JobDetailView {
                             ShoppingListItemCardView(dataService: dataService, shoppingListItem: item)
                             Button(action: {
                                 if let currentCompany = masterDataManager.currentCompany {
-                                    VM.onDismissAddShoppingListItem(companyId: currentCompany.id, serviceLocationId: job.serviceLocationId, jobId: jobId)
+                                    VM.onDismissAddShoppingListItem(companyId: currentCompany.id, serviceLocationId: job.serviceLocationId, jobId: job.id)
                                     
-                                    VM.deleteShoppingListItem(companyId: currentCompany.id, jobId: jobId, item: item)
+                                    VM.deleteShoppingListItem(companyId: currentCompany.id, jobId: job.id, item: item)
                                 }
                             }, label: {
                                 Image(systemName: "trash.fill")
@@ -2425,15 +2222,12 @@ extension JobDetailView {
                     workOffers: VM.workOffers,
                     serviceLocation: VM.serviceLocation,
                     payLineItems: VM.actualPayLineItems,
+                    purchasedProductCount: VM.purchasedItems.count,
+                    purchasedProductCostCents: VM.actualPurchasedMaterialCostCents,
                     dataService: dataService,
-                    onScheduleServiceStop: {
-                        VM.scheduledServiceStopToEdit = nil
-                        VM.isPresentServiceStop = true
-                    },
-                    onEditServiceStop: { stop in
-                        VM.scheduledServiceStopToEdit = stop
-                        VM.isPresentServiceStop = true
-                    },
+                    onGoToPurchases: { view = "Purchases" },
+                    onScheduleServiceStop: { openServiceStopScheduler() },
+                    onEditServiceStop: { stop in openServiceStopScheduler(editing: stop) },
                     onDeleteServiceStop: { stop in
                         VM.scheduledServiceStopToDelete = stop
                         VM.showDeleteScheduledServiceStopConfirmation = true
@@ -2499,17 +2293,18 @@ extension JobDetailView {
                             jobId: job.id
                         )
                     }
-                }
+                },
+                purchasesOnly: view == "Purchases"
             )
-            
+
             VStack {
                 Spacer()
-                
+
                 HStack {
                     Button {
                         view = "Planned"
                     } label: {
-                        Label("Planned", systemImage: "chevron.left")
+                        Label("Job Plan", systemImage: "chevron.left")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
@@ -2520,7 +2315,7 @@ extension JobDetailView {
                     Button {
                         view = "Actual"
                     } label: {
-                        Label("Actual", systemImage: "chevron.right")
+                        Label("Schedule & Work", systemImage: "chevron.right")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
@@ -2589,10 +2384,30 @@ extension JobDetailView {
         }
     }
     
+    private var usesJobEstimatePricing: Bool {
+        job.jobEstimatePricing != nil || (
+            !job.otherCompany && job.dateEstimateAccepted == nil &&
+            (job.salesAgreementId ?? "").isEmpty && (job.salesEstimateAgreementId ?? "").isEmpty &&
+            job.laborContractIds.isEmpty && (job.billingStatus == .draft || job.billingStatus == .unspecified)
+        )
+    }
+
     // MARK: billingView
+    @ViewBuilder
     var billingView: some View {
+        if usesJobEstimatePricing, let companyId = masterDataManager.currentCompany?.id {
+            JobEstimatePricingView(companyId: companyId, job: job, webBillingURL: jobWebURL(section: "billing")) {
+                await loadDetails(refreshJob: true)
+            }
+        } else {
+            legacyBillingView
+        }
+    }
+
+    private var legacyBillingView: some View {
         JobBillingView(
             job: job,
+            webBillingURL: jobWebURL(section: "billing"),
             plannedLaborCents: VM.plannedTotalLaborCents,
             actualPayrollCents: VM.actualLaborTotalCents,
             plannedMaterialCostCents: VM.plannedMaterialCostCents,
@@ -2639,11 +2454,7 @@ extension JobDetailView {
                                 job: job
                             )
 
-                            try await VM.onLoad(
-                                companyId: company.id,
-                                serviceLocationId: job.serviceLocationId,
-                                job: job
-                            )
+                            await loadDetails(refreshJob: true)
                         }
                     } catch {
                         print("[][billing mark not invoiced] Error \(error)")
@@ -2940,6 +2751,383 @@ extension JobDetailView {
         rate - (laborCostCentsBinding.wrappedValue + VM.plannedMaterialCostCents)
     }
     
+}
+
+private struct JobPhotosView: View {
+    let companyId: String
+    let job: Job
+    let dataService: ProductionDataService
+    let canUpload: Bool
+
+    @State private var jobPhotos: [DripDropStoredImage] = []
+    @State private var requestPhotos: [DripDropStoredImage] = []
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var openedVideo: JobVideo?
+    @State private var caption = ""
+    @State private var loading = true
+    @State private var uploading = false
+    @State private var loadError: String?
+    @State private var uploadError: String?
+
+    private var jobDocument: DocumentReference {
+        Firestore.firestore().collection("companies").document(companyId).collection("workOrders").document(job.id)
+    }
+
+    var body: some View {
+        List {
+            Section("Job Photos") {
+                if canUpload {
+                    PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                        Label(selectedPhoto == nil ? "Choose Photo" : "Change Selected Photo", systemImage: "photo.badge.plus")
+                    }
+                    .disabled(uploading)
+                    if let selectedPhoto {
+                        TextField("Caption (optional)", text: $caption)
+                            .disabled(uploading)
+                        Button(uploading ? "Adding Photo…" : "Add Photo") {
+                            Task { await addPhoto(selectedPhoto) }
+                        }
+                        .disabled(uploading || caption.unicodeScalars.count > 250)
+                    }
+                }
+                if let uploadError { Text(uploadError).foregroundStyle(.red) }
+                if let loadError {
+                    Text(loadError).foregroundStyle(.red)
+                    Button("Retry") { Task { await loadPhotos() } }
+                }
+                if loading {
+                    ProgressView()
+                } else if !jobPhotos.isEmpty {
+                    DripDropStoredImageRow(images: jobPhotos)
+                } else if loadError == nil {
+                    Text("No photos have been added to this job.").foregroundStyle(.secondary)
+                }
+            }
+            if !requestPhotos.isEmpty {
+                Section("From the Repair Request") {
+                    DripDropStoredImageRow(images: requestPhotos)
+                }
+            }
+            if canUpload {
+                JobVideosSection(jobDocument: jobDocument, openedVideo: $openedVideo)
+            }
+        }
+        .task { await loadPhotos() }
+        .refreshable { await loadPhotos() }
+        .sheet(item: $openedVideo) { video in
+            JobVideoPlayback(video: video, path: "\(jobDocument.path)/videos/\(video.uploadedBy)/\(video.id)/video.mp4")
+        }
+    }
+
+    private func object(uploader: String, photoId: String) -> StorageReference {
+        Storage.storage().reference(withPath: "\(jobDocument.path)/photos/\(uploader)/\(photoId)")
+    }
+
+    private func loadPhotos() async {
+        defer { loading = false }
+        if let saved = job.repairRequestPhotos {
+            requestPhotos = saved
+        } else if let id = job.sourceRepairRequestId, !id.isEmpty, !id.contains("/") {
+            let db = Firestore.firestore()
+            let source = job.repairRequestSourcePath == "homeowner"
+                ? db.collection("homeownerRepairRequests")
+                : db.collection("companies").document(companyId).collection("repairRequests")
+            if let document = try? await source.document(id).getDocument(),
+               let rows = document.data()?["photoUrls"] as? [Any] {
+                var seen = Set<String>()
+                requestPhotos = rows.compactMap { row in
+                    let fields = row as? [String: Any]
+                    guard let url = (row as? String) ?? (fields?["imageURL"] as? String) ?? (fields?["url"] as? String),
+                          URL(string: url)?.scheme?.lowercased() == "https", seen.insert(url).inserted else { return nil }
+                    return DripDropStoredImage(description: fields?["description"] as? String ?? "", imageURL: url)
+                }
+            }
+        }
+
+        do {
+            let snapshot = try await jobDocument.collection("photos").order(by: "createdAt", descending: true).getDocuments()
+            var images: [DripDropStoredImage] = []
+            var failed = false
+            for document in snapshot.documents {
+                let fields = document.data()
+                guard let uploader = fields["uploadedBy"] as? String,
+                      let url = try? await object(uploader: uploader, photoId: document.documentID).downloadURL() else {
+                    failed = true
+                    continue
+                }
+                images.append(DripDropStoredImage(id: document.documentID, description: fields["caption"] as? String ?? "", imageURL: url.absoluteString))
+            }
+            jobPhotos = images
+            loadError = failed ? "Some job photos could not be opened." : nil
+        } catch {
+            loadError = "Could not load job photos. \(error.userFacingMessage)"
+        }
+    }
+
+    private func addPhoto(_ item: PhotosPickerItem) async {
+        guard canUpload, !uploading, let userId = Auth.auth().currentUser?.uid else { return }
+        uploading = true
+        uploadError = nil
+        defer { uploading = false }
+        let record = jobDocument.collection("photos").document()
+        let storage = object(uploader: userId, photoId: record.documentID)
+        var fileSaved = false
+        do {
+            guard let original = try await item.loadTransferable(type: Data.self), let image = UIImage(data: original) else {
+                throw URLError(.cannotDecodeContentData)
+            }
+            let data = try dataService.uploadJPEGData(for: image)
+            let metadata = StorageMetadata()
+            metadata.contentType = "image/jpeg"
+            _ = try await storage.putDataAsync(data, metadata: metadata)
+            fileSaved = true
+            try await record.setData([
+                "caption": caption.trimmingCharacters(in: .whitespacesAndNewlines),
+                "uploadedBy": userId,
+                "createdAt": FieldValue.serverTimestamp()
+            ])
+            selectedPhoto = nil
+            caption = ""
+            await loadPhotos()
+        } catch {
+            if fileSaved { try? await storage.delete() }
+            uploadError = "Could not add this photo. \(error.userFacingMessage)"
+        }
+    }
+}
+
+private struct JobVideo: Identifiable {
+    let id: String
+    let uploadedBy: String
+    let caption: String
+    let durationMillis: Int
+}
+
+private struct JobVideoFile: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let source = received.file
+            let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(source.pathExtension)
+            try FileManager.default.copyItem(at: source, to: target)
+            return JobVideoFile(url: target)
+        }
+    }
+}
+
+private struct JobVideosSection: View {
+    let jobDocument: DocumentReference
+    @Binding var openedVideo: JobVideo?
+
+    @State private var videos: [JobVideo] = []
+    @State private var pickedVideo: PhotosPickerItem?
+    @State private var caption = ""
+    @State private var progress: Double?
+    @State private var loadError: String?
+    @State private var uploadError: String?
+    @State private var loading = true
+
+    var body: some View {
+        Section("Job Videos") {
+            Text("Staff only · Up to 30 seconds").font(.footnote).foregroundStyle(.secondary)
+            PhotosPicker(selection: $pickedVideo, matching: .videos, preferredItemEncoding: .current) {
+                Label(pickedVideo == nil ? "Choose Video" : "Change Selected Video", systemImage: "video.badge.plus")
+            }
+            .disabled(progress != nil)
+            if let pickedVideo {
+                TextField("Video caption (optional)", text: $caption).disabled(progress != nil)
+                Button("Add Video") { Task { await add(pickedVideo) } }
+                    .disabled(progress != nil || caption.unicodeScalars.count > 250)
+            }
+            if let progress {
+                if progress >= 1 {
+                    ProgressView("Preparing video…")
+                } else {
+                    ProgressView("Uploading video…", value: progress)
+                }
+            }
+            if let uploadError { Text(uploadError).foregroundStyle(.red) }
+            if let loadError {
+                Text(loadError).foregroundStyle(.red)
+                Button("Retry Job Videos") { Task { await loadVideos() } }
+            }
+            if loading {
+                ProgressView()
+            } else if videos.isEmpty && loadError == nil {
+                Text("No videos have been added to this job.").foregroundStyle(.secondary)
+            }
+            ForEach(videos) { video in
+                let folder = "\(jobDocument.path)/videos/\(video.uploadedBy)/\(video.id)"
+                Button {
+                    openedVideo = video
+                } label: {
+                    JobVideoRow(video: video, previewPath: "\(folder)/preview.jpg")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(video.caption.isEmpty ? "Play job video" : "Play video: \(video.caption)")
+            }
+        }
+        .task { await loadVideos() }
+    }
+
+    private func loadVideos() async {
+        defer { loading = false }
+        do {
+            let snapshot = try await jobDocument.collection("videos").order(by: "createdAt", descending: true).getDocuments()
+            videos = snapshot.documents.compactMap { document in
+                let fields = document.data()
+                guard let uploader = fields["uploadedBy"] as? String,
+                      let duration = fields["durationMillis"] as? Int else { return nil }
+                return JobVideo(id: document.documentID, uploadedBy: uploader, caption: fields["caption"] as? String ?? "", durationMillis: duration)
+            }
+            loadError = nil
+        } catch {
+            loadError = "Could not load job videos. \(error.userFacingMessage)"
+        }
+    }
+
+    private func add(_ item: PhotosPickerItem) async {
+        guard progress == nil, let uid = Auth.auth().currentUser?.uid else { return }
+        progress = 0
+        uploadError = nil
+        defer { progress = nil }
+        let videoId = jobDocument.collection("videos").document().documentID
+        let source = Storage.storage().reference(withPath: "\(jobDocument.path)/videoUploads/\(uid)/\(videoId)")
+        do {
+            guard let clip = try await item.loadTransferable(type: JobVideoFile.self) else {
+                uploadError = "Choose a playable video."
+                return
+            }
+            defer { try? FileManager.default.removeItem(at: clip.url) }
+            let duration = try await AVURLAsset(url: clip.url).load(.duration).seconds
+            guard duration.isFinite, duration > 0, duration <= 30 else {
+                uploadError = "Choose a video that is 30 seconds or shorter."
+                return
+            }
+            let fileSize = try clip.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard fileSize > 0, fileSize <= 60 * 1024 * 1024 else {
+                uploadError = "Choose a video up to 60 MB."
+                return
+            }
+            let metadata = StorageMetadata()
+            metadata.customMetadata = ["caption": caption.trimmingCharacters(in: .whitespacesAndNewlines)]
+            switch clip.url.pathExtension.lowercased() {
+            case "mov": metadata.contentType = "video/quicktime"
+            case "webm": metadata.contentType = "video/webm"
+            default: metadata.contentType = "video/mp4"
+            }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let task = source.putFile(from: clip.url, metadata: metadata) { _, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume() }
+                }
+                task.observe(.progress) { snapshot in
+                    let fraction = snapshot.progress?.fractionCompleted ?? 0
+                    Task { @MainActor in
+                        if let progress, fraction > progress { self.progress = fraction }
+                    }
+                }
+            }
+            progress = 1
+            let status = jobDocument.collection("videoUploads").document(videoId)
+            for _ in 0..<60 {
+                let record = try await status.getDocument(source: .server).data()
+                switch record?["state"] as? String {
+                case "ready":
+                    pickedVideo = nil
+                    caption = ""
+                    await loadVideos()
+                    return
+                case "failed":
+                    uploadError = record?["message"] as? String ?? "Could not process this video."
+                    return
+                default:
+                    try await Task.sleep(for: .seconds(2))
+                }
+            }
+            uploadError = "This video is still processing. Return to the gallery to check it."
+        } catch {
+            uploadError = "Could not add this video. \(error.userFacingMessage)"
+        }
+    }
+}
+
+private struct JobVideoRow: View {
+    let video: JobVideo
+    let previewPath: String
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Rectangle().fill(.secondary.opacity(0.15))
+                if let thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                }
+                Image(systemName: "play.circle.fill").foregroundStyle(.white).shadow(radius: 2)
+            }
+            .frame(width: 84, height: 52)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading) {
+                Text(video.caption.isEmpty ? "Job video" : video.caption)
+                Text("\((video.durationMillis + 999) / 1000)s").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: previewPath) {
+            if let data = try? await Storage.storage().reference(withPath: previewPath).data(maxSize: 1024 * 1024) {
+                thumbnail = UIImage(data: data)
+            }
+        }
+    }
+}
+
+private struct JobVideoPlayback: View {
+    let video: JobVideo
+    let path: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+    @State private var localFile: URL?
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack {
+                if let player {
+                    VideoPlayer(player: player)
+                    if !video.caption.isEmpty { Text(video.caption).padding() }
+                } else if let failure {
+                    Text(failure).padding()
+                } else {
+                    ProgressView("Loading video…")
+                }
+            }
+            .navigationTitle("Job Video")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Close") { dismiss() } }
+        }
+        .task {
+            do {
+                let data = try await Storage.storage().reference(withPath: path).data(maxSize: 15 * 1024 * 1024)
+                try Task.checkCancellation()
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
+                try data.write(to: url, options: [.atomic, .completeFileProtection])
+                localFile = url
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+                player = AVPlayer(url: url)
+                player?.play()
+            } catch {
+                failure = "Could not open this video. \(error.userFacingMessage)"
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            if let localFile { try? FileManager.default.removeItem(at: localFile) }
+        }
+    }
 }
 
 private extension View {
@@ -3357,7 +3545,7 @@ extension JobDetailView {
     var plannedServiceStopsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                sectionHeader("Planned Service Stops", systemImage: "calendar.badge.clock")
+                sectionHeader("Planned Visits", systemImage: "calendar.badge.clock")
 
                 Spacer()
 
@@ -3375,7 +3563,7 @@ extension JobDetailView {
                         .font(.title2)
                         .foregroundStyle(.secondary)
 
-                    Text("No planned service stops yet.")
+                    Text("No planned visits yet.")
                         .font(.subheadline.weight(.semibold))
 
                     Text("Add the visits you expect this job to need before scheduling real service stops.")
@@ -3398,7 +3586,7 @@ extension JobDetailView {
                 VM.isAddPlannedServiceStop = true
             } label: {
                 addTaskActionLabel(
-                    title: "Add Planned Stop",
+                    title: "Add Planned Visit",
                     subtitle: "Plan an expected job visit before scheduling it.",
                     systemImage: "calendar.badge.plus"
                 )
@@ -3409,7 +3597,29 @@ extension JobDetailView {
         .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     func plannedServiceStopRow(_ plannedStop: JobPlannedServiceStop) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let plannedTaskIds = Set(plannedStop.taskIds)
+        let linkedTasks = VM.jobTaskList.filter { plannedTaskIds.contains($0.id) }
+        let taskStopIds = Set(linkedTasks.map { $0.serviceStopId.id })
+        let scheduledVisits = VM.serviceStops.filter { stop in
+            guard stop.operationStatus != .skipped else { return false }
+            if stop.id == plannedStop.scheduledServiceStopId || stop.plannedServiceStopId == plannedStop.id {
+                return true
+            }
+            return (stop.plannedServiceStopId ?? "").isEmpty && taskStopIds.contains(stop.id)
+        }
+        let scheduledVisitIds = Set(scheduledVisits.map(\.id))
+        let allTasksScheduled = !plannedTaskIds.isEmpty
+            && linkedTasks.count == plannedTaskIds.count
+            && linkedTasks.allSatisfy { scheduledVisitIds.contains($0.serviceStopId.id) }
+        let isScheduled = allTasksScheduled || scheduledVisits.contains {
+            $0.id == plannedStop.scheduledServiceStopId || $0.plannedServiceStopId == plannedStop.id
+        }
+        let unavailable = ["planned visits", "tasks", "service stops"]
+        let canSchedule = VM.hasLoadedDetails
+            && VM.detailLoadIssues.allSatisfy { !unavailable.contains($0) }
+            && masterDataManager.hasCompanyPermission("242")
+
+        return HStack(alignment: .top, spacing: 12) {
             Image(systemName: plannedStop.serviceStopTypeImage.isEmpty ? "calendar" : plannedStop.serviceStopTypeImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -3442,6 +3652,26 @@ extension JobDetailView {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+
+                if plannedStop.isCancelled {
+                    Text("Cancelled").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(scheduledVisits) { stop in
+                        NavigationLink(value: Route.serviceStop(serviceStop: stop, dataService: dataService)) {
+                            Label(stop.serviceDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar.badge.checkmark")
+                                .font(.caption)
+                        }
+                    }
+                    if canSchedule && !isScheduled {
+                        Button {
+                            openServiceStopScheduler(plannedVisit: plannedStop)
+                        } label: {
+                            Label(scheduledVisits.isEmpty ? "Schedule" : "Schedule remaining tasks", systemImage: "calendar.badge.plus")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .blue))
+                    }
+                }
             }
 
             Spacer()
@@ -3461,12 +3691,29 @@ extension JobDetailView {
         .padding(12)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
+    private func openServiceStopScheduler(
+        plannedVisit: JobPlannedServiceStop? = nil,
+        editing serviceStop: ServiceStop? = nil
+    ) {
+        let locationId = job.serviceLocationId
+        guard !locationId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !locationId.contains("/") else {
+            VM.alertMessage = "A service location is required to schedule this visit."
+            VM.showAlert = true
+            return
+        }
+
+        plannedVisitToSchedule = plannedVisit
+        VM.scheduledServiceStopToEdit = serviceStop
+        VM.isPresentServiceStop = true
+    }
+
     private var billingBottomBar: some View {
         HStack(spacing: 12) {
             Button {
                 view = "Actual"
             } label: {
-                Label("Actual", systemImage: "chevron.left")
+                Label("Schedule & Work", systemImage: "chevron.left")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -3488,7 +3735,7 @@ extension JobDetailView {
             Button {
                 view = "Plans"
             } label: {
-                Label("Plans", systemImage: "chevron.right")
+                Label("Overview", systemImage: "chevron.right")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -3542,72 +3789,83 @@ extension JobDetailView {
                             Label("Billing", systemImage: "doc.text")
                                 .font(.headline.weight(.semibold))
 
-                            jobBillingActionRow(
-                                title: "Send Estimate",
-                                subtitle: "Send or resend the customer estimate.",
-                                systemImage: "paperplane"
-                            ) {
-                                showBillingActionsSheet = false
-
-                                Task {
-                                    do {
-                                        if let company = masterDataManager.currentCompany {
-                                            try await VM.sendEstiamteToCustomer(
-                                                companyId: company.id,
-                                                job: job
-                                            )
-
-                                            VM.alertMessage = "Estimate Sent To Customer"
-                                            VM.showAlert = true
-                                        }
-                                    } catch {
-                                        print("[][billing actions send estimate] Error \(error)")
-                                        VM.alertMessage = "Could not send estimate."
-                                        VM.showAlert = true
-                                    }
-                                }
-                            }
-
-                            jobBillingActionRow(
-                                title: "Mark Estimate Accepted",
-                                subtitle: "Record manual acceptance details.",
-                                systemImage: "checkmark.circle"
-                            ) {
-                                showBillingActionsSheet = false
-                                VM.isPresentingMarkEstiamteAsAccepted = true
-                            }
-
-                            if VM.billingStatus == .invoiced {
+                            if usesJobEstimatePricing {
                                 jobBillingActionRow(
-                                    title: "Mark Not Invoiced",
-                                    subtitle: "Undo manual invoiced status.",
-                                    systemImage: "arrow.uturn.backward.circle"
+                                    title: "Review Job Pricing",
+                                    subtitle: "Review estimates, customer approvals, and invoices.",
+                                    systemImage: "doc.text"
+                                ) {
+                                    showBillingActionsSheet = false
+                                    view = "Billing"
+                                }
+                            } else {
+                                jobBillingActionRow(
+                                    title: "Send Estimate",
+                                    subtitle: "Send or resend the customer estimate.",
+                                    systemImage: "paperplane"
                                 ) {
                                     showBillingActionsSheet = false
 
                                     Task {
                                         do {
                                             if let company = masterDataManager.currentCompany {
-                                                try await VM.markJobAsNotInvoiced(
+                                                try await VM.sendEstiamteToCustomer(
                                                     companyId: company.id,
                                                     job: job
                                                 )
+
+                                                VM.alertMessage = "Estimate Sent To Customer"
+                                                VM.showAlert = true
                                             }
                                         } catch {
-                                            print("[][billing actions mark not invoiced] Error \(error)")
-                                            VM.alertMessage = "Could not mark job as not invoiced."
+                                            print("[][billing actions send estimate] Error \(error)")
+                                            VM.alertMessage = "Could not send estimate."
                                             VM.showAlert = true
                                         }
                                     }
                                 }
-                            } else {
+
                                 jobBillingActionRow(
-                                    title: "Mark Invoiced",
-                                    subtitle: "Record manual invoice reference and notes.",
-                                    systemImage: "doc.badge.plus"
+                                    title: "Mark Estimate Accepted",
+                                    subtitle: "Record manual acceptance details.",
+                                    systemImage: "checkmark.circle"
                                 ) {
                                     showBillingActionsSheet = false
-                                    VM.isPresentingMarkJobAsInvoiced = true
+                                    VM.isPresentingMarkEstiamteAsAccepted = true
+                                }
+
+                                if VM.billingStatus == .invoiced {
+                                    jobBillingActionRow(
+                                        title: "Mark Not Invoiced",
+                                        subtitle: "Undo manual invoiced status.",
+                                        systemImage: "arrow.uturn.backward.circle"
+                                    ) {
+                                        showBillingActionsSheet = false
+
+                                        Task {
+                                            do {
+                                                if let company = masterDataManager.currentCompany {
+                                                    try await VM.markJobAsNotInvoiced(
+                                                        companyId: company.id,
+                                                        job: job
+                                                    )
+                                                }
+                                            } catch {
+                                                print("[][billing actions mark not invoiced] Error \(error)")
+                                                VM.alertMessage = "Could not mark job as not invoiced."
+                                                VM.showAlert = true
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    jobBillingActionRow(
+                                        title: "Mark Invoiced",
+                                        subtitle: "Record manual invoice reference and notes.",
+                                        systemImage: "doc.badge.plus"
+                                    ) {
+                                        showBillingActionsSheet = false
+                                        VM.isPresentingMarkJobAsInvoiced = true
+                                    }
                                 }
                             }
                         }
@@ -3647,8 +3905,7 @@ extension JobDetailView {
                                 systemImage: "square.and.pencil"
                             ) {
                                 showBillingActionsSheet = false
-                                view = "Plans"
-                                VM.isEdit = true
+                                beginEditingJobInfo()
                             }
 
                             jobBillingActionRow(

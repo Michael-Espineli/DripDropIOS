@@ -33,6 +33,38 @@ struct JobComment: Identifiable, Codable, Hashable {
     var resolved: Bool
 }
 
+enum JobEstimatePricingMode: String, Codable, CaseIterable {
+    case fixed
+    case updating
+
+    var title: String {
+        switch self {
+        case .fixed: return "Fixed price"
+        case .updating: return "Updating estimate"
+        }
+    }
+}
+
+struct JobEstimatePricing: Codable, Hashable {
+    var mode: JobEstimatePricingMode
+    var hourlyRateCents: Int?
+    var capCents: Int?
+
+    static func cents(from input: String) -> Int? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scanner = Scanner(string: value)
+        scanner.locale = Locale.current
+        guard let dollars = scanner.scanDecimal(), scanner.isAtEnd,
+              dollars > 0, dollars * 100 <= Decimal(999_999_999_999) else { return nil }
+        let scaled = dollars * 100
+        var cents = scaled
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &cents, 0, .plain)
+        guard scaled == rounded else { return nil }
+        return NSDecimalNumber(decimal: rounded).intValue
+    }
+}
+
 struct Job: Identifiable, Codable, Hashable{
     //work Order info
     var id :String
@@ -52,6 +84,8 @@ struct Job: Identifiable, Codable, Hashable{
     var solutionTier: Int? = nil
     var solutionTierLabel: String? = nil
     var sourceRepairRequestId: String? = nil
+    var repairRequestSourcePath: String? = nil
+    var repairRequestPhotos: [DripDropStoredImage]? = nil
     
     //refrences
     var customerId : String
@@ -107,6 +141,9 @@ struct Job: Identifiable, Codable, Hashable{
     var equipmentIds: [String]? = nil
     var companyEquipmentIds: [String]? = nil
     var jobIntent: String? = nil
+    var jobEstimatePricing: JobEstimatePricing? = nil
+    var salesAgreementId: String? = nil
+    var salesEstimateAgreementId: String? = nil
 
     var cost: Int {
         laborCost // + installationPartsCost + auxiliaryPartsCost
@@ -172,7 +209,12 @@ extension Job {
         priorityLabel = try? container.decodeIfPresent(String.self, forKey: .priorityLabel)
         solutionTier = container.jobInteger(.solutionTier)
         solutionTierLabel = try? container.decodeIfPresent(String.self, forKey: .solutionTierLabel)
-        sourceRepairRequestId = try? container.decodeIfPresent(String.self, forKey: .sourceRepairRequestId)
+        let storedRequestID = try? container.decodeIfPresent(String.self, forKey: .sourceRepairRequestId)
+        let alternateKeys = try decoder.container(keyedBy: JobLegacyKeys.self)
+        sourceRepairRequestId = storedRequestID ?? (try? alternateKeys.decodeIfPresent(String.self, forKey: .repairRequestId))
+        if sourceRepairRequestId?.isEmpty == true { sourceRepairRequestId = nil }
+        repairRequestSourcePath = try? container.decodeIfPresent(String.self, forKey: .repairRequestSourcePath)
+        repairRequestPhotos = try? container.decodeIfPresent([DripDropStoredImage].self, forKey: .repairRequestPhotos)
         customerId = try container.decodeIfPresent(String.self, forKey: .customerId) ?? ""
         customerName = try container.decodeIfPresent(String.self, forKey: .customerName) ?? ""
         serviceLocationId = try container.decodeIfPresent(String.self, forKey: .serviceLocationId) ?? ""
@@ -213,7 +255,14 @@ extension Job {
         equipmentIds = try? container.decodeIfPresent([String].self, forKey: .equipmentIds)
         companyEquipmentIds = try? container.decodeIfPresent([String].self, forKey: .companyEquipmentIds)
         jobIntent = try? container.decodeIfPresent(String.self, forKey: .jobIntent)
+        jobEstimatePricing = try? container.decodeIfPresent(JobEstimatePricing.self, forKey: .jobEstimatePricing)
+        salesAgreementId = try? container.decodeIfPresent(String.self, forKey: .salesAgreementId)
+        salesEstimateAgreementId = try? container.decodeIfPresent(String.self, forKey: .salesEstimateAgreementId)
     }
+}
+
+private enum JobLegacyKeys: String, CodingKey {
+    case repairRequestId
 }
 
 private extension KeyedDecodingContainer {

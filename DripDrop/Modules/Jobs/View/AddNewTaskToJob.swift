@@ -285,9 +285,8 @@ extension AddNewTaskToJob {
                             try await VM.addNewTaskToJob(companyId: company.id, jobId: jobId, serviceLocationId: serviceLocationId)
                         } catch let error {
                             print(error)
-                            let myError: AddNewTaskToJobError = error as! AddNewTaskToJobError
-                            VM.alertMessage = myError.errorDescription
-                            VM.showAlert.toggle()
+                            VM.alertMessage = (error as? AddNewTaskToJobError)?.errorDescription ?? error.userFacingMessage
+                            VM.showAlert = true
                         }
                     }
                 }

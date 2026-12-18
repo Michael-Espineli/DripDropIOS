@@ -326,8 +326,8 @@ extension ServiceStopDetailView3 {
             if stop.jobId.isEmpty {
                 shoppingListSection
             } else {
-                sectionCard(title: "Job Materials", systemImage: "shippingbox") {
-                    Button("Review job materials") { showJobMaterials = true }
+                sectionCard(title: "Job Work & Parts", systemImage: "shippingbox") {
+                    Button("Record job work or parts") { showJobMaterials = true }
                 }
                 .sheet(isPresented: $showJobMaterials) {
                     JobStopMaterialsSheet(dataService: dataService, stop: stop)
@@ -429,6 +429,8 @@ extension ServiceStopDetailView3 {
                 dataService: dataService,
                 taskList: $VM.taskList,
                 serviceStopId: stop.id,
+                presentedStop: stop,
+                bodiesOfWater: VM.bodiesOfWater,
                 isLoadingTasks: VM.isLoadingTasks
             )
             .frame(minHeight: 220)

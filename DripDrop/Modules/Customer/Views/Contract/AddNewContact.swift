@@ -5,176 +5,123 @@
 //  Created by Michael Espineli on 6/30/24.
 //
 
-
 import SwiftUI
 
 struct AddNewContact: View {
-    @StateObject var VM : ChangeContactViewModel
-    @EnvironmentObject var masterDataManager : MasterDataManager
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+    @StateObject private var viewModel: ChangeContactViewModel
 
-    init(dataService:any ProductionDataServiceProtocol, serviceLocation: ServiceLocation) {
-        _VM = StateObject(wrappedValue: ChangeContactViewModel(dataService: dataService))
-        self.serviceLocation = serviceLocation
-    }
-    @State var serviceLocation:ServiceLocation
+    private let serviceLocation: ServiceLocation
     @FocusState private var focusedField: NewContactFormLabels?
+    @State private var name = ""
+    @State private var phoneNumber = ""
+    @State private var email = ""
+    @State private var notes = ""
+    @State private var isSaving = false
+    @State private var alertMessage = ""
+    @State private var showAlert = false
 
-    @State var name:String = ""
-    @State var phoneNumber:String = ""
-    @State var email:String = ""
-    @State var notes:String = ""
-    
-    @State var alertMessage:String = ""
-    @State var showAlert:Bool = false
+    init(dataService: any ProductionDataServiceProtocol, serviceLocation: ServiceLocation) {
+        self.serviceLocation = serviceLocation
+        _viewModel = StateObject(wrappedValue: ChangeContactViewModel(dataService: dataService))
+    }
 
     var body: some View {
-        ZStack{
-            Color.listColor.ignoresSafeArea()
-            VStack{
-                HStack{
-                    Text("Name:")
-                        .font(.headline)
-                    Spacer()
-                    TextField(
-                        "Name",
-                        text: $name
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .focused($focusedField, equals: .name)
-                    .submitLabel(.next)
-                }
-                HStack{
-                    Text("Phone Number:")
-                        .font(.headline)
-                    Spacer()
-                    
-                    TextField(
-                        "Phone Number",
-                        text: $phoneNumber
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .keyboardType(.namePhonePad)
-                    .focused($focusedField, equals: .phoneNumber)
-                    .submitLabel(.next)
-                }
-                HStack{
-                    Text("Email:")
-                        .font(.headline)
-                    Spacer()
-                    
-                    TextField(
-                        "Email",
-                        text: $email
-                    )
-                    .modifier(PlainTextFieldModifier())
-                    .keyboardType(.emailAddress)
-                    .focused($focusedField, equals: .email)
-                    .submitLabel(.next)
-                }
-                HStack{
-                    Text("Notes:")
-                        .font(.headline)
-                    Spacer()
-                }
-                TextField(
-                    "Notes",
-                    text: $notes,
-                    axis: .vertical
-                )
-                .modifier(PlainTextFieldModifier())
-                .lineLimit(5)
-                .focused($focusedField, equals: .notes)
-                .submitLabel(.next)
-                
-                
-                button
-            }
-            .padding(8)
-        }
-        .onSubmit {
-               switch focusedField {
-               case .name:
-                   focusedField = .phoneNumber
-               case .phoneNumber:
-                   focusedField = .email
-               case .email:
-                   focusedField = .notes
-               case .notes:
-                   Task{
-                       if let selectedCompany = masterDataManager.currentCompany{
-                           do {
-                               try await VM.addNewCustomerContact(
-                                   companyId: selectedCompany.id,
-                                   customerId: serviceLocation.customerId,
-                                   contact: Contact(
-                                       id: UUID().uuidString,
-                                       name: name,
-                                       phoneNumber: phoneNumber,
-                                       email: email,
-                                       notes: notes
-                                   )
-                               )
-                               alertMessage = "Successfully Updated"
-                               showAlert = true
-                               print(alertMessage)
-                               name = ""
-                               phoneNumber = ""
-                               email = ""
-                               notes = ""
-                           } catch {
-                               print("error")
-                               print(error)
-                           }
-                       }
-                   }
-               default:
-                   focusedField = .notes
-
-               }
-           }
-        .alert(alertMessage, isPresented: $showAlert) {
-            Button("OK", role: .cancel) { }
-        }
-    }
-}
-//
-//#Preview {
-//    AddNewContact()
-//}
-extension AddNewContact {
-    var button: some View {
-        Button(action: {
-            Task{
-                if let selectedCompany = masterDataManager.currentCompany{
-                    do {
-                        try await VM.addNewCustomerContact(
-                            companyId: selectedCompany.id,
-                            customerId: serviceLocation.customerId,
-                            contact: Contact(
-                                id: UUID().uuidString,
-                                name: name,
-                                phoneNumber: phoneNumber,
-                                email: email,
-                                notes: notes
-                            )
-                        )
-                        alertMessage = "Successfully Updated"
-                        showAlert = true
-                        print(alertMessage)
-                        name = ""
-                        phoneNumber = ""
-                        email = ""
-                        notes = ""
-                    } catch {
-                        print("error")
-                        print(error)
+        ScrollView {
+            VStack(spacing: 14) {
+                WorkspaceCreateHeader(title: "Add Contact", systemImage: "person.crop.circle.badge.plus")
+                WorkspacePanel(title: "Contact Details", systemImage: "person.text.rectangle") {
+                    WorkspaceEditField(title: "Name") {
+                        TextField("Name", text: $name)
+                            .textContentType(.name)
+                            .focused($focusedField, equals: .name)
+                            .submitLabel(.next)
+                    }
+                    WorkspaceEditField(title: "Phone Number") {
+                        TextField("Phone number", text: $phoneNumber)
+                            .keyboardType(.phonePad)
+                            .textContentType(.telephoneNumber)
+                            .focused($focusedField, equals: .phoneNumber)
+                            .submitLabel(.next)
+                    }
+                    WorkspaceEditField(title: "Email") {
+                        TextField("Email address", text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focusedField, equals: .email)
+                            .submitLabel(.next)
+                    }
+                    WorkspaceEditField(title: "Notes") {
+                        TextField("Notes", text: $notes, axis: .vertical)
+                            .lineLimit(2...5)
+                            .focused($focusedField, equals: .notes)
+                            .submitLabel(.done)
                     }
                 }
             }
-        },
-               label: {
-          Text("Add")
-                .modifier(AddButtonModifier())
-        })
+            .padding(14)
+            .disabled(isSaving)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.listColor.ignoresSafeArea())
+        .environment(\.workspaceUsesRaisedPanels, true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WorkspaceCreateActionBar(cancel: isSaving ? nil : { dismiss() }) {
+                Button {
+                    Task { await saveContact() }
+                } label: {
+                    if isSaving {
+                        HStack {
+                            ProgressView().tint(.white)
+                            Text("Saving…")
+                        }
+                    } else {
+                        Label("Add Contact", systemImage: "plus")
+                    }
+                }
+                .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+                .disabled(isSaving || masterDataManager.currentCompany == nil)
+            }
+        }
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isSaving)
+        .onSubmit {
+            switch focusedField {
+            case .name: focusedField = .phoneNumber
+            case .phoneNumber: focusedField = .email
+            case .email: focusedField = .notes
+            case .notes: Task { await saveContact() }
+            case nil: break
+            }
+        }
+        .alert(alertMessage, isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func saveContact() async {
+        guard !isSaving, let companyID = masterDataManager.currentCompany?.id else { return }
+        isSaving = true
+        defer { isSaving = false }
+
+        do {
+            try await viewModel.addNewCustomerContact(
+                companyId: companyID,
+                customerId: serviceLocation.customerId,
+                contact: Contact(id: UUID().uuidString, name: name, phoneNumber: phoneNumber, email: email, notes: notes)
+            )
+            focusedField = nil
+            name = ""
+            phoneNumber = ""
+            email = ""
+            notes = ""
+            alertMessage = "Contact added"
+        } catch {
+            alertMessage = error.userFacingMessage
+        }
+        showAlert = true
     }
 }

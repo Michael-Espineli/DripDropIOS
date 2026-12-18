@@ -262,7 +262,7 @@ extension AddEquipmentView {
                                 }
                             }
                         )) {
-                            ForEach(EquipmentCategory.allCases, id: \.self) { c in
+                            ForEach(EquipmentCategory.selectable(includingChemicalDispenser: masterDataManager.isFeatureEnabled(.chemicalDispensers)), id: \.self) { c in
                                 Text(c.rawValue).tag(c)
                             }
                         }

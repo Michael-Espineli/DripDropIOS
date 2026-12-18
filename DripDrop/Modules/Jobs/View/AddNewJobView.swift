@@ -93,7 +93,9 @@ final class AddNewJobViewModel:ObservableObject{
     @Published var alertMessage:String = ""
     @Published var showBodyOfWaterSheet:Bool = false
 
-    @Published var admin:CompanyUser = CompanyUser(
+    @Published var admin: CompanyUser = emptyAdmin
+
+    private static let emptyAdmin = CompanyUser(
         id: "",
         userId: "",
         userName: "",
@@ -191,6 +193,8 @@ final class AddNewJobViewModel:ObservableObject{
     @Published var operationStatus:JobOperationStatus = .estimatePending
     
     @Published var billingStatus:JobBillingStatus = .draft
+    @Published var pricing = JobPricingDraft()
+
 
     @Published var showTreeSheet:Bool = false
     @Published var showBushSheet:Bool = false
@@ -212,6 +216,7 @@ final class AddNewJobViewModel:ObservableObject{
         admin.userId != "" &&
         admin.id != "" &&
         Double(rate) != nil &&
+        pricing.terms != nil &&
         Double(laborCost) != nil &&
         !isLoadingTemplate && (startingTemplate == nil || templateApplied) &&
         (!isTechnicianCreateFlow || !serviceStops.isEmpty)
@@ -261,25 +266,21 @@ final class AddNewJobViewModel:ObservableObject{
         companyId: String,
         customerId: String?,
         defaultAdminId: String? = nil,
-        currentUserId: String? = nil
+        currentUserId: String? = nil,
+        ownerId: String? = nil,
+        currentRoleName: String? = nil
     ) async throws {
         self.jobInternalId = "Assigned when saved"
         self.techList = try await dataService.getAllCompanyUsersByStatus(companyId: companyId, status: "Active")
-        let normalizedDefaultAdminId = defaultAdminId?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let defaultAdmin = techList.first(where: { $0.userId == normalizedDefaultAdminId || $0.id == normalizedDefaultAdminId }) {
-            self.admin = defaultAdmin
-        } else if !techList.isEmpty {
-            self.admin = techList.first!
+        self.admin = defaultJobAdmin(
+            in: techList, defaultAdminId: defaultAdminId, currentUserId: currentUserId,
+            ownerId: ownerId, currentRoleName: currentRoleName
+        ) ?? Self.emptyAdmin
+        let currentUser = techList.first { member in
+            guard let currentUserId, !currentUserId.isEmpty else { return false }
+            return member.userId == currentUserId || member.id == currentUserId
         }
-
-        let normalizedCurrentUserId = currentUserId?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let currentUser = techList.first(where: { $0.userId == normalizedCurrentUserId || $0.id == normalizedCurrentUserId }) {
-            self.tech = currentUser
-        } else {
-            self.tech = self.admin
-        }
+        self.tech = currentUser ?? self.admin
         /*self.jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: jobId)*/
         //Get Task Types
         self.taskTypes = JobTaskType.allCases.map(\.rawValue)
@@ -377,6 +378,9 @@ final class AddNewJobViewModel:ObservableObject{
         }
     }
     func addNewJob(companyId:String) async throws {
+        guard let estimatePricing = pricing.terms else {
+            throw NSError(domain: "JobCreation", code: 6, userInfo: [NSLocalizedDescriptionKey: "Enter a positive hourly rate and, if needed, a valid not-to-exceed amount."])
+        }
         guard canSubmitJob else {
             throw NSError(domain: "JobCreation", code: 5, userInfo: [NSLocalizedDescriptionKey: isTechnicianCreateFlow ? "Choose the customer, location, and admin, wait for the template to load, and schedule the first visit before creating the job." : "Complete the job details and wait for the template to load before creating the job."])
         }
@@ -437,6 +441,7 @@ final class AddNewJobViewModel:ObservableObject{
         if let issuePriority {
             job.setIssuePriority(issuePriority)
         }
+        job.jobEstimatePricing = estimatePricing
         job.sourceTemplateId = startingTemplate?.id
         job.sourceTemplateName = startingTemplate?.name
         let materials = shoppingItemList.map { original -> ShoppingListItem in
@@ -457,8 +462,6 @@ final class AddNewJobViewModel:ObservableObject{
 
         self.alertMessage = "Successfully Uploaded"
         self.showAlert = true
-    }
-    func addNewJobSimple(companyId:String) async throws {
     }
     func onDismissAddTaskShet(companyId:String,serviceLocationId:String,jobId:String) async throws {
         self.jobTaskList = try await dataService.getJobTasks(companyId: companyId, jobId: jobId)
@@ -660,6 +663,7 @@ struct AddNewJobView: View {
 @State var customerId: String?
 private let initialEquipment: Equipment?
 @FocusState private var focusedField: String?
+@State private var isSubmitting = false
 
 var body: some View {
     ZStack {
@@ -737,7 +741,9 @@ var body: some View {
                 companyId: company.id,
                 customerId: customerId,
                 defaultAdminId: company.defaultAdminId,
-                currentUserId: masterDataManager.user?.id
+                currentUserId: masterDataManager.user?.id,
+                ownerId: company.ownerId,
+                currentRoleName: masterDataManager.role?.name
             )
 
             let userId = masterDataManager.user?.id ?? ""
@@ -798,9 +804,6 @@ var body: some View {
         )
     }
 
-    .onChange(of: VM.admin) { admin in
-        VM.tech = admin
-    }
     .onChange(of: VM.customer) { _ in
         Task {
             do {
@@ -986,6 +989,7 @@ var info: some View {
 var technicianCreateInfo: some View {
     VStack(alignment: .leading, spacing: 14) {
         sectionHeader("Job Details", systemImage: "briefcase")
+        estimatePricingFields
 
         if let template = VM.startingTemplate {
             detailDisplayRow(
@@ -1531,9 +1535,10 @@ var customerView: some View {
 
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("Financial Review", systemImage: "dollarsign.circle")
+                estimatePricingFields
 
                 AddNewJobReviewMoneyRow(
-                    title: "Customer Price",
+                    title: VM.pricing.mode == .fixed ? "Customer Price" : "Original Estimate",
                     cents: VM.rateCents
                 )
 
@@ -1586,9 +1591,14 @@ var customerView: some View {
         .padding(16)
         .background(WorkspaceCardBackground(light: BackgroundStyle()), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
+private var estimatePricingFields: some View {
+    JobPricingFields(draft: $VM.pricing)
+}
+
 var simpleJobView: some View {
     VStack(alignment: .leading, spacing: 14) {
         sectionHeader("Simple Job", systemImage: "briefcase")
+        estimatePricingFields
 
         pickerButtonRow(
             title: "Customer",
@@ -1642,6 +1652,14 @@ var simpleJobView: some View {
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
+        textInputRow(
+            title: VM.pricing.mode == .fixed ? "Customer Price" : "Original Estimate",
+            systemImage: "dollarsign.circle",
+            placeholder: "0.00",
+            text: $VM.rate,
+            keyboardType: .decimalPad
+        )
+
         descriptionInputCard
 
         submitButtonSimple
@@ -1674,7 +1692,9 @@ var bottomActionBar: some View {
 }
 
 private var createJobButton: some View {
-    Button(action: submitCurrentJob) {
+    Button {
+        submitCurrentJob()
+    } label: {
         Label(VM.isTechnicianCreateFlow ? "Create and Schedule" : "Create Job", systemImage: "checkmark")
     }
     .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
@@ -1695,26 +1715,44 @@ func goToNextView() {
     }
 }
 
-func submitCurrentJob() {
+func submitCurrentJob(sendEstimate: Bool = false) {
+    guard !isSubmitting, let currentCompany = masterDataManager.currentCompany else { return }
+    isSubmitting = true
     Task {
-        if let currentCompany = masterDataManager.currentCompany {
-            do {
-                try await VM.addNewJob(companyId: currentCompany.id)
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                #endif
-
-                dismiss()
-            } catch {
-                VM.alertMessage = error.userFacingMessage
-                VM.showAlert = true
-                print(error)
-
-                #if os(iOS)
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-                #endif
+        defer { isSubmitting = false }
+        do {
+            try await VM.addNewJob(companyId: currentCompany.id)
+            if sendEstimate {
+                VM.showAlert = false
+                do {
+                    let response = try await FunctionsManager.shared.technicianWorkflow("manageJobEstimatePricing", payload: [
+                        "companyId": currentCompany.id, "jobId": VM.jobId, "action": "prepare"
+                    ])
+                    guard let agreementId = response["agreementId"] as? String else { throw FireBaseRead.unableToRead }
+                    let delivery = try await FunctionsManager.shared.technicianWorkflow("sendServiceAgreementEmail", payload: [
+                        "companyId": currentCompany.id, "agreementId": agreementId
+                    ])
+                    guard delivery["status"] as? Int == 200 else { throw FireBaseRead.unableToRead }
+                } catch {
+                    VM.alertMessage = "Job saved. The estimate email could not be sent. \(error.userFacingMessage)"
+                    VM.showAlert = true
+                    return
+                }
             }
+
+            #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            #endif
+
+            dismiss()
+        } catch {
+            VM.alertMessage = error.userFacingMessage
+            VM.showAlert = true
+            print(error)
+
+            #if os(iOS)
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            #endif
         }
     }
 }
@@ -1735,47 +1773,22 @@ var submitButton: some View {
 var submitButtonSimple: some View {
     HStack(spacing: 12) {
         Button {
-            Task {
-                if let currentCompany = masterDataManager.currentCompany {
-                    do {
-                        try await VM.addNewJobSimple(companyId: currentCompany.id)
-                    } catch {
-                        VM.alertMessage = "Invalid Something"
-                        VM.showAlert = true
-                        print(error)
-                    }
-                }
-            }
+            submitCurrentJob()
         } label: {
             Label("Save", systemImage: "tray.and.arrow.down")
-                .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
 
         Button {
-            Task {
-                if let currentCompany = masterDataManager.currentCompany {
-                    do {
-                        try await VM.addNewJobSimple(companyId: currentCompany.id)
-                    } catch {
-                        VM.alertMessage = "Invalid Something"
-                        VM.showAlert = true
-                        print(error)
-                    }
-                }
-            }
+            submitCurrentJob(sendEstimate: true)
         } label: {
-            Label("Save And Send", systemImage: "paperplane")
-                .font(.subheadline.weight(.semibold))
+            Label("Save & Send Estimate", systemImage: "paperplane")
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
     }
+    .disabled(!VM.canSubmitJob || isSubmitting)
 }
 
 func sectionHeader(_ title: String, systemImage: String) -> some View {
@@ -2125,4 +2138,69 @@ private enum AddNewJobMoneyFormatter {
 
         return formatter.string(from: NSNumber(value: Double(cents) / 100.0)) ?? "$0.00"
     }
+}
+
+struct JobPricingDraft {
+    var mode: JobEstimatePricingMode = .fixed
+    var hourlyRate = ""
+    var spendingLimit = ""
+
+    var terms: JobEstimatePricing? {
+        guard mode == .updating else { return JobEstimatePricing(mode: .fixed) }
+        let limit = spendingLimit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let rate = JobEstimatePricing.cents(from: hourlyRate) else { return nil }
+        let cap = JobEstimatePricing.cents(from: limit)
+        guard limit.isEmpty || cap != nil else { return nil }
+        return JobEstimatePricing(mode: .updating, hourlyRateCents: rate, capCents: cap)
+    }
+}
+
+struct JobPricingFields: View {
+    @Binding var draft: JobPricingDraft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Pricing", selection: $draft.mode) {
+                ForEach(JobEstimatePricingMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            if draft.mode == .updating {
+                TextField("Hourly customer rate", text: $draft.hourlyRate)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Not-to-exceed amount (optional)", text: $draft.spendingLimit)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                Text("The customer must approve any increase to the agreed limit.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if draft.terms == nil && (!draft.hourlyRate.isEmpty || !draft.spendingLimit.isEmpty) {
+                    Text("Enter a positive hourly rate and use up to two decimal places.")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+}
+
+func defaultJobAdmin(
+    in members: [CompanyUser],
+    defaultAdminId: String?,
+    currentUserId: String?,
+    ownerId: String?,
+    currentRoleName: String?
+) -> CompanyUser? {
+    func member(with id: String?) -> CompanyUser? {
+        guard let id = id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else { return nil }
+        return members.first { $0.userId == id || $0.id == id }
+    }
+
+    let current = member(with: currentUserId)
+    let role = (currentRoleName ?? current?.roleName ?? "").lowercased()
+    let isAdmin = (ownerId != nil && ownerId == currentUserId) ||
+        ["owner", "admin", "manager", "office"].contains { role.contains($0) }
+    return (isAdmin ? current : nil) ?? member(with: defaultAdminId)
 }

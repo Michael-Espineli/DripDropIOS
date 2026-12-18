@@ -47,8 +47,11 @@ struct EditDataBaseItemView: View {
                     Picker("Category", selection: $item.category) {
                         ForEach(DataBaseItemCategory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    Picker("Subcategory", selection: $item.subCategory) {
-                        ForEach(DataBaseItemSubCategory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    WorkspaceEditField(title: "Subcategory") {
+                        TextField("Subcategory", text: Binding(
+                            get: { item.subCategory ?? "" },
+                            set: { item.subCategory = $0 }
+                        ))
                     }
                     Picker("Unit", selection: $item.UOM) {
                         ForEach(UnitOfMeasurment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -125,7 +128,7 @@ struct EditDataBaseItemView: View {
         }
         change("name", original.name, updated.name)
         change("category", original.category.rawValue, updated.category.rawValue)
-        change("subCategory", original.subCategory.rawValue, updated.subCategory.rawValue)
+        change("subCategory", original.subCategory ?? "", updated.subCategory ?? "")
         change("description", original.description, updated.description)
         change("sku", original.sku, updated.sku)
         change("billable", original.billable, updated.billable)

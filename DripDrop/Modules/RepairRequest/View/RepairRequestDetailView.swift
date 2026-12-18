@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import FirebaseFirestore
 @MainActor
 final class RepairRequestDetailViewModel:ObservableObject{
     let dataService:any ProductionDataServiceProtocol
@@ -226,6 +227,7 @@ final class RepairRequestDetailViewModel:ObservableObject{
                     let result = try await dataService.uploadRepairRequestImage(companyId: companyId, requestId: repairRequest.id, image: image)
                     try await dataService.updateRepairRequestPhotoUrl(companyId: companyId, repairRequestId: repairRequest.id, photoUrl: result.path)
                     self.photoUrls.append(DripDropStoredImage(id: UUID().uuidString, description: "", imageURL: result.path))
+                    self.repairRequest.photoUrls = self.photoUrls
                     self.newPhotoUrls.remove(image)
                     self.alertMessage = "SuccesssFully Uploaded, Add Another"
                     self.showAlert = true
@@ -296,18 +298,25 @@ final class RepairRequestDetailViewModel:ObservableObject{
         }
     }
     func updateRepairRequestJobList(companyId:String?) {
-            Task{
-                do {
-                    if let companyId{
-                        if job.id != "" {
-                            jobIdList.append(job.id)
-                            try await dataService.updateRepairRequestJobList(companyId: companyId, repairRequestId: repairRequest.id, jobId: job.id)
-                        }
-                    }
-                } catch {
-                    print("[RepairRequestViewModel][updateRepairRequestJobList] Error \(error)")
-                }
+        guard let companyId, !job.id.isEmpty else { return }
+        let jobId = job.id
+        Task {
+            do {
+                let db = Firestore.firestore()
+                let company = db.collection("companies").document(companyId)
+                let photos = photoUrls.map { ["id": $0.id, "description": $0.description, "imageURL": $0.imageURL] }
+                var fields: [String: Any] = ["sourceRepairRequestId": repairRequest.id, "repairRequestId": repairRequest.id, "repairRequestSourcePath": "company"]
+                if !photos.isEmpty { fields["repairRequestPhotos"] = FieldValue.arrayUnion(photos) }
+                let batch = db.batch()
+                batch.updateData(["jobIds": FieldValue.arrayUnion([jobId])], forDocument: company.collection("repairRequests").document(repairRequest.id))
+                batch.updateData(fields, forDocument: company.collection("workOrders").document(jobId))
+                try await batch.commit()
+                if !jobIdList.contains(jobId) { jobIdList.append(jobId) }
+            } catch {
+                alertMessage = "Could not connect the job. \(error.userFacingMessage)"
+                showAlert = true
             }
+        }
     }
     func ondelete(companyId: String?){
         Task{

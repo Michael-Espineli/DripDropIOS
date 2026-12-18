@@ -131,8 +131,8 @@ struct EquipmentList: View {
         .onChange(of: equipmentVM.searchTerm) { _ in
             equipmentVM.filterEquipmentList()
         }
-        .task {
-            await reloadEquipment(reset: true)
+        .task(id: masterDataManager.currentCompany?.id) {
+            await reloadEquipment()
         }
         .sheet(isPresented: $showFilerOptions) {
             equipmentFilterSheet
@@ -148,7 +148,7 @@ struct EquipmentList: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        Task { await reloadEquipment(reset: true) }
+                        Task { await reloadEquipment() }
                     } label: {
                         ListActionIcon(.refresh)
                     }
@@ -240,12 +240,22 @@ extension EquipmentList {
     private var equipmentListContent: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 10) {
-                if equipmentVM.isLoadingEquipmentPage && equipmentVM.listOfEquipment.isEmpty {
+                let loadError = isCurrentEquipmentBoard ? equipmentVM.equipmentBoardError : nil
+                if let loadError {
+                    Label(loadError, systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                }
+
+                if !isCurrentEquipmentBoard || (equipmentVM.isLoadingEquipmentBoard && equipmentVM.listOfEquipment.isEmpty) {
                     ProgressView("Loading equipment...")
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                 } else if visibleEquipment.isEmpty {
-                    emptyState
+                    if loadError == nil {
+                        emptyState
+                    }
                 } else {
                     ForEach(visibleEquipment) { equipment in
                         if UIDevice.isIPhone {
@@ -264,17 +274,13 @@ extension EquipmentList {
                     }
                 }
 
-                if equipmentVM.hasMoreEquipment {
-                    loadMoreButton
-                }
-
                 Color.clear.frame(height: 120)
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
         }
         .refreshable {
-            await reloadEquipment(reset: true)
+            await reloadEquipment()
         }
     }
 
@@ -363,28 +369,6 @@ extension EquipmentList {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private var loadMoreButton: some View {
-        Button {
-            Task { await reloadEquipment(reset: false) }
-        } label: {
-            HStack(spacing: 8) {
-                if equipmentVM.isLoadingEquipmentPage {
-                    ProgressView()
-                }
-
-                Text(equipmentVM.isLoadingEquipmentPage ? "Loading..." : "Load More")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Color.poolBlue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(equipmentVM.isLoadingEquipmentPage)
-        .padding(.top, 4)
-    }
-
     private var equipmentActionDock: some View {
         ListActionDock {
             Button {
@@ -394,7 +378,7 @@ extension EquipmentList {
             }
 
             Button {
-                Task { await reloadEquipment(reset: true) }
+                Task { await reloadEquipment() }
             } label: {
                 ListActionIcon(.refresh)
             }
@@ -486,7 +470,7 @@ extension EquipmentList {
                             Label("All types", systemImage: selectedType == nil ? "checkmark" : "circle")
                         }
 
-                        ForEach(EquipmentCategory.allCases, id: \.self) { category in
+                        ForEach(EquipmentCategory.selectable(includingChemicalDispenser: masterDataManager.isFeatureEnabled(.chemicalDispensers)), id: \.self) { category in
                             Button {
                                 selectedType = category
                             } label: {
@@ -520,7 +504,7 @@ extension EquipmentList {
     }
 
     private var visibleEquipment: [Equipment] {
-        filteredForBoard(equipmentVM.displayEquipment)
+        countableEquipment.filter { matchesTopFilter($0, filter: selectedTopFilter) }
             .sorted { left, right in
                 let leftDate = left.maintenanceDueDateForFollowUp ?? left.nextServiceDate ?? left.createdAt ?? Date.distantFuture
                 let rightDate = right.maintenanceDueDateForFollowUp ?? right.nextServiceDate ?? right.createdAt ?? Date.distantFuture
@@ -533,20 +517,17 @@ extension EquipmentList {
             }
     }
 
+    private var isCurrentEquipmentBoard: Bool {
+        equipmentVM.equipmentBoardCompanyID == masterDataManager.currentCompany?.id
+    }
+
     private var countableEquipment: [Equipment] {
-        equipmentVM.displayEquipment.filter { matchesActiveStatus($0) && matchesType($0) }
+        guard isCurrentEquipmentBoard else { return [] }
+        return equipmentVM.displayEquipment.filter { matchesActiveStatus($0) && matchesType($0) }
     }
 
     private func count(for filter: EquipmentTopFilter) -> Int {
         countableEquipment.filter { matchesTopFilter($0, filter: filter) }.count
-    }
-
-    private func filteredForBoard(_ equipment: [Equipment]) -> [Equipment] {
-        equipment.filter {
-            matchesActiveStatus($0) &&
-            matchesType($0) &&
-            matchesTopFilter($0, filter: selectedTopFilter)
-        }
     }
 
     private func matchesTopFilter(_ equipment: Equipment, filter: EquipmentTopFilter) -> Bool {
@@ -558,16 +539,16 @@ extension EquipmentList {
         case .repair:
             return equipment.status == .needsRepair
         case .nonOperational:
-            return equipment.status == .nonoperational || equipment.status == .replaced
+            return equipment.status == .nonoperational
         }
     }
 
     private func matchesActiveStatus(_ equipment: Equipment) -> Bool {
         switch activeStatusFilter {
         case .active:
-            return equipment.isActive
+            return equipmentVM.isActiveOnEquipmentBoard(equipment)
         case .inactive:
-            return !equipment.isActive
+            return !equipmentVM.isActiveOnEquipmentBoard(equipment)
         case .both:
             return true
         }
@@ -607,15 +588,8 @@ extension EquipmentList {
     }
 
     @MainActor
-    private func reloadEquipment(reset: Bool) async {
-        guard let company = masterDataManager.currentCompany else { return }
-
-        do {
-            try await equipmentVM.getAllEquipmentBy25(companyId: company.id, reset: reset)
-        } catch {
-            print("[EquipmentList][reload] equipmentVM.getAllEquipmentBy25")
-            print(error)
-        }
+    private func reloadEquipment() async {
+        await equipmentVM.loadEquipmentBoard(companyId: masterDataManager.currentCompany?.id)
     }
 }
 

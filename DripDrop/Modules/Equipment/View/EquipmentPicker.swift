@@ -337,7 +337,7 @@ private extension EquipmentPickerByServiceLocationId {
             return "sparkles"
         case .controlSystem:
             return "switch.2"
-        case .autoChlorinator:
+        case .autoChlorinator, .chemicalDispenser:
             return "drop.circle"
         case .other:
             return "wrench.and.screwdriver"

@@ -349,6 +349,16 @@ enum EquipmentStatus:String, Codable, CaseIterable, Identifiable{
     case needsMaintenance = "Needs Maintenance"
     case replaced = "Replaced"
 
+    init?(storedValue: String) {
+        func normalized(_ value: String) -> String {
+            value.lowercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "_" }
+        }
+
+        let key = normalized(storedValue)
+        guard let status = Self.allCases.first(where: { normalized($0.rawValue) == key }) else { return nil }
+        self = status
+    }
+
     static var operationalStatusCases: [EquipmentStatus] {
         [.operational, .needsRepair, .nonoperational, .needsMaintenance]
     }
@@ -389,7 +399,12 @@ enum EquipmentCategory:String,Codable,CaseIterable {
     case cleaner = "Cleaner"
     case controlSystem = "Control System"
     case autoChlorinator = "Auto Chlorinator"
+    case chemicalDispenser = "Chemical Dispenser"
     case other = "Other"
+
+    static func selectable(includingChemicalDispenser: Bool) -> [Self] {
+        allCases.filter { $0 != .chemicalDispenser || includingChemicalDispenser }
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -519,74 +534,6 @@ enum DataBaseItemCategory: String, CaseIterable, Codable {
 
 }
 
-enum DataBaseItemSubCategory: String, CaseIterable, Codable {
-    //PVC
-    case pipe = "Pipe"
-    case glue = "Glue"
-    case primer = "Primer"
-
-    case pipeExtender = "Pipe Extender"
-    case fittingExtender = "Fitting Extender"
-
-    case insideCoupler = "Inside Coupler"
-    case sweep = "Sweep"
-    case street = "Street"
-
-    case valve = "Valve"
-    case bushing = "Bushing"
-    case tee = "Tee"
-    case elbow = "Elbow"
-    case elbow45 = "45"
-    case coupler = "Coupler"
-    case union = "Union"
-    case maleAdaptor  = "Male Adaptor"
-
-    
-    //Galvanized
-    case nipple = "Nipple"
-    
-    //Equipment
-    case pump = "Pump"
-    case heater = "Heater"
-    case filter = "Filter"
-    case saltCell = "Salt Cell"
-    case light = "Light"
-    case cleaner = "Cleaner"
-    case controlSystem = "Control System"
-    case autoChlorinator = "Auto Chlorinator"
-    
-    //Electrical
-    case wire = "Wire"
-
-    
-    case misc = "Misc"
-    
-    case na = ""
-
-}
-
-enum DataBaseItemSubCategoryPVC: String, CaseIterable, Codable {
-    
-    case glue = "Glue"
-    case primer = "Primer"
-
-    case pipeExtender = "Pipe Extender"
-    case fittingExtender = "Fitting Extender"
-
-    case insideCoupler = "Inside Coupler"
-    case sweep = "Sweep"
-    case street = "Street"
-
-    case valve = "Valve"
-    case bushing = "Bushing"
-    case tee = "Tee"
-    case elbow = "Elbow"
-    case elbow45 = "45"
-    case coupler = "Coupler"
-    case union = "Union"
-    case maleAdaptor  = "Male Adaptor"
-    case misc = "Misc"
-}
 enum DaysOfWeek: String, Hashable, CaseIterable, Identifiable, Codable {
     case sunday = "Sunday"
     case monday = "Monday"

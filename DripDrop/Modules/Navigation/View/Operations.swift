@@ -35,8 +35,18 @@
                     VStack(spacing: 14) {
                         headerCard
 
+                        if masterDataManager.isFeatureEnabled(.chemicalDispensers), let company = masterDataManager.currentCompany {
+                            NavigationLink {
+                                ChemicalDeliveryReceivingView(companyId: company.id)
+                            } label: {
+                                Label("Chemical deliveries", systemImage: "truck.box")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
                         if let role = masterDataManager.role {
-                            if role.permissionIdList.contains("0") {
+                            if role.canAccessArea("Operations") {
                                 operations
                             } else {
                                 emptyState(
@@ -177,10 +187,9 @@
 
                     if role.permissionIdList.contains("20") {
                         jobs
-                        offeredWork
                     }
-
-                    shoppingList
+                    if role.hasPermission("320") { offeredWork }
+                    if role.hasPermission("100") { shoppingList }
 
                     if role.permissionIdList.contains("30") {
                         repairRequests

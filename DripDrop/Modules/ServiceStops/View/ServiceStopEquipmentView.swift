@@ -185,8 +185,20 @@ extension ServiceStopEquipmentView {
     
     var equipmentSection: some View {
         VStack(spacing: 16) {
+            if masterDataManager.isFeatureEnabled(.chemicalDispensers), !serviceStop.otherCompany,
+               let company = masterDataManager.currentCompany, !serviceStop.serviceLocationId.isEmpty {
+                ChemicalDeliveryReceivingView(companyId: company.id, stopId: serviceStop.id)
+            }
             
             if let BOW = VM.selectedBOW {
+
+                if masterDataManager.isFeatureEnabled(.chemicalDispensers),
+                   !serviceStop.otherCompany,
+                   let company = masterDataManager.currentCompany,
+                   !serviceStop.serviceLocationId.isEmpty {
+                    ChemicalDispenserStopView(companyId: company.id, stopId: serviceStop.id, bodyOfWaterId: BOW.id)
+                        .id("\(company.id):\(serviceStop.id):\(BOW.id)")
+                }
                 
                 ForEach(equipmentList) { datum in
                     EquipmentCard(

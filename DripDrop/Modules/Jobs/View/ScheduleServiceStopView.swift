@@ -107,8 +107,8 @@ final class ScheduleServiceStopViewModel: ObservableObject {
             status: "Active"
         )
 
-        if !companyUserList.isEmpty {
-            self.selectedUser = companyUserList.first!
+        if let firstUser = companyUserList.first {
+            self.selectedUser = firstUser
         }
 
         if let editingServiceStop {
@@ -1047,6 +1047,7 @@ struct ScheduleServiceStopView: View {
 
     let companyId: String
     let serviceStopTypeUseCase: ServiceStopTypeUseCase
+    let preselectedPlannedVisit: JobPlannedServiceStop?
 
     @State private var selectedCompanyServiceStopType: CompanyServiceStopType?
 
@@ -1061,6 +1062,7 @@ struct ScheduleServiceStopView: View {
         jobTaskList: [JobTask],
         plannedServiceStops: [JobPlannedServiceStop] = [],
         editingServiceStop: ServiceStop? = nil,
+        preselectedPlannedVisit: JobPlannedServiceStop? = nil,
         prefilledJobTaskIds: Set<String> = [],
         handoffSourceServiceStop: ServiceStop? = nil,
         serviceStopTypeUseCase: ServiceStopTypeUseCase = .jobVisit
@@ -1079,6 +1081,7 @@ struct ScheduleServiceStopView: View {
 
         self.companyId = companyId
         self.serviceStopTypeUseCase = serviceStopTypeUseCase
+        self.preselectedPlannedVisit = preselectedPlannedVisit
     }
 
     var body: some View {
@@ -1164,8 +1167,12 @@ struct ScheduleServiceStopView: View {
                         prefilledJobTaskIds: prefilledJobTaskIds,
                         handoffSourceServiceStop: handoffSourceServiceStop
                     )
+                    if let preselectedPlannedVisit {
+                        VM.applyPlannedServiceStop(preselectedPlannedVisit)
+                    }
                 } catch {
-                    print(error)
+                    VM.alertMessage = "Could not load service stop. \(error.userFacingMessage)"
+                    VM.showAlert = true
                 }
             }
         }
@@ -1255,7 +1262,9 @@ extension ScheduleServiceStopView {
                 }
             }
 
-            if plannedServiceStops.isEmpty {
+            if preselectedPlannedVisit != nil {
+                EmptyView()
+            } else if plannedServiceStops.allSatisfy(\.isCancelled) {
                 emptyState(
                     title: "No planned stops on this job.",
                     message: "You can still schedule a blank service stop.",
@@ -1263,7 +1272,7 @@ extension ScheduleServiceStopView {
                 )
             } else {
                 VStack(spacing: 8) {
-                    ForEach(plannedServiceStops.sorted(by: { $0.sortOrder < $1.sortOrder })) { plannedStop in
+                    ForEach(plannedServiceStops.filter { !$0.isCancelled }.sorted(by: { $0.sortOrder < $1.sortOrder })) { plannedStop in
                         Button {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                                 VM.applyPlannedServiceStop(plannedStop)
@@ -1584,6 +1593,11 @@ extension ScheduleServiceStopView {
 
 extension ScheduleServiceStopView {
 
+    private var hasLoadedPreselectedVisit: Bool {
+        guard let preselectedPlannedVisit else { return true }
+        return VM.selectedPlannedServiceStop?.id == preselectedPlannedVisit.id
+    }
+
     var scheduleButtonBar: some View {
         Group {
             if isEditingScheduledStop {
@@ -1594,14 +1608,20 @@ extension ScheduleServiceStopView {
                         Label("Schedule", systemImage: "checkmark")
                     }
                     .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
-                    .disabled(VM.isLoading || VM.addingTaskGroup)
+                    .disabled(VM.isLoading || VM.addingTaskGroup || !hasLoadedPreselectedVisit)
                 }
             }
         }
     }
 
     func scheduleServiceStop() {
-        guard !VM.addingTaskGroup, VM.taskGroupItems.isEmpty else { return }
+        guard !VM.isLoading, !VM.addingTaskGroup, VM.taskGroupItems.isEmpty, hasLoadedPreselectedVisit else { return }
+        guard !serviceLocationId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !serviceLocationId.contains("/") else {
+            VM.alertMessage = "A service location is required to schedule this visit."
+            VM.showAlert = true
+            return
+        }
         Task {
             if let currentCompany = masterDataManager.currentCompany {
                 do {

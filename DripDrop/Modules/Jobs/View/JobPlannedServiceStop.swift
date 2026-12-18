@@ -27,6 +27,8 @@ struct JobPlannedServiceStop: Identifiable, Codable, Hashable {
     var sortOrder: Int
 
     var taskIds: [String]
+    var status: String? = nil
+    var scheduledServiceStopId: String? = nil
     
     var plannedLaborCostCents: Int?
     var plannedLaborNotes: String?
@@ -43,6 +45,11 @@ struct JobPlannedServiceStop: Identifiable, Codable, Hashable {
     var payQuantity: Double? = nil
     var billingLaborPriceCents: Int? = nil
     var sourceTemplatePlannedStopId: String? = nil
+
+    var isCancelled: Bool {
+        let key = status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return ["cancelled", "canceled", "skipped"].contains(key)
+    }
 
     var effectivePayrollMode: String {
         payrollMode ?? (manualPayOverrideCents == nil ? "automatic" : "custom")

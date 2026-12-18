@@ -201,24 +201,40 @@ extension CreateCompanyRoles {
                     .padding(.vertical, 5)
                     .background(.thinMaterial, in: Capsule())
 
-                Button {
-                    listOfPermissions = PermissionSelectionHelper.toggleCategory(
-                        categoryGroup,
-                        selectedIds: listOfPermissions,
-                        permissions: permissionVM.standrdPermissions
-                    )
-                } label: {
-                    Label(
-                        state == .selected ? "Clear" : "All",
-                        systemImage: state == .selected ? "xmark.circle" : "checkmark.circle"
-                    )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(state == .selected ? .secondary : Color.accentColor)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(.thinMaterial, in: Capsule())
+                if state != .selected {
+                    Button {
+                        listOfPermissions = PermissionSelectionHelper.setCategory(
+                            categoryGroup,
+                            enabled: true,
+                            selectedIds: listOfPermissions,
+                            permissions: permissionVM.standrdPermissions
+                        )
+                    } label: {
+                        Label("All", systemImage: "checkmark.circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                if state != .empty {
+                    Button {
+                        listOfPermissions = PermissionSelectionHelper.setCategory(
+                            categoryGroup,
+                            enabled: false,
+                            selectedIds: listOfPermissions,
+                            permissions: permissionVM.standrdPermissions
+                        )
+                    } label: {
+                        Label("Clear", systemImage: "xmark.circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             VStack(spacing: 10) {
@@ -335,7 +351,8 @@ extension CreateCompanyRoles {
                         permissionIdList: selectedIds,
                         listOfUserIdsToManage: [],
                         color: hexString(from: selectedColor),
-                        description: description.trimmingCharacters(in: .whitespacesAndNewlines)
+                        description: description.trimmingCharacters(in: .whitespacesAndNewlines),
+                        workspacePermissionsConfigured: true
                     )
                 )
 

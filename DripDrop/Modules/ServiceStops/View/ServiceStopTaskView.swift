@@ -322,53 +322,33 @@ final class ServiceStopTaskViewModel: ObservableObject {
     func addPendingTasksToCurrentServiceStop(
         companyId: String,
         serviceStop: ServiceStop,
-        taskList: Binding<[ServiceStopTask]>,
-        workerId: String = "",
-        workerType: WorkerTypeEnum = .employee,
-        workerName: String = ""
+        taskList: Binding<[ServiceStopTask]>
     ) {
-        guard !pendingCurrentStopTasks.isEmpty else { return }
-
+        guard !isSavingNewTask, !pendingCurrentStopTasks.isEmpty else { return }
+        isSavingNewTask = true
         Task {
+            defer { isSavingNewTask = false }
             do {
-                isSavingNewTask = true
-
-                var newlyCreatedTasks: [ServiceStopTask] = []
-
                 for item in pendingCurrentStopTasks {
-                    let serviceStopTask = Self.makeServiceStopTask(
+                    let task = Self.makeServiceStopTask(
                         from: item,
                         serviceStop: serviceStop,
-                        workerId: workerId,
-                        workerType: workerType,
-                        workerName: workerName
+                        workerType: .notAssigned,
+                        id: "comp_ss_task_" + item.id
                     )
-
-                    try await dataService.uploadServiceStopTask(
-                        companyId: companyId,
-                        serviceStopId: serviceStop.id,
-                        task: serviceStopTask
-                    )
-
-                    newlyCreatedTasks.append(serviceStopTask)
+                    try await dataService.createRouteStopTask(companyId: companyId, stop: serviceStop, task: task)
+                    if !taskList.wrappedValue.contains(where: { $0.id == task.id }) {
+                        taskList.wrappedValue.append(task)
+                    }
+                    pendingCurrentStopTasks.removeAll { $0.id == item.id }
                 }
-
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                    taskList.wrappedValue.append(contentsOf: newlyCreatedTasks)
-                }
-
-                pendingCurrentStopTasks = []
-                isSavingNewTask = false
 
                 #if os(iOS)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 #endif
             } catch {
-                isSavingNewTask = false
                 alertMessage = error.userFacingMessage
                 showAlert = true
-                print(error)
-
                 #if os(iOS)
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 #endif
@@ -379,12 +359,13 @@ final class ServiceStopTaskViewModel: ObservableObject {
         companyId: String,
         serviceStop: ServiceStop
     ) {
-        guard !pendingNextRecurringStopTasks.isEmpty else { return }
+        guard !isSavingNewTask, !pendingNextRecurringStopTasks.isEmpty else { return }
         guard !serviceStop.recurringServiceStopId.isEmpty else { return }
 
+        isSavingNewTask = true
+        let scope = selectedAddTaskScope
         Task {
             do {
-                isSavingNewTask = true
 
                 let futureStops = try await dataService
                     .getAllServiceStopsByRecurringServiceStopIdAfterDate(
@@ -392,10 +373,14 @@ final class ServiceStopTaskViewModel: ObservableObject {
                         recurringServiceStopId: serviceStop.recurringServiceStopId,
                         date: serviceStop.serviceDate
                     )
-                    .filter { $0.id != serviceStop.id }
+                    .filter {
+                        $0.id != serviceStop.id && $0.serviceDate > serviceStop.serviceDate &&
+                        $0.operationStatus == .notFinished && $0.startTime == nil && $0.endTime == nil &&
+                        $0.serviceLocationId == serviceStop.serviceLocationId
+                    }
                     .sorted { $0.serviceDate < $1.serviceDate }
 
-                guard !futureStops.isEmpty else {
+                guard scope != .nextStop || !futureStops.isEmpty else {
                     throw NSError(
                         domain: "ServiceStopTaskViewModel",
                         code: 404,
@@ -405,7 +390,7 @@ final class ServiceStopTaskViewModel: ObservableObject {
 
                 let targetStops: [ServiceStop]
 
-                switch selectedAddTaskScope {
+                switch scope {
                 case .currentStop:
                     targetStops = []
                 case .nextStop:
@@ -417,7 +402,7 @@ final class ServiceStopTaskViewModel: ObservableObject {
                 for item in pendingNextRecurringStopTasks {
                     let recurringTask: RecurringServiceStopTask?
 
-                    if selectedAddTaskScope == .allFutureStops {
+                    if scope == .allFutureStops {
                         let task = makeRecurringServiceStopTask(from: item)
                         try await dataService.uploadRecurringServiceStopTask(
                             companyId: companyId,
@@ -433,15 +418,14 @@ final class ServiceStopTaskViewModel: ObservableObject {
                         let serviceStopTask = Self.makeServiceStopTask(
                             from: item,
                             serviceStop: futureStop,
-                            workerId: futureStop.techId,
-                            workerType: .employee,
-                            workerName: futureStop.tech,
-                            recurringServiceStopTaskId: recurringTask?.id ?? ""
+                            workerType: .notAssigned,
+                            recurringServiceStopTaskId: recurringTask?.id ?? "",
+                            id: "comp_ss_task_" + item.id
                         )
 
-                        try await dataService.uploadServiceStopTask(
+                        try await dataService.createRouteStopTask(
                             companyId: companyId,
-                            serviceStopId: futureStop.id,
+                            stop: futureStop,
                             task: serviceStopTask
                         )
                     }
@@ -468,6 +452,7 @@ final class ServiceStopTaskViewModel: ObservableObject {
 
     func makeRecurringServiceStopTask(from item: JobTaskGroupItem) -> RecurringServiceStopTask {
         RecurringServiceStopTask(
+            id: "comp_rss_task_" + item.id,
             name: item.name,
             description: item.description,
             type: item.type,
@@ -475,7 +460,8 @@ final class ServiceStopTaskViewModel: ObservableObject {
             status: .unassigned,
             isTaskGroup: false,
             taskGroupId: "",
-            taskGroupTaskId: ""
+            taskGroupTaskId: "",
+            bodyOfWaterId: item.bodyOfWaterId
         )
     }
 
@@ -517,7 +503,7 @@ final class ServiceStopTaskViewModel: ObservableObject {
             recurringServiceStopTaskId: recurringServiceStopTaskId,
             equipmentId: "",
             serviceLocationId: serviceStop.serviceLocationId,
-            bodyOfWaterId: "",
+            bodyOfWaterId: item.bodyOfWaterId ?? "",
             shoppingListItemId: ""
         )
     }
@@ -567,12 +553,16 @@ struct ServiceStopTaskView: View {
         dataService: any ProductionDataServiceProtocol,
         taskList: Binding<[ServiceStopTask]>,
         serviceStopId: String,
+        presentedStop: ServiceStop? = nil,
+        bodiesOfWater: [BodyOfWater] = [],
         isLoadingTasks: Bool = false,
         onPartApprovalCreated: @escaping () async -> Void = {}
     ) {
         _VM = StateObject(wrappedValue: ServiceStopTaskViewModel(dataService: dataService))
         self._taskList = taskList
         _serviceStopId = State(wrappedValue: serviceStopId)
+        self.presentedStop = presentedStop
+        self.bodiesOfWater = bodiesOfWater
         self.isLoadingTasks = isLoadingTasks
         self.onPartApprovalCreated = onPartApprovalCreated
     }
@@ -589,11 +579,19 @@ struct ServiceStopTaskView: View {
     @State private var showShoppingItemSheet: Bool = false
     @State private var showPartApprovalSheet: Bool = false
     @Binding var taskList: [ServiceStopTask]
+    let presentedStop: ServiceStop?
+    let bodiesOfWater: [BodyOfWater]
     let isLoadingTasks: Bool
     let onPartApprovalCreated: () async -> Void
 
     private var serviceStop: ServiceStop? {
-        vm.serviceStopList.first { $0.id == serviceStopId }
+        vm.serviceStopList.first { $0.id == serviceStopId } ?? presentedStop
+    }
+
+    private var taskWaterScopeIds: [String] {
+        let usedIds = Set(taskList.map(\.bodyOfWaterId))
+        let knownIds = [""] + bodiesOfWater.map(\.id)
+        return knownIds.filter { usedIds.contains($0) } + usedIds.subtracting(knownIds).sorted()
     }
 
     private var finishedTaskCount: Int {
@@ -655,10 +653,7 @@ struct ServiceStopTaskView: View {
                 VM.addPendingTasksToCurrentServiceStop(
                     companyId: currentCompany.id,
                     serviceStop: serviceStop,
-                    taskList: $taskList,
-                    workerId: masterDataService.user?.id ?? "",
-                    workerType: .employee,
-                    workerName: "\(masterDataService.user?.firstName ?? "") \(masterDataService.user?.lastName ?? "")"
+                    taskList: $taskList
                 )
             }
         }) {
@@ -666,7 +661,8 @@ struct ServiceStopTaskView: View {
                 dataService: dataService,
                 tasks: $VM.pendingCurrentStopTasks,
                 subtitle: ServiceStopTaskAddScope.currentStop.subtitle,
-                showsClearButton: false
+                showsClearButton: false,
+                bodiesOfWater: bodiesOfWater
             )
         }
         .sheet(isPresented: $VM.showAttachJobTasks) {
@@ -691,7 +687,8 @@ struct ServiceStopTaskView: View {
                 dataService: dataService,
                 tasks: $VM.pendingNextRecurringStopTasks,
                 subtitle: VM.selectedAddTaskScope.subtitle,
-                showsClearButton: false
+                showsClearButton: false,
+                bodiesOfWater: bodiesOfWater
             )
         }
         .confirmationDialog("Add Task", isPresented: $VM.showAddTaskScopeDialog, titleVisibility: .visible) {
@@ -700,7 +697,7 @@ struct ServiceStopTaskView: View {
                 VM.showAddCurrentStopTask = true
             }
 
-            if hasRecurringServiceStop {
+            if hasRecurringServiceStop && masterDataService.hasCompanyPermission("244") {
                 Button(ServiceStopTaskAddScope.nextStop.title) {
                     VM.selectedAddTaskScope = .nextStop
                     VM.showAddNextRecurringStopTask = true
@@ -714,11 +711,7 @@ struct ServiceStopTaskView: View {
 
             Button("Cancel", role: .cancel) { }
         } message: {
-            if hasRecurringServiceStop {
-                Text("Choose where this task should be added.")
-            } else {
-                Text("This stop does not have future recurring stops available.")
-            }
+            Text("Choose which service visits should include this task.")
         }
         .sheet(isPresented: $VM.showAddRepairRequest) {
             AddNewRepairRequest(
@@ -873,34 +866,41 @@ struct ServiceStopTaskView: View {
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 } else {
-                    ForEach($taskList) { $task in
-                        ServiceStopTaskCardView(
-                            dataService: dataService,
-                            task: $task,
-                            serviceStop: serviceStop
-                        )
-                        .disabled(!canWorkTasks)
-                        .opacity(canWorkTasks ? 1 : 0.55)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button {
-                                finishTask(serviceStop: serviceStop, task: $task)
-                            } label: {
-                                Label("Finish", systemImage: "checkmark.circle.fill")
+                    ForEach(taskWaterScopeIds, id: \.self) { bodyId in
+                        Text(taskWaterScopeLabel(bodyId, bodiesOfWater: bodiesOfWater))
+                            .font(.subheadline.weight(.semibold))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+
+                        ForEach($taskList.filter { $0.wrappedValue.bodyOfWaterId == bodyId }) { $task in
+                            ServiceStopTaskCardView(
+                                dataService: dataService,
+                                task: $task,
+                                serviceStop: serviceStop
+                            )
+                            .disabled(!canWorkTasks)
+                            .opacity(canWorkTasks ? 1 : 0.55)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button {
+                                    finishTask(serviceStop: serviceStop, task: $task)
+                                } label: {
+                                    Label("Finish", systemImage: "checkmark.circle.fill")
+                                }
+                                .tint(.poolGreen)
                             }
-                            .tint(.poolGreen)
-                        }
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button {
-                                unfinishTask(serviceStop: serviceStop, task: $task)
-                            } label: {
-                                Label("Unfinish", systemImage: "xmark")
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    unfinishTask(serviceStop: serviceStop, task: $task)
+                                } label: {
+                                    Label("Unfinish", systemImage: "xmark")
+                                }
+                                .tint(.poolRed)
                             }
-                            .tint(.poolRed)
                         }
                     }
                 }
@@ -978,7 +978,7 @@ struct ServiceStopTaskView: View {
 
                     if !serviceStop.jobId.isEmpty {
                         taskQuickActionButton(
-                            title: "Job Materials",
+                            title: "Job Work & Parts",
                             systemImage: "shippingbox",
                             tint: Color.poolGreen
                         ) {
@@ -1231,7 +1231,7 @@ struct ServiceStopTaskView: View {
         func startAddTaskFlow() {
             VM.selectedAddTaskScope = .currentStop
 
-            if hasRecurringServiceStop {
+            if hasRecurringServiceStop && masterDataService.hasCompanyPermission("244") {
                 VM.showAddTaskScopeDialog = true
             } else {
                 VM.showAddCurrentStopTask = true

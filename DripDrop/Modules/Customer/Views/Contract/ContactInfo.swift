@@ -8,44 +8,31 @@
 import SwiftUI
 
 struct ContactInfo: View {
-    let contact:Contact
+    let contact: Contact
+
     var body: some View {
-        VStack{
-            HStack{
-                Text("Name:")
-                    .bold(true)
-                Text("\(contact.name)")
-                
-                Spacer()
+        VStack(alignment: .leading, spacing: 6) {
+            Text(contact.name.isEmpty ? "Unnamed Contact" : contact.name)
+                .font(.subheadline.weight(.semibold))
+
+            if !contact.phoneNumber.isEmpty {
+                Label(contact.phoneNumber, systemImage: "phone")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            HStack{
-                Text("Phone Number:")
-                    .bold(true)
-                Text("\(contact.phoneNumber)")
-                
-                Spacer()
+
+            if !contact.email.isEmpty {
+                Label(contact.email, systemImage: "envelope")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            HStack{
-                Text("Email:")
-                    .bold(true)
-                Text("\(contact.email)")
-                
-                Spacer()
-            }
-            HStack{
-                Text("Notes:")
-                    .bold(true)
-                if let notes = contact.notes {
-                    Text("\(notes)")
-                }
-                Spacer()
+
+            if let notes = contact.notes, !notes.isEmpty {
+                Label(notes, systemImage: "note.text")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
-        .modifier(ListButtonModifier())
-        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-//
-//#Preview {
-//    ContactInfo()
-//}

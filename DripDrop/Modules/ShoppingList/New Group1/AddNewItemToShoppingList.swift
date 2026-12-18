@@ -13,14 +13,10 @@ struct AddNewItemToShoppingList: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @StateObject var receiptDatabaseVM: ReceiptDatabaseViewModel
-    @StateObject var jobVM: JobViewModel
     @StateObject var shoppingVM: ShoppingListViewModel
 
     init(dataService: any ProductionDataServiceProtocol) {
-        _jobVM = StateObject(wrappedValue: JobViewModel(dataService: dataService))
         _shoppingVM = StateObject(wrappedValue: ShoppingListViewModel(dataService: dataService))
-        _receiptDatabaseVM = StateObject(wrappedValue: ReceiptDatabaseViewModel(dataService: dataService))
     }
 
     @State private var description: String = ""
@@ -28,7 +24,6 @@ struct AddNewItemToShoppingList: View {
     @State private var itemType: ShoppingListSubCategory = .product
     @State private var quantity: String = "1"
 
-    @State private var search: String = ""
     @State private var name: String = ""
 
     @State private var selectCustomer: Bool = false
@@ -36,7 +31,6 @@ struct AddNewItemToShoppingList: View {
     @State private var addJob: Bool = false
     @State private var addUser: Bool = false
 
-    @State private var isLoading: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var showAlert: Bool = false
     @State private var alertMessage: String = ""
@@ -48,7 +42,7 @@ struct AddNewItemToShoppingList: View {
         storeName: "",
         venderId: "",
         category: .chems,
-        subCategory: .bushing,
+        subCategory: "Bushing",
         description: "",
         dateUpdated: Date(),
         sku: "",
@@ -140,10 +134,6 @@ struct AddNewItemToShoppingList: View {
                 .disabled(isSubmitting)
             }
             .scrollDismissesKeyboard(.interactively)
-
-            if isLoading {
-                loadingOverlay
-            }
         }
         .environment(\.workspaceUsesRaisedPanels, true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -157,8 +147,10 @@ struct AddNewItemToShoppingList: View {
         } message: {
             Text(alertMessage)
         }
-        .task {
-            await onLoad()
+        .onAppear {
+            if customer.id.isEmpty, let selectedCustomer = masterDataManager.selectedCustomer {
+                customer = selectedCustomer
+            }
         }
         .onChange(of: dataBaseItem) { item in
             if item.id != "" {
@@ -168,23 +160,6 @@ struct AddNewItemToShoppingList: View {
         .onChange(of: productItem) { item in
             if item.id != "" {
                 name = item.productDisplayName
-            }
-        }
-        .onChange(of: search) { term in
-            if term != "" {
-                receiptDatabaseVM.filterDataBaseList(
-                    filterTerm: term,
-                    items: receiptDatabaseVM.dataBaseItems
-                )
-
-                if let first = receiptDatabaseVM.dataBaseItemsFiltered.first {
-                    dataBaseItem = first
-                }
-            }
-        }
-        .onChange(of: jobVM.searchTerm) { term in
-            if term != "" {
-                jobVM.filterWorkOrderList()
             }
         }
     }
@@ -310,6 +285,9 @@ extension AddNewItemToShoppingList {
                 companyUser: $companyUser
             )
         }
+        .task {
+            await selectDefaultPersonalUser()
+        }
     }
 
     private var jobPickerRow: some View {
@@ -341,7 +319,7 @@ extension AddNewItemToShoppingList {
             }
         }
         .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
-        .disabled(isLoading || isSubmitting)
+        .disabled(isSubmitting)
     }
 }
 
@@ -349,74 +327,28 @@ extension AddNewItemToShoppingList {
 
 extension AddNewItemToShoppingList {
 
-    private func onLoad() async {
-        guard let company = masterDataManager.currentCompany else {
-            alertMessage = "Missing company."
-            showAlert = true
-            return
-        }
-
-        isLoading = true
-        defer { isLoading = false }
+    private func selectDefaultPersonalUser() async {
+        guard companyUser.id.isEmpty, let companyId = masterDataManager.currentCompany?.id else { return }
+        let userId = masterDataManager.user?.id
 
         do {
-            var testPrint = 0
-            try await receiptDatabaseVM.getAllDataBaseItems(companyId: company.id)
-            
-            testPrint += 1
-            print(testPrint)
-            try await jobVM.getAllWorkOrders(companyId: company.id)
-            testPrint += 1
-            print(testPrint)
-            try await shoppingVM.getCompanyUsers(companyId: company.id)
-            testPrint += 1
-            print(testPrint)
+            try await shoppingVM.getCompanyUsers(companyId: companyId)
+            guard !Task.isCancelled, type == .personal, companyUser.id.isEmpty,
+                  masterDataManager.currentCompany?.id == companyId,
+                  masterDataManager.user?.id == userId else { return }
 
-            if let firstItem = receiptDatabaseVM.dataBaseItems.first {
-                dataBaseItem = firstItem
-                name = firstItem.name
+            if let defaultUser = shoppingVM.companyUsers.first(where: { $0.userId == userId })
+                ?? shoppingVM.companyUsers.first {
+                companyUser = defaultUser
             }
-            
-            testPrint += 1
-            print(testPrint)
-            if let selectedCustomer = masterDataManager.selectedCustomer {
-                customer = selectedCustomer
-            }
-            testPrint += 1
-            print(testPrint)
-
-            if let user = masterDataManager.user {
-                testPrint += 1
-                print(testPrint)
-                if let matchingCompanyUser = shoppingVM.companyUsers.first(where: { $0.userId == user.id }) {
-                    testPrint += 1
-                    print(testPrint)
-                    companyUser = matchingCompanyUser
-                } else if let firstCompanyUser = shoppingVM.companyUsers.first {
-                    testPrint += 1
-                    print(testPrint)
-                    companyUser = firstCompanyUser
-                    testPrint += 1
-                    print(testPrint)
-                }
-            } else if let firstCompanyUser = shoppingVM.companyUsers.first {
-                testPrint += 1
-                print(testPrint)
-                companyUser = firstCompanyUser
-            }
-            testPrint += 1
-            print(testPrint)
         } catch {
-            print("Error loading AddNewItemToShoppingList")
-            print(error)
-
-            alertMessage = "Failed to load shopping item options."
-            showAlert = true
+            guard !Task.isCancelled else { return }
+            print("[AddNewItemToShoppingList][selectDefaultPersonalUser] \(error)")
         }
     }
 
     private func submit() {
-        guard !isLoading, !isSubmitting, validateBeforeSubmit() else { return }
+        guard !isSubmitting, validateBeforeSubmit() else { return }
         guard let company = masterDataManager.currentCompany,
               let user = masterDataManager.user else {
             alertMessage = "Missing company or user."
@@ -664,22 +596,5 @@ extension AddNewItemToShoppingList {
             .modifier(WorkspaceInputSurface())
         }
         .buttonStyle(.plain)
-    }
-
-    private var loadingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.08)
-                .ignoresSafeArea()
-
-            VStack(spacing: 12) {
-                ProgressView()
-
-                Text("Loading options...")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
     }
 }

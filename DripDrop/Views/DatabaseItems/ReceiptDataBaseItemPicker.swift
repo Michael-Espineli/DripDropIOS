@@ -320,7 +320,7 @@ struct ReceiptDataBaseItemPicker: View {
             storeName: "",
             venderId: "",
             category: .chems,
-            subCategory: .bushing,
+            subCategory: "Bushing",
             description: "",
             dateUpdated: Date(),
             sku: "",
@@ -469,8 +469,10 @@ private struct DatabaseItemPickerRow: View {
 
                     HStack(spacing: 8) {
                         Text(item.category.rawValue)
-                        Text("•")
-                        Text(item.subCategory.rawValue)
+                        if let subCategory = item.subCategory, !subCategory.isEmpty {
+                            Text("•")
+                            Text(subCategory)
+                        }
 
                         if item.billable {
                             Text("•")
@@ -502,7 +504,7 @@ private struct DatabaseItemPickerRow: View {
         case .chems:
             return "drop"
         default:
-            switch item.subCategory.rawValue.lowercased() {
+            switch (item.subCategory ?? "").lowercased() {
             case let value where value.contains("pump"):
                 return "gearshape"
             case let value where value.contains("filter"):

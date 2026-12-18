@@ -62,6 +62,26 @@ final class NewSingleRecurringServiceStopViewModel:ObservableObject{
     @Published var showCustomTask = false
     @Published var showTaskGroup = false
     @Published var customTasks: [JobTaskGroupItem] = []
+    @Published private(set) var taskBodiesOfWater: [BodyOfWater] = []
+    private var taskBodyLocationId = ""
+
+    func loadTaskBodiesOfWater(companyId: String, locationId: String) async {
+        taskBodyLocationId = ""
+        taskBodiesOfWater = []
+        guard !locationId.isEmpty else { return }
+        do {
+            let bodies = try await dataService.getAllBodiesOfWaterByServiceLocationId(
+                companyId: companyId, serviceLocationId: locationId
+            )
+            guard !Task.isCancelled, selectedLocation.id == locationId else { return }
+            taskBodiesOfWater = bodies
+            taskBodyLocationId = locationId
+        } catch {
+            guard !Task.isCancelled else { return }
+            alertMessage = error.userFacingMessage
+            showAlert = true
+        }
+    }
     @Published var groupTasks: [JobTaskGroupItem] = []
     @Published var taskGroup: JobTaskGroup?
     @Published private(set) var isSubmitting = false
@@ -102,6 +122,14 @@ final class NewSingleRecurringServiceStopViewModel:ObservableObject{
         guard !isSubmitting else { return false }
         guard !selectedUser.userId.isEmpty, selectedUser.userId != "2", !selectedLocation.id.isEmpty else {
             alertMessage = "Select a technician and service location."
+            showAlert = true
+            return false
+        }
+
+        let scopedTaskIds = Set(customTasks.compactMap(\.bodyOfWaterId).filter { !$0.isEmpty })
+        if !scopedTaskIds.isEmpty &&
+            (taskBodyLocationId != selectedLocation.id || !scopedTaskIds.isSubset(of: Set(taskBodiesOfWater.map(\.id)))) {
+            alertMessage = "Remove or recreate tasks assigned to bodies of water at the previous location."
             showAlert = true
             return false
         }
@@ -250,6 +278,11 @@ struct NewSingleRecurringServiceStop: View {
                 VM.onLoad(companyId: currentCompany.id,customerId: customerId)
             }
         }
+        .task(id: VM.selectedLocation.id) {
+            if let company = masterDataManager.currentCompany {
+                await VM.loadTaskBodiesOfWater(companyId: company.id, locationId: VM.selectedLocation.id)
+            }
+        }
         .onChange(of: VM.selectedDay, perform: { datum in
             if let currentCompany = masterDataManager.currentCompany {
                 VM.onChange(companyId: currentCompany.id)
@@ -269,7 +302,8 @@ struct NewSingleRecurringServiceStop: View {
             AddRecurringServiceStopTask(
                 dataService: dataService,
                 tasks: $VM.customTasks,
-                subtitle: "Add a custom task to the recurring checklist."
+                subtitle: "Add a custom task to the recurring checklist.",
+                bodiesOfWater: VM.taskBodiesOfWater
             )
         }
         .sheet(isPresented: $VM.showTaskGroup) {
@@ -346,7 +380,12 @@ extension NewSingleRecurringServiceStop {
 
             ForEach(VM.customTasks) { task in
                 HStack {
-                    Text(task.name).font(.subheadline)
+                    VStack(alignment: .leading) {
+                        Text(task.name).font(.subheadline)
+                        Text(taskWaterScopeLabel(task.bodyOfWaterId ?? "", bodiesOfWater: VM.taskBodiesOfWater))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button(role: .destructive) {
                         VM.customTasks.removeAll { $0.id == task.id }

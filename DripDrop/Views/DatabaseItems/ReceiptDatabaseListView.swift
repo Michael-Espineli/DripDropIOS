@@ -59,7 +59,7 @@ struct ReceiptDatabaseListView: View{
     @State private var billableFilter: DatabaseBillableFilter = .all
     @State private var priceFilter: DatabasePriceFilter = .all
     @State private var categoryFilter: DataBaseItemCategory? = nil
-    @State private var subCategoryFilter: DataBaseItemSubCategory? = nil
+    @State private var subCategoryFilter: String? = nil
     @State private var storeFilter: String? = nil
     @State private var sortOption: DatabaseSortOption = .nameAZ
 
@@ -323,13 +323,13 @@ extension ReceiptDatabaseListView {
 
                 DripDropFilterMenuRow(
                     title: "Subcategory",
-                    selectionTitle: subCategoryFilter?.rawValue ?? "All subcategories",
+                    selectionTitle: subCategoryFilter ?? "All subcategories",
                     systemImage: "tag.circle"
                 ) {
                     Picker("Subcategory", selection: $subCategoryFilter) {
-                        Text("All subcategories").tag(nil as DataBaseItemSubCategory?)
-                        ForEach(DataBaseItemSubCategory.allCases.filter { $0 != .na }, id: \.self) { subCategory in
-                            Text(subCategory.rawValue).tag(subCategory as DataBaseItemSubCategory?)
+                        Text("All subcategories").tag(nil as String?)
+                        ForEach(subCategoryOptions, id: \.self) { subCategory in
+                            Text(subCategory).tag(subCategory as String?)
                         }
                     }
                     .pickerStyle(.inline)
@@ -431,6 +431,12 @@ extension ReceiptDatabaseListView {
         }
     }
 
+    private var subCategoryOptions: [String] {
+        let labels = viewModel.dataBaseItems.compactMap(\.subCategory)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return Set(labels).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     private func refreshDisplayedItems() {
         var items = viewModel.dataBaseItems
         let term = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -491,7 +497,7 @@ extension ReceiptDatabaseListView {
             item.sku,
             item.description,
             item.category.rawValue,
-            item.subCategory.rawValue,
+            item.subCategory ?? "",
             item.storeName,
             item.size,
             item.color,

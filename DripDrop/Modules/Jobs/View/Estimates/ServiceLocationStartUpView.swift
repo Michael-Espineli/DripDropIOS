@@ -331,7 +331,7 @@ extension ServiceLocationStartUpView {
                 .font(.headline)
             Rectangle()
                 .frame(height: 4)
-            ForEach(EquipmentCategory.allCases,id:\.self){ category in
+            ForEach(EquipmentCategory.selectable(includingChemicalDispenser: masterDataManager.isFeatureEnabled(.chemicalDispensers)),id:\.self){ category in
                 Section(content: {
                     if selectedEquipmentId != "" {
                         if let selectedEquipmentCategory {

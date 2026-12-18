@@ -656,6 +656,29 @@ extension ProductionDataService {
 }
 
 extension ProductionDataService {
+    func fetchJobPlanOptions(companyId: String, jobId: String) async throws -> [JobPlanOption] {
+        let job = workOrderDocument(workOrderId: jobId, companyId: companyId)
+        async let plans = job.collection("plans").getDocuments()
+        async let legacySolutions = try? job.collection("solutions").getDocuments()
+
+        let legacy = await legacySolutions
+        let current = try await plans
+        var options: [String: JobPlanOption] = [:]
+        for document in (legacy?.documents ?? []) + current.documents {
+            let data = document.data()
+            let millis = (data["createdAtMillis"] as? Double) ?? 0
+            let createdAt = (data["createdAt"] as? Timestamp)?.dateValue()
+                ?? Date(timeIntervalSince1970: millis / 1_000)
+            let option = JobPlanOption(documentId: document.documentID, data: data, createdAt: createdAt)
+            options[option.id] = option
+        }
+        return options.values.sorted {
+            if $0.rank != $1.rank { return $0.rank < $1.rank }
+            if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+            return $0.id < $1.id
+        }
+    }
+
     func fetchJobLaborLineItems(companyId: String, jobId: String) async throws -> [JobLaborLineItem] {
         let job = workOrderDocument(workOrderId: jobId, companyId: companyId)
         let record = try await job.getDocument(as: Job.self)
