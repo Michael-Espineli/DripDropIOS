@@ -430,6 +430,14 @@ struct WorkspaceCardBackground<LightStyle: ShapeStyle>: ShapeStyle {
     }
 }
 
+struct WorkspaceRaisedCardBackground: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+        Color(uiColor: environment.colorScheme == .dark
+              ? .tertiarySystemGroupedBackground
+              : .secondarySystemGroupedBackground)
+    }
+}
+
 private struct WorkspaceRaisedPanelsKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -548,6 +556,7 @@ struct WorkspaceStatusCard<Details: View>: View {
     let status: String
     let tone: WorkspaceTone
     var showsDisclosureIndicator = true
+    var cardBackground: AnyShapeStyle? = nil
     @ViewBuilder var details: Details
 
     @Environment(\.colorScheme) private var colorScheme
@@ -607,7 +616,7 @@ struct WorkspaceStatusCard<Details: View>: View {
             }
         }
         .padding(12)
-        .background(WorkspaceCardBackground(light: .background), in: shape)
+        .background(cardBackground ?? AnyShapeStyle(WorkspaceCardBackground(light: .background)), in: shape)
         .overlay {
             shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }

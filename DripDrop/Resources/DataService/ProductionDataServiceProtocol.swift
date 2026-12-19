@@ -74,6 +74,10 @@ protocol ProductionDataServiceProtocol: Equatable {
         limit: Int
     ) async throws -> [ShoppingListItem]
 
+    func getShoppingAssignedJobIds(companyId: String, userId: String) async throws -> Set<String>
+    func getShoppingPrepVisits(companyId: String, userId: String, dates: DateInterval) async throws -> [ShoppingPrepVisit]
+    func getShoppingListItemsForRoutePrep(companyId: String, prepKeys: [String]) async throws -> [ShoppingListItem]
+
     @discardableResult
     func syncShoppingListItemsForScheduledJobTasks(
         companyId: String,
@@ -1600,6 +1604,12 @@ protocol ProductionDataServiceProtocol: Equatable {
 }
 
 extension ProductionDataServiceProtocol {
+    func getShoppingAssignedJobIds(companyId: String, userId: String) async throws -> Set<String> { [] }
+    func getShoppingPrepVisits(companyId: String, userId: String, dates: DateInterval) async throws -> [ShoppingPrepVisit] { [] }
+
+    func getShoppingListItemsForRoutePrep(companyId: String, prepKeys: [String]) async throws -> [ShoppingListItem] {
+        try await getShoppingListItemsForPrepKeys(companyId: companyId, prepKeys: prepKeys, needsAction: true)
+    }
     func addNewRecurringServiceStop(companyId: String, recurringServiceStop: RecurringServiceStop) async throws -> String? {
         try await addNewRecurringServiceStop(
             companyId: companyId, recurringServiceStop: recurringServiceStop, taskGroupId: nil, customTasks: []

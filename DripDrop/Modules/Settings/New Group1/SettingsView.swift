@@ -17,7 +17,7 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            Color.listColor.ignoresSafeArea()
+            Color(.systemGroupedBackground).ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
@@ -57,11 +57,7 @@ private extension SettingsView {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        }
+        .settingsCardSurface()
     }
 
     var avatar: some View {
@@ -110,5 +106,15 @@ private extension SettingsView {
         }
 
         return combined.uppercased()
+    }
+}
+
+extension View {
+    func settingsCardSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+        return self
+            .background(Color(.secondarySystemGroupedBackground), in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
     }
 }

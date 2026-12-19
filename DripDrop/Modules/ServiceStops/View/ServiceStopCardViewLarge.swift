@@ -9,8 +9,13 @@ import SwiftUI
 
 struct ServiceStopCardViewLarge: View {
     let serviceStop: ServiceStop
+    var cardBackground: AnyShapeStyle? = nil
 
     var body: some View {
-        ServiceStopCardViewSmall(serviceStop: serviceStop, showsDisclosureIndicator: true)
+        ServiceStopCardViewSmall(
+            serviceStop: serviceStop,
+            showsDisclosureIndicator: true,
+            cardBackground: cardBackground
+        )
     }
 }

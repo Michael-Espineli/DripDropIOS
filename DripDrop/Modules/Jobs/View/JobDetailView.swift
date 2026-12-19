@@ -2261,6 +2261,20 @@ extension JobDetailView {
         }
     }
 
+    private var replacementPartsSection: JobReplacementPartsSection? {
+        guard let company = masterDataManager.currentCompany, masterDataManager.hasCompanyPermission("60") else { return nil }
+        var seen = Set<String>()
+        let ids = [job.equipmentId, job.companyEquipmentId].compactMap { $0 }
+            + (job.equipmentIds ?? []) + (job.companyEquipmentIds ?? []) + VM.jobTaskList.map(\.equipmentId)
+        let equipmentIds = ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !equipmentIds.isEmpty else { return nil }
+        return JobReplacementPartsSection(
+            dataService: dataService, companyId: company.id, equipmentIds: equipmentIds,
+            canLink: masterDataManager.hasCompanyPermission("64")
+        )
+    }
+
     var shoppingListView: some View {
         ZStack {
             JobMaterialsView(
@@ -2294,7 +2308,8 @@ extension JobDetailView {
                         )
                     }
                 },
-                purchasesOnly: view == "Purchases"
+                purchasesOnly: view == "Purchases",
+                replacementParts: replacementPartsSection
             )
 
             VStack {

@@ -500,11 +500,12 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
         let previousStop = serviceStopList.first { $0.id == stop.id }
         var updatedStop = previousStop ?? stop
         updatedStop.operationStatus = .finished
-        updatedStop.endTime = endTime
+        let previousEnd = updatedStop.reopenedVisit?.endTime ?? updatedStop.endTime
+        let finishTime = previousEnd ?? endTime
+        updatedStop.endTime = finishTime
 
-        if let duration = serviceStopDurationMinutes(startTime: updatedStop.startTime, endTime: endTime) {
-            updatedStop.duration = duration
-        }
+        updatedStop.duration = updatedStop.reopenedVisit?.duration ?? (previousEnd == nil
+            ? serviceStopDurationMinutes(startTime: updatedStop.startTime, endTime: finishTime) ?? 0 : updatedStop.duration)
 
         optimisticServiceStopOverrides[updatedStop.id] = updatedStop
         applyOptimisticServiceStopUpdate(updatedStop)
@@ -686,24 +687,25 @@ final class MobileDailyRouteDisplayViewModel:ObservableObject{
                     )
                 }
 
-                let duration = serviceStopDurationMinutes(startTime: stop.startTime, endTime: endTime)
+                let previousEnd = stop.reopenedVisit?.endTime ?? stop.endTime
+                let finishTime = previousEnd ?? endTime
+                let duration = stop.reopenedVisit?.duration ?? (previousEnd == nil
+                    ? serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) ?? 0 : stop.duration)
                 let completedByUserId = cachedUser?.id ?? currentCompanyUser?.userId ?? stop.techId
 
                 try await dataService.finishServiceStopImmediately(
                     companyId: companyId,
                     serviceStop: stop,
-                    endTime: endTime,
+                    endTime: finishTime,
                     duration: duration,
                     completedByUserId: completedByUserId,
-                    sendServiceReport: completionSettings.sendEmailOnFinish
+                    sendServiceReport: completionSettings.sendEmailOnFinish && previousEnd == nil
                 )
 
                 var updatedStop = stop
                 updatedStop.operationStatus = .finished
-                updatedStop.endTime = endTime
-                if let duration {
-                    updatedStop.duration = duration
-                }
+                updatedStop.endTime = finishTime
+                updatedStop.duration = duration
 
                 optimisticServiceStopOverrides[updatedStop.id] = updatedStop
                 applyOptimisticServiceStopUpdate(updatedStop)

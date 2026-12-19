@@ -252,7 +252,7 @@ struct JobScheduleWorkCenterView: View {
                             }
                             .buttonStyle(.plain)
 
-                            if stop.operationStatus == .notFinished {
+                            if !stop.hasVisitExecution {
                                 HStack(spacing: 8) {
                                     Button {
                                         onEditServiceStop(stop)

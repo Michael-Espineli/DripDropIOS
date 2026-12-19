@@ -7,6 +7,7 @@
 
 import Foundation
 import Firebase
+import FirebaseAuth
 import FirebaseFirestore
 import FirebaseFirestoreSwift
 import SwiftUI
@@ -22,26 +23,18 @@ extension ProductionDataService {
     //                    Update Functions
     //----------------------------------------------------
     func updateDripDropAlertStatus(companyId:String, alertId:String, status:String) async throws {
-        try await alertDocument(companyId: companyId, alertId: alertId)
-            .updateData(alertStatusUpdatePayload(status: status))
+        _ = try await FunctionsManager.shared.technicianWorkflow("manageAlertInbox", payload: [
+            "action": "updateStatus", "companyId": companyId, "scope": "company",
+            "alertId": alertId, "status": status, "channel": "ios"
+        ])
     }
 
     func updatePersonalAlertStatus(userId:String, alertId:String, status:String) async throws {
-        try await personalAlertDocument(userId: userId, alertId: alertId)
-            .updateData(alertStatusUpdatePayload(status: status))
-    }
-
-    private func alertStatusUpdatePayload(status:String) -> [String:Any] {
-        let normalizedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let now = Date()
-
-        return [
-            "status": normalizedStatus,
-            "read": normalizedStatus == "read",
-            "readAt": normalizedStatus == "read" ? now : NSNull(),
-            "archivedAt": normalizedStatus == "archived" ? now : NSNull(),
-            "updatedAt": now
-        ]
+        guard Auth.auth().currentUser?.uid == userId else { throw FireBaseRead.unableToRead }
+        _ = try await FunctionsManager.shared.technicianWorkflow("manageAlertInbox", payload: [
+            "action": "updateStatus", "scope": "personal", "alertId": alertId,
+            "status": status, "channel": "ios"
+        ])
     }
 
     func updateCompanyName(companyId:String,name:String) async throws{

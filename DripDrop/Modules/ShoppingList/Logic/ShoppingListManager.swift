@@ -102,6 +102,10 @@ struct ShoppingListItem: Identifiable, Codable, Hashable {
     
 }
 extension ShoppingListItem {
+    private enum LegacyReferenceKeys: String, CodingKey {
+        case workOrderId, assignedJobId, scheduledServiceStopInternalId
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case category
@@ -193,7 +197,12 @@ extension ShoppingListItem {
         self.datePurchased = Self.decodeDate(container, forKey: .datePurchased)
         self.quantity = Self.decodeString(container, forKey: .quantity)
 
-        self.jobId = Self.decodeString(container, forKey: .jobId)
+        let references = try decoder.container(keyedBy: LegacyReferenceKeys.self)
+        self.jobId = [
+            Self.decodeString(container, forKey: .jobId),
+            Self.decodeString(references, forKey: .workOrderId),
+            Self.decodeString(references, forKey: .assignedJobId)
+        ].compactMap { $0 }.first { !$0.isEmpty }
         self.customerId = Self.decodeString(container, forKey: .customerId)
         self.customerName = Self.decodeString(container, forKey: .customerName)
         self.customerUserId = Self.decodeString(container, forKey: .customerUserId)
@@ -202,7 +211,10 @@ extension ShoppingListItem {
 
         self.serviceStopId = Self.decodeString(container, forKey: .serviceStopId)
         self.scheduledServiceStopId = Self.decodeString(container, forKey: .scheduledServiceStopId)
-        self.serviceStopInternalId = Self.decodeString(container, forKey: .serviceStopInternalId)
+        self.serviceStopInternalId = [
+            Self.decodeString(references, forKey: .scheduledServiceStopInternalId),
+            Self.decodeString(container, forKey: .serviceStopInternalId)
+        ].compactMap { $0 }.first { !$0.isEmpty }
         self.serviceLocationId = Self.decodeString(container, forKey: .serviceLocationId)
         self.serviceLocationName = Self.decodeString(container, forKey: .serviceLocationName)
         self.scheduledDate = Self.decodeDate(container, forKey: .scheduledDate)
@@ -313,9 +325,9 @@ extension ShoppingListItem {
         try container.encodeIfPresent(plannedTotalPriceCents, forKey: .plannedTotalPriceCents)
     }
 
-    private static func decodeString(
-        _ container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
+    private static func decodeString<Key: CodingKey>(
+        _ container: KeyedDecodingContainer<Key>,
+        forKey key: Key
     ) -> String? {
         if let string = try? container.decodeIfPresent(String.self, forKey: key) {
             return string
@@ -371,11 +383,11 @@ extension ShoppingListItem {
         scheduledDate ?? actionDate ?? datePurchased
     }
 
-    func isAssociatedWithShoppingUser(_ userId: String) -> Bool {
+    func isAssociatedWithShoppingUser(_ userId: String, includePurchaser: Bool = true) -> Bool {
         let cleanUserId = userId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanUserId.isEmpty else { return false }
 
-        return purchaserId == cleanUserId ||
+        return (includePurchaser && purchaserId == cleanUserId) ||
         self.userId == cleanUserId ||
         assignedTechIds.contains(cleanUserId) ||
         assignedTechId == cleanUserId ||

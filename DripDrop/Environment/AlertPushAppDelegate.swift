@@ -1,6 +1,5 @@
 import FirebaseAuth
 import FirebaseFirestore
-import FirebaseFirestoreSwift
 import FirebaseFunctions
 import FirebaseMessaging
 import SwiftUI
@@ -216,12 +215,15 @@ struct PushedAlertView: View {
                 finishedLoading = true
                 return
             }
-            let document = Firestore.firestore().document(route.documentPath)
-            let record = try? await document.getDocument(source: .server).data(as: DripDropAlert.self)
+            let isCompany = route.scope == "companies"
+            let result = try? await FunctionsManager.shared.technicianWorkflow("manageAlertInbox", payload: [
+                "action": "get", "scope": isCompany ? "company" : "personal",
+                "companyId": isCompany ? route.ownerId : "", "alertId": route.alertId, "channel": "ios"
+            ])
             guard !Task.isCancelled, Auth.auth().currentUser?.uid == route.recipientUserId else { return }
-            let scope = route.scope == "users" ? "personal" : "company"
-            alert = record?.taggedForNotificationSource(scope: scope)
-            if alert?.isVisible(toUserId: route.recipientUserId) == false { alert = nil }
+            if let payload = result?["alert"] as? [String: Any] {
+                alert = try? DripDropAlert.decodeInboxRecord(payload)
+            }
             finishedLoading = true
         }
     }

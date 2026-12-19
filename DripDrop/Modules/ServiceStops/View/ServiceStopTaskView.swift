@@ -878,6 +878,9 @@ struct ServiceStopTaskView: View {
                                 task: $task,
                                 serviceStop: serviceStop
                             )
+                            .modifier(ServiceStopTaskSwipeActions { action in
+                                await saveTaskAction(action, serviceStop: serviceStop, task: $task)
+                            })
                             .disabled(!canWorkTasks)
                             .opacity(canWorkTasks ? 1 : 0.55)
                             .padding(.horizontal, 14)
@@ -885,22 +888,6 @@ struct ServiceStopTaskView: View {
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button {
-                                    finishTask(serviceStop: serviceStop, task: $task)
-                                } label: {
-                                    Label("Finish", systemImage: "checkmark.circle.fill")
-                                }
-                                .tint(.poolGreen)
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button {
-                                    unfinishTask(serviceStop: serviceStop, task: $task)
-                                } label: {
-                                    Label("Unfinish", systemImage: "xmark")
-                                }
-                                .tint(.poolRed)
-                            }
                         }
                     }
                 }
@@ -1309,63 +1296,154 @@ extension ServiceStopTaskView {
 
 extension ServiceStopTaskView {
 
-    func finishTask(serviceStop: ServiceStop, task: Binding<ServiceStopTask>) {
-        Task {
-            if let currentCompany = masterDataService.currentCompany {
-                do {
-                    try await VM.finishServiceStopTask(
-                        companyId: currentCompany.id,
-                        serviceStop: serviceStop,
-                        task: task.wrappedValue,
-                        status: .finished
-                    )
+    private func saveTaskAction(
+        _ action: ServiceStopTaskSwipeAction,
+        serviceStop: ServiceStop,
+        task: Binding<ServiceStopTask>
+    ) async {
+        guard let currentCompany = masterDataService.currentCompany else { return }
 
-                    task.wrappedValue.status = .finished
-
-                    #if os(iOS)
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    #endif
-                } catch {
-                    VM.alertMessage = error.userFacingMessage
-                    VM.showAlert = true
-                    print("Error")
-                    print(error)
-
-                    #if os(iOS)
-                    UINotificationFeedbackGenerator().notificationOccurred(.error)
-                    #endif
-                }
+        do {
+            switch action {
+            case .finish:
+                try await VM.finishServiceStopTask(
+                    companyId: currentCompany.id,
+                    serviceStop: serviceStop,
+                    task: task.wrappedValue,
+                    status: .finished
+                )
+                task.wrappedValue.status = .finished
+            case .unfinish:
+                try await VM.unfinishServiceStopTask(
+                    companyId: currentCompany.id,
+                    serviceStop: serviceStop,
+                    task: task.wrappedValue,
+                    status: .scheduled
+                )
+                task.wrappedValue.status = .scheduled
             }
+
+            #if os(iOS)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            #endif
+        } catch {
+            VM.alertMessage = error.userFacingMessage
+            VM.showAlert = true
+            print(error)
+
+            #if os(iOS)
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            #endif
         }
     }
+}
 
-    func unfinishTask(serviceStop: ServiceStop, task: Binding<ServiceStopTask>) {
-        Task {
-            if let currentCompany = masterDataService.currentCompany {
-                do {
-                    try await VM.unfinishServiceStopTask(
-                        companyId: currentCompany.id,
-                        serviceStop: serviceStop,
-                        task: task.wrappedValue,
-                        status: .scheduled
-                    )
+private enum ServiceStopTaskSwipeAction: CaseIterable {
+    case finish
+    case unfinish
 
-                    task.wrappedValue.status = .scheduled
+    var distance: CGFloat {
+        self == .finish ? 56 : 112
+    }
 
-                    #if os(iOS)
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    #endif
-                } catch {
-                    VM.alertMessage = error.userFacingMessage
-                    VM.showAlert = true
-                    print("Error")
-                    print(error)
+    var title: LocalizedStringKey {
+        self == .finish ? "Finish" : "Unfinish"
+    }
 
-                    #if os(iOS)
-                    UINotificationFeedbackGenerator().notificationOccurred(.error)
-                    #endif
+    var symbol: String {
+        self == .finish ? "checkmark.circle.fill" : "xmark"
+    }
+
+    var tint: Color {
+        self == .finish ? .poolGreen : .poolRed
+    }
+
+    static func direction(for translation: CGSize) -> Self? {
+        guard abs(translation.width) > abs(translation.height) * 1.25 else { return nil }
+        return translation.width > 0 ? .finish : .unfinish
+    }
+
+    static func committedAction(for translation: CGSize) -> Self? {
+        guard let action = direction(for: translation),
+              abs(translation.width) >= action.distance
+        else { return nil }
+        return action
+    }
+}
+
+private struct ServiceStopTaskSwipeActions: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragOffset: CGFloat = 0
+    @State private var isSaving = false
+
+    let perform: (ServiceStopTaskSwipeAction) async -> Void
+
+    func body(content: Content) -> some View {
+        let revealsLeadingEdge = (dragOffset > 0) == (layoutDirection == .leftToRight)
+
+        content
+            .offset(x: dragOffset)
+            .background(alignment: revealsLeadingEdge ? .leading : .trailing) {
+                if dragOffset != 0 {
+                    let action: ServiceStopTaskSwipeAction = dragOffset > 0 ? .finish : .unfinish
+                    Image(systemName: action.symbol)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(width: abs(dragOffset))
+                        .frame(maxHeight: .infinity)
+                        .background(action.tint)
+                        .opacity(min(abs(dragOffset) / 24, 1))
+                        .accessibilityHidden(true)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .animation(reduceMotion || dragOffset != 0 ? nil : .easeOut(duration: 0.18), value: dragOffset)
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24, coordinateSpace: .global)
+                    .updating($dragOffset) { value, offset, _ in
+                        guard isEnabled, !isSaving,
+                              let action = ServiceStopTaskSwipeAction.direction(for: value.translation)
+                        else {
+                            offset = 0
+                            return
+                        }
+                        offset = min(max(value.translation.width, -action.distance), action.distance)
+                    }
+                    .onEnded { value in
+                        guard let action = ServiceStopTaskSwipeAction.committedAction(for: value.translation) else { return }
+                        run(action)
+                    }
+            )
+            .contextMenu {
+                if isEnabled && !isSaving {
+                    ForEach(ServiceStopTaskSwipeAction.allCases, id: \.self) { action in
+                        Button {
+                            run(action)
+                        } label: {
+                            Label(action.title, systemImage: action.symbol)
+                        }
+                    }
+                }
+            }
+            .accessibilityActions {
+                if isEnabled && !isSaving {
+                    ForEach(ServiceStopTaskSwipeAction.allCases, id: \.self) { action in
+                        Button(action.title) { run(action) }
+                    }
+                }
+            }
+    }
+
+    private func run(_ action: ServiceStopTaskSwipeAction) {
+        guard isEnabled, !isSaving else { return }
+
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            await perform(action)
         }
     }
 }

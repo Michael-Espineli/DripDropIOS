@@ -15,6 +15,7 @@ struct DripDropApp: App {
   
     @UIApplicationDelegateAdaptor(AlertPushAppDelegate.self) var appDelegate
     @Environment(\.scenePhase) private var phase
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     @StateObject private var navigationManager = NavigationStateManager()
     @StateObject private var masterDataManager = MasterDataManager(dataService: ProductionDataService())
@@ -64,6 +65,7 @@ struct DripDropApp: App {
                 .environmentObject(navigationManager)
                 .environmentObject(dataService)
                 .environmentObject(masterRoleManager)
+                .preferredColorScheme(appearance.colorScheme)
                 .onChange(of: phase) { newPhase in
                         switch newPhase {
                         case .background: background()

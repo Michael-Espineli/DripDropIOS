@@ -22,6 +22,7 @@ struct JobMaterialsView: View {
     let onEditShoppingItem: (ShoppingListItem) -> Void
     let onDeleteShoppingItem: (ShoppingListItem) -> Void
     var purchasesOnly = false
+    var replacementParts: JobReplacementPartsSection?
 
     private var needToPurchaseItems: [ShoppingListItem] {
         shoppingItems.filter { item in
@@ -63,6 +64,7 @@ struct JobMaterialsView: View {
                 if !purchasesOnly {
                     headerCard
                     summaryCard
+                    replacementParts
                     plannedMaterialsCard
                 }
                 purchasedMaterialsCard
@@ -572,6 +574,128 @@ enum JobMaterialsMoneyFormatter {
         formatter.minimumFractionDigits = 2
 
         return formatter.string(from: NSNumber(value: dollars)) ?? "$0.00"
+    }
+}
+
+struct JobReplacementPartsSection: View {
+    let dataService: ProductionDataService
+    let companyId: String
+    let equipmentIds: [String]
+    let canLink: Bool
+
+    @State private var groups: [JobReplacementEquipment]?
+    @State private var loadFailed = false
+    @State private var saveError: String?
+    @State private var saving = false
+    @State private var revision = 0
+
+    var body: some View {
+        Group {
+            if groups?.isEmpty != true || loadFailed {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Common replacement parts").font(.headline)
+                        Spacer()
+                        if groups != nil || loadFailed {
+                            Button("Refresh parts") { refresh() }
+                                .font(.subheadline)
+                                .disabled(saving)
+                        }
+                    }
+
+                    if loadFailed {
+                        Text("Replacement parts could not be loaded.").foregroundStyle(.red)
+                    } else if groups == nil {
+                        ProgressView("Loading replacement parts…")
+                    }
+                    if let saveError {
+                        Text(saveError).foregroundStyle(.red)
+                    }
+
+                    ForEach(groups ?? []) { equipment in
+                        Divider()
+                        Text(equipment.name).font(.subheadline.weight(.semibold))
+                        if equipment.parts.isEmpty {
+                            Text("No replacement parts are listed for this model.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        ForEach(equipment.parts) { part in
+                            partRow(part, equipment: equipment)
+                        }
+                    }
+                }
+                .jobMaterialsCard()
+            }
+        }
+        .task(id: LoadScope(companyId: companyId, equipmentIds: equipmentIds, revision: revision)) {
+            groups = nil
+            loadFailed = false
+            do {
+                let loaded = try await dataService.getJobReplacementParts(companyId: companyId, equipmentIds: equipmentIds)
+                if !Task.isCancelled { groups = loaded }
+            } catch {
+                if !Task.isCancelled { loadFailed = true }
+            }
+        }
+    }
+
+    private struct LoadScope: Equatable {
+        let companyId: String
+        let equipmentIds: [String]
+        let revision: Int
+    }
+
+    private func partRow(_ part: JobReplacementPart, equipment: JobReplacementEquipment) -> some View {
+        let status = part.linkedProduct != nil ? "Linked" : (part.matches.isEmpty ? "Needs a product" : "Available to link")
+        let tone: Color = part.linkedProduct != nil ? .green : (part.matches.isEmpty ? .orange : .blue)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(part.name).font(.subheadline.weight(.semibold))
+            if !part.sku.isEmpty {
+                Text("SKU \(part.sku)").font(.caption).foregroundStyle(.secondary)
+            }
+            if let product = part.linkedProduct ?? (part.matches.count == 1 ? part.matches.first : nil) {
+                Text(product.name).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(status).font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(tone.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
+            if canLink && part.matches.count == 1, let product = part.matches.first {
+                Button("Link product") { link(product, part: part, equipment: equipment) }
+                    .font(.subheadline)
+                    .accessibilityLabel("Link product for \(part.name)")
+                    .disabled(saving)
+            } else if canLink && part.matches.count > 1 {
+                Menu("Choose product to link") {
+                    ForEach(part.matches) { product in
+                        let label = product.sku.isEmpty ? product.name : "\(product.name) · \(product.sku)"
+                        Button(label) { link(product, part: part, equipment: equipment) }
+                    }
+                }
+                .font(.subheadline)
+                .accessibilityLabel("Choose product for \(part.name)")
+                .disabled(saving)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func refresh() {
+        saveError = nil
+        revision += 1
+    }
+
+    private func link(_ product: JobReplacementProduct, part: JobReplacementPart, equipment: JobReplacementEquipment) {
+        saving = true
+        saveError = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await dataService.linkJobReplacementPart(companyId: companyId, equipment: equipment, part: part, product: product)
+                refresh()
+            } catch {
+                saveError = error.userFacingMessage
+            }
+        }
     }
 }
 

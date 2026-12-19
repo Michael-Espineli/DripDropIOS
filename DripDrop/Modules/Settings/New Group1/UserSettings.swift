@@ -7,6 +7,22 @@
 
 import SwiftUI
 
+enum AppAppearance: String, CaseIterable {
+    case system = "System"
+    case dark = "Dark"
+    case light = "Light"
+
+    static let storageKey = "appAppearance"
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+}
+
 @MainActor
 final class UserSettingsViewModel: ObservableObject {
     let dataService: any ProductionDataServiceProtocol
@@ -74,6 +90,7 @@ struct UserSettings: View {
     }
 
     @EnvironmentObject var masterDataManager: MasterDataManager
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     private let dataService: any ProductionDataServiceProtocol
 
     @StateObject private var VM: UserSettingsViewModel
@@ -93,7 +110,7 @@ struct UserSettings: View {
                 settingsContent
             } else {
                 ZStack {
-                    Color.listColor.ignoresSafeArea()
+                    Color(.systemGroupedBackground).ignoresSafeArea()
 
                     ScrollView(showsIndicators: false) {
                         settingsContent
@@ -140,8 +157,22 @@ private extension UserSettings {
     var settingsContent: some View {
         VStack(spacing: 14) {
             companySettings
+            appearanceSettings
             accountSettings
             signOutButton
+        }
+    }
+
+    var appearanceSettings: some View {
+        settingsCard(title: "Appearance", systemImage: "circle.lefthalf.filled") {
+            Picker("Color Scheme", selection: $appearance) {
+                ForEach(AppAppearance.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(minHeight: 44)
         }
     }
 
@@ -288,11 +319,7 @@ private extension UserSettings {
             }
         }
         .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        }
+        .settingsCardSurface()
     }
 
     func settingsRow<Accessory: View>(

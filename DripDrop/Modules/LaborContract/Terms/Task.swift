@@ -299,6 +299,7 @@ struct ServiceStopTask: Identifiable, Codable, Hashable, TaskItem {
     
     var jobTaskId : String
     var recurringServiceStopTaskId : String
+    var movedToServiceStopId: String? = nil
     
     var equipmentId : String
     var serviceLocationId : String
@@ -332,6 +333,7 @@ struct ServiceStopTask: Identifiable, Codable, Hashable, TaskItem {
         case recurringServiceStopId
         case jobTaskId
         case recurringServiceStopTaskId
+        case movedToServiceStopId
         case equipmentId
         case serviceLocationId
         case bodyOfWaterId
@@ -426,6 +428,7 @@ struct ServiceStopTask: Identifiable, Codable, Hashable, TaskItem {
         recurringServiceStopId = ServiceStopTask.decodeIdInfo(container, forKey: .recurringServiceStopId)
         jobTaskId = try container.decodeIfPresent(String.self, forKey: .jobTaskId) ?? ""
         recurringServiceStopTaskId = try container.decodeIfPresent(String.self, forKey: .recurringServiceStopTaskId) ?? ""
+        movedToServiceStopId = try container.decodeIfPresent(String.self, forKey: .movedToServiceStopId)
         equipmentId = try container.decodeIfPresent(String.self, forKey: .equipmentId) ?? ""
         serviceLocationId = try container.decodeIfPresent(String.self, forKey: .serviceLocationId) ?? ""
         bodyOfWaterId = try container.decodeIfPresent(String.self, forKey: .bodyOfWaterId) ?? ""

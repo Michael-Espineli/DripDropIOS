@@ -38,6 +38,16 @@ struct Customer:Identifiable, Codable,Hashable{
     var linkedAt : Date? = nil
     var linkedInviteId : String
 
+    var displayName: String {
+        let companyName = company?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if displayAsCompany, !companyName.isEmpty { return companyName }
+
+        return [firstName, lastName]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     init(
         id: String,
         firstName :String,

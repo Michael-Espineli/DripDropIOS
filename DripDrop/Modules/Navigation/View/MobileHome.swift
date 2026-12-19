@@ -422,7 +422,7 @@ private struct MobileReimaginedMainDashboard: View {
                 .buttonStyle(.plain)
             }
         }
-        .mobileMainCard()
+        .mobileMainCard(background: WorkspaceRaisedCardBackground())
     }
 
     private var todoSnapshotSection: some View {
@@ -447,7 +447,7 @@ private struct MobileReimaginedMainDashboard: View {
                     .lineLimit(2)
             }
         }
-        .mobileMainCard(material: true)
+        .mobileMainCard(background: WorkspaceRaisedCardBackground())
     }
 
     private var workOffersSnapshotSection: some View {
@@ -468,7 +468,7 @@ private struct MobileReimaginedMainDashboard: View {
                     .lineLimit(2)
             }
         }
-        .mobileMainCard(material: true)
+        .mobileMainCard(background: WorkspaceRaisedCardBackground())
     }
 
     private var purchaseReconciliationSnapshotSection: some View {
@@ -544,7 +544,7 @@ private struct MobileReimaginedMainDashboard: View {
             }
         }
         .buttonStyle(.plain)
-        .mobileMainCard(material: true)
+        .mobileMainCard(background: WorkspaceRaisedCardBackground())
     }
 
     @ViewBuilder
@@ -2251,18 +2251,17 @@ private struct MobilePurchaseReconciliationView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 header
                 if let successMessage {
-                    Label(successMessage, systemImage: "checkmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.poolGreen)
-                        .mobileMainCard()
+                    PurchaseReconciliationNotice(
+                        message: successMessage, systemImage: "checkmark.circle.fill", tone: .emerald
+                    )
                 }
                 if let loadError {
-                    Label(loadError, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.red)
-                        .mobileMainCard()
+                    PurchaseReconciliationNotice(
+                        message: loadError, systemImage: "exclamationmark.circle", tone: .rose
+                    )
                 }
                 if isLoading {
                     ProgressView("Loading purchases…")
@@ -2277,29 +2276,19 @@ private struct MobilePurchaseReconciliationView: View {
                         presentedPurchaseId = purchase.id
                         selectedPurchase = purchase
                     } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
-                                    .font(.headline)
-                                Text([purchase.venderName, shortDate(date: purchase.date), "Qty \(purchase.quantityString)"]
-                                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .mobileMainCard()
+                        WorkspaceSettingsRow(
+                            title: purchase.name.isEmpty ? "Unnamed purchase" : purchase.name,
+                            systemImage: "cart",
+                            subtitle: purchase.reconciliationSubtitle
+                        )
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || loadError != nil)
                 }
             }
             .padding(14)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
         }
         .background(Color.listColor.ignoresSafeArea())
         .environment(\.workspaceUsesRaisedPanels, true)
@@ -2327,26 +2316,47 @@ private struct MobilePurchaseReconciliationView: View {
                 try await save(purchase: purchase, action: action, fields: fields)
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
     private var header: some View {
-        HStack {
-            Text(purchases.count == 1 ? "1 purchase needs review" : "\(purchases.count) purchases need review")
-                .font(.headline)
-            Spacer(minLength: 8)
-            Menu {
-                Picker("Date range", selection: $lookbackDays) {
-                    ForEach([30, 60, 90, 180, 365], id: \.self) { days in
-                        Text("Last \(days) days").tag(days)
-                    }
-                }
-            } label: {
-                Label("\(lookbackDays)d", systemImage: "calendar")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                reviewSummary.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                dateRangeMenu
             }
-            .accessibilityLabel("Date range, last \(lookbackDays) days")
+            VStack(alignment: .leading, spacing: 10) {
+                reviewSummary
+                dateRangeMenu
+            }
         }
-        .mobileMainCard(material: true)
+        .modifier(WorkspacePanelSurface())
+    }
+
+    private var reviewSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            WorkspaceSectionHeading(title: "Needs Review", systemImage: "checklist")
+                .accessibilityAddTraits(.isHeader)
+            Text(purchases.count == 1 ? "1 purchase" : "\(purchases.count) purchases")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var dateRangeMenu: some View {
+        Menu {
+            Picker("Date range", selection: $lookbackDays) {
+                ForEach([30, 60, 90, 180, 365], id: \.self) { days in
+                    Text("Last \(days) days").tag(days)
+                }
+            }
+        } label: {
+            Label("Last \(lookbackDays) days", systemImage: "calendar")
+                .modifier(WorkspaceControlModifier())
+        }
+        .accessibilityLabel("Date range, last \(lookbackDays) days")
     }
 
     @MainActor
@@ -2452,6 +2462,10 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
         var id: String { rawValue }
     }
 
+    private enum FieldSection: Hashable {
+        case partApproval, splitPurchase
+    }
+
     let dataService: any ProductionDataServiceProtocol
     let purchase: PurchasedItem
     let onSave: (String, [String: Any]) async throws -> Void
@@ -2477,66 +2491,22 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(purchase.name.isEmpty ? "Unnamed purchase" : purchase.name)
-                        .font(.headline)
-                    Text([purchase.venderName, shortDate(date: purchase.date), "Qty \(purchase.quantityString)"]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .foregroundStyle(.secondary)
-                }
-                if let errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.red)
-                }
-                if isSaving { ProgressView("Saving purchase…") }
-                Section {
-                    Button {
-                        picker = .shopping
-                    } label: {
-                        Label("Match shopping list", systemImage: "cart")
-                            .font(.body.weight(.semibold))
-                    }
-                    Button { picker = .job } label: {
-                        Label("Connect to a job", systemImage: "briefcase")
-                    }
-                    Button { picker = .customer } label: {
-                        Label(customer.id.isEmpty ? "Create pending part approval" : "Change customer", systemImage: "person.crop.circle")
-                    }
-                    if !customer.id.isEmpty {
-                        Text([customer.firstName, customer.lastName].filter { !$0.isEmpty }.joined(separator: " "))
-                            .foregroundStyle(.secondary)
-                        TextField("Customer unit price", text: $unitPrice)
-                            .keyboardType(.decimalPad)
-                        Button("Create pending part approval") {
-                            guard let unitPriceCents else { return }
-                            save("approval", fields: ["customerId": customer.id, "unitPriceCents": unitPriceCents])
+            ScrollViewReader { scroll in
+                ScrollView { sheetContent }
+                    .onChange(of: customer.id) {
+                        if !customer.id.isEmpty {
+                            scroll.scrollTo(FieldSection.partApproval, anchor: .top)
                         }
-                        .disabled(unitPriceCents == nil)
                     }
-                }
-                Section {
-                    if showingSplit {
-                        TextField("Quantity to split off", text: $splitQuantity)
-                            .keyboardType(.decimalPad)
-                        Text("Match each portion to its own shopping item, job, or customer after splitting.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        let quantity = Double(splitQuantity.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
-                        Button("Save split") {
-                            if let quantity { save("split", fields: ["quantity": quantity]) }
+                    .onChange(of: showingSplit) {
+                        if showingSplit {
+                            scroll.scrollTo(FieldSection.splitPurchase, anchor: .top)
                         }
-                        .disabled((quantity ?? 0) <= 0 || (quantity ?? 0) >= purchase.quantity)
                     }
-                    NavigationLink {
-                        PurchaseDetailView(purchase: purchase, dataService: dataService, onLinkJob: { job in
-                            try await onSave("job", ["jobId": job.id])
-                        })
-                    } label: {
-                        Label("Purchase details", systemImage: "doc.text")
-                    }
-                }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.listColor.ignoresSafeArea())
+            .environment(\.workspaceUsesRaisedPanels, true)
             .disabled(isSaving)
             .navigationTitle("Reconcile purchase")
             .navigationBarTitleDisplayMode(.inline)
@@ -2587,6 +2557,110 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
         }
     }
 
+    private var sheetContent: some View {
+        VStack(spacing: 12) {
+            WorkspaceIdentityHeader(
+                title: purchase.name.isEmpty ? "Unnamed purchase" : purchase.name,
+                eyebrow: "Purchased item",
+                subtitle: purchase.reconciliationSubtitle,
+                systemImage: "cart",
+                compact: true
+            )
+
+            if let errorMessage {
+                PurchaseReconciliationNotice(
+                    message: errorMessage, systemImage: "exclamationmark.circle", tone: .rose
+                )
+            }
+            if isSaving {
+                ProgressView("Saving purchase…")
+                    .modifier(WorkspacePanelSurface())
+            }
+
+            matchActions
+            if !customer.id.isEmpty {
+                partApproval.id(FieldSection.partApproval)
+            }
+            if showingSplit {
+                splitPurchase.id(FieldSection.splitPurchase)
+            }
+            purchaseDetailsLink
+        }
+        .padding(14)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var matchActions: some View {
+        WorkspacePanel(title: "Connect purchase", systemImage: "link") {
+            Button { picker = .shopping } label: {
+                Label("Match shopping list", systemImage: "cart")
+            }
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+
+            Button { picker = .job } label: {
+                Label("Connect to a job", systemImage: "briefcase")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+
+            Button { picker = .customer } label: {
+                Label(customer.id.isEmpty ? "Create pending part approval" : "Change customer", systemImage: "person.crop.circle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+        }
+    }
+
+    private var partApproval: some View {
+        WorkspacePanel(title: "Part approval", systemImage: "person.crop.circle") {
+            WorkspaceDetailField(
+                title: "Customer",
+                value: [customer.firstName, customer.lastName].filter { !$0.isEmpty }.joined(separator: " ")
+            )
+            WorkspaceEditField(title: "Customer unit price") {
+                TextField("Customer unit price", text: $unitPrice)
+                    .keyboardType(.decimalPad)
+            }
+            Button("Create pending part approval") {
+                guard let unitPriceCents else { return }
+                save("approval", fields: ["customerId": customer.id, "unitPriceCents": unitPriceCents])
+            }
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+            .disabled(unitPriceCents == nil)
+        }
+    }
+
+    private var splitPurchase: some View {
+        let quantity = Double(splitQuantity.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        return WorkspacePanel(title: "Split purchase", systemImage: "rectangle.split.2x1") {
+            WorkspaceEditField(title: "Quantity to split off") {
+                TextField("Quantity to split off", text: $splitQuantity)
+                    .keyboardType(.decimalPad)
+            }
+            Text("Match each portion to its own shopping item, job, or customer after splitting.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Save split") {
+                if let quantity { save("split", fields: ["quantity": quantity]) }
+            }
+            .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
+            .disabled((quantity ?? 0) <= 0 || (quantity ?? 0) >= purchase.quantity)
+        }
+    }
+
+    private var purchaseDetailsLink: some View {
+        NavigationLink {
+            PurchaseDetailView(purchase: purchase, dataService: dataService, onLinkJob: { job in
+                try await onSave("job", ["jobId": job.id])
+            })
+        } label: {
+            Label("Purchase details", systemImage: "doc.text")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
+    }
+
     @MainActor
     private func save(_ action: String, fields: [String: Any] = [:]) {
         guard !isSaving else { return }
@@ -2601,6 +2675,33 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
                 job = MobilePurchaseReconciliationDefaults.emptyJob()
             }
         }
+    }
+}
+
+private extension PurchasedItem {
+    var reconciliationSubtitle: String {
+        [venderName, shortDate(date: date), "Qty \(quantityString)"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+private struct PurchaseReconciliationNotice: View {
+    let message: String
+    let systemImage: String
+    let tone: WorkspaceTone
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Label(message, systemImage: systemImage)
+            .font(.subheadline)
+            .foregroundStyle(tone.foreground(in: colorScheme))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(tone.background(in: colorScheme), in: shape)
+            .overlay { shape.strokeBorder(tone.border(in: colorScheme), lineWidth: 1) }
     }
 }
 

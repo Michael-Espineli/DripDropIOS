@@ -12,41 +12,28 @@ struct ShoppingListView: View {
     @EnvironmentObject var navigationManager: NavigationStateManager
 
     @StateObject var shoppingVM: ShoppingListViewModel
-    @StateObject private var routeVM: MobileDailyRouteDisplayViewModel
-    private let providedRouteServiceStops: [ServiceStop]?
     private let routeDate: Date?
 
     init(
         dataService: any ProductionDataServiceProtocol,
-        routeServiceStops: [ServiceStop]? = nil,
         routeDate: Date? = nil,
         initialTab: ShoppingCenterTab = .routePrep,
-        initialTimeScope: ShoppingCenterTimeScope = .thisWeek,
-        includeAllOutstandingByDefault: Bool = false
+        initialTimeScope: ShoppingCenterTimeScope = .thisWeek
     ) {
-        self.providedRouteServiceStops = routeServiceStops
         self.routeDate = routeDate
 
         _shoppingVM = StateObject(
             wrappedValue: ShoppingListViewModel(dataService: dataService)
         )
 
-        _routeVM = StateObject(
-            wrappedValue: MobileDailyRouteDisplayViewModel(dataService: dataService)
-        )
-
         _selectedTab = State(initialValue: initialTab)
         _selectedTimeScope = State(initialValue: initialTimeScope)
-        _includeAllOutstanding = State(initialValue: includeAllOutstandingByDefault)
-        _showOtherOutstandingItems = State(initialValue: includeAllOutstandingByDefault)
     }
 
     @State private var selectedTab: ShoppingCenterTab
     @State private var selectedTimeScope: ShoppingCenterTimeScope
     @State private var showAddNewShoppingListItem: Bool = false
-    @State private var isLoading: Bool = false
-    @State private var includeAllOutstanding: Bool
-    @State private var showOtherOutstandingItems: Bool
+    @State private var reloadCount = 0
     @State private var showRecentlyPurchasedItems: Bool = false
     @State private var statusItem: ShoppingListItem?
     @State private var detailItem: ShoppingListItem?
@@ -60,38 +47,11 @@ struct ShoppingListView: View {
                     VStack(spacing: 14) {
                         headerCard
 
-                        switch selectedTab {
-                        case .routePrep:
-                            routePrepSection
-
-                        case .outstanding:
-                            outstandingSection
-
-                        case .myItems:
-                            itemSection(
-                                title: "My Items",
-                                subtitle: "All active shopping items assigned to you for \(selectedTimeScope.prepDescription).",
-                                systemImage: "person.crop.circle",
-                                items: shoppingVM.myItems,
-                                emptyTitle: "No assigned prep items.",
-                                emptyMessage: "Your assigned shopping items for this scope will appear here."
-                            )
-
-                        case .customers:
-                            groupedByCustomerSection
-
-                        case .jobs:
-                            groupedByJobSection
-
-                        case .purchased:
-                            itemSection(
-                                title: "Purchased",
-                                subtitle: "Items purchased but not yet installed or completed.",
-                                systemImage: ShoppingListStatus.purchased.shoppingSystemImage,
-                                items: shoppingVM.purchasedButNotInstalledItems,
-                                emptyTitle: "No purchased items need action.",
-                                emptyMessage: "Purchased items that still need installation will appear here."
-                            )
+                        if shoppingVM.loadFailed {
+                            Button("Couldn’t load shopping items. Try again.") { reloadCount += 1 }
+                                .shoppingCenterCard()
+                        } else {
+                            selectedSection
                         }
 
                         Color.clear.frame(height: 90)
@@ -101,7 +61,7 @@ struct ShoppingListView: View {
                 }
             }
 
-            if isLoading {
+            if shoppingVM.isLoading {
                 loadingOverlay
             }
         }
@@ -128,48 +88,67 @@ struct ShoppingListView: View {
             }
         }
         .sheet(isPresented: $showAddNewShoppingListItem, onDismiss: {
-            Task {
-                await reloadShoppingCenter()
-            }
+            reloadCount += 1
         }) {
             AddNewItemToShoppingList(dataService: dataService)
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $statusItem, onDismiss: {
-            Task {
-                await reloadShoppingCenter()
-            }
+            reloadCount += 1
         }) { item in
             ShoppingListItemStatusSheet(item: item, shoppingVM: shoppingVM)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .task {
-            await startRouteContextIfNeeded()
+        .task(id: loadKey) {
             await reloadShoppingCenter()
-        }
-        .onChange(of: routeVM.serviceStopList) { _, _ in
-            guard providedRouteServiceStops == nil else { return }
-
-            Task {
-                await reloadShoppingCenter()
-            }
-        }
-        .onChange(of: selectedTimeScope) { _, _ in
-            Task {
-                await reloadShoppingCenter()
-            }
         }
         .onChange(of: detailItem) { oldItem, newItem in
             guard oldItem != nil, newItem == nil else { return }
-            Task {
-                await reloadShoppingCenter()
-            }
+            reloadCount += 1
         }
         .refreshable {
             await reloadShoppingCenter()
         }
     }
+
+    @ViewBuilder
+    private var selectedSection: some View {
+        switch selectedTab {
+        case .routePrep:
+            routePrepSection
+
+        case .outstanding:
+            outstandingSection
+
+        case .myItems:
+            itemSection(
+                title: "My Items",
+                subtitle: "Shopping items assigned directly to you.",
+                systemImage: "person.crop.circle",
+                items: shoppingVM.myItems,
+                emptyTitle: "No assigned prep items.",
+                emptyMessage: "Your assigned shopping items for this scope will appear here."
+            )
+
+        case .customers:
+            groupedByCustomerSection
+
+        case .jobs:
+            groupedByJobSection
+
+        case .purchased:
+            itemSection(
+                title: "Purchased",
+                subtitle: "Items purchased but not yet installed or completed.",
+                systemImage: ShoppingListStatus.purchased.shoppingSystemImage,
+                items: shoppingVM.purchasedButNotInstalledItems,
+                emptyTitle: "No purchased items need action.",
+                emptyMessage: "Purchased items that still need installation will appear here."
+            )
+        }
+    }
+
 }
 extension ShoppingListView {
 
@@ -183,9 +162,9 @@ extension ShoppingListView {
                 )
 
                 headerPill(
-                    title: "\(shoppingVM.outstandingItems.count)",
-                    label: "Open",
-                    systemImage: "exclamationmark.circle"
+                    title: "\(shoppingVM.purchasedButNotInstalledItems.count)",
+                    label: "Purchased",
+                    systemImage: ShoppingListStatus.purchased.shoppingSystemImage
                 )
 
                 headerPill(
@@ -210,7 +189,7 @@ extension ShoppingListView {
                         guard selectedTimeScope != scope else { return }
                         selectedTimeScope = scope
                     } label: {
-                        Label(scope.rawValue, systemImage: scope.systemImage)
+                        Label(timeScopeTitle(scope), systemImage: scope.systemImage)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(selectedTimeScope == scope ? .primary : .secondary)
                             .padding(.horizontal, 11)
@@ -227,95 +206,11 @@ extension ShoppingListView {
         }
     }
 
-    private var routeContextServiceStops: [ServiceStop] {
-        providedRouteServiceStops ?? routeVM.serviceStopList
-    }
-
-    private var routeContextLabel: String {
-        guard let routeDate else {
-            return "today’s route"
+    private func timeScopeTitle(_ scope: ShoppingCenterTimeScope) -> String {
+        guard scope == .today, let routeDate, !Calendar.current.isDateInToday(routeDate) else {
+            return scope.rawValue
         }
-
-        if Calendar.current.isDateInToday(routeDate) {
-            return "today’s route"
-        }
-
-        return "\(weekDay(date: routeDate)) route"
-    }
-
-    private var otherOutstandingItems: [ShoppingListItem] {
-        let routeItemIds = Set(shoppingVM.routePrepItems.map { $0.id })
-
-        return shoppingVM.outstandingItems.filter { item in
-            !routeItemIds.contains(item.id)
-        }
-    }
-
-    private var otherOutstandingRouteItemsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider()
-
-            Button {
-                showOtherOutstandingItems.toggle()
-                includeAllOutstanding = showOtherOutstandingItems
-
-                Task {
-                    await reloadShoppingCenter()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: showOtherOutstandingItems ? "chevron.up.circle" : "tray.full")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.thinMaterial, in: Circle())
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(showOtherOutstandingItems ? "Hide Other Open Items" : "Show Other Open Items")
-                            .font(.subheadline.weight(.semibold))
-
-                        Text("Open shopping items outside \(routeContextLabel).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-
-                    Spacer()
-
-                    if showOtherOutstandingItems {
-                        Text("\(otherOutstandingItems.count)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(.thinMaterial, in: Capsule())
-                    } else {
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .padding(12)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
-            if showOtherOutstandingItems {
-                if otherOutstandingItems.isEmpty {
-                    emptyState(
-                        title: "No other open items.",
-                        message: "Everything open is already tied to this route context.",
-                        systemImage: "checkmark.circle"
-                    )
-                } else {
-                    VStack(spacing: 8) {
-                        ForEach(otherOutstandingItems) { item in
-                            shoppingItemLink(item)
-                        }
-                    }
-                }
-            }
-        }
+        return routeDate.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private var recentlyPurchasedItemsSection: some View {
@@ -325,9 +220,6 @@ extension ShoppingListView {
             Button {
                 showRecentlyPurchasedItems.toggle()
 
-                Task {
-                    await reloadShoppingCenter()
-                }
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: showRecentlyPurchasedItems ? "chevron.up.circle" : ShoppingListStatus.purchased.shoppingSystemImage)
@@ -349,7 +241,7 @@ extension ShoppingListView {
                     Spacer()
 
                     if showRecentlyPurchasedItems {
-                        Text("\(shoppingVM.recentlyPurchasedItems.count)")
+                        Text("\(shoppingVM.purchasedButNotInstalledItems.count)")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 9)
@@ -367,7 +259,7 @@ extension ShoppingListView {
             .buttonStyle(.plain)
 
             if showRecentlyPurchasedItems {
-                if shoppingVM.recentlyPurchasedItems.isEmpty {
+                if shoppingVM.purchasedButNotInstalledItems.isEmpty {
                     emptyState(
                         title: "No recent purchases.",
                         message: "Purchased shopping items will appear here so mistakes are easier to fix.",
@@ -375,7 +267,7 @@ extension ShoppingListView {
                     )
                 } else {
                     VStack(spacing: 8) {
-                        ForEach(shoppingVM.recentlyPurchasedItems) { item in
+                        ForEach(shoppingVM.purchasedButNotInstalledItems) { item in
                             shoppingItemLink(item)
                         }
                     }
@@ -388,19 +280,15 @@ extension ShoppingListView {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader(
                 title: "Route Prep",
-                subtitle: "Materials needed \(selectedTimeScope.prepDescription).",
+                subtitle: "Materials for your scheduled stops and assigned jobs.",
                 systemImage: "map",
                 count: shoppingVM.routePrepItems.count
             )
 
-            if routeContextServiceStops.isEmpty {
-                routeContextEmptyCard
-            }
-
             if shoppingVM.routePrepItems.isEmpty {
                 emptyState(
                     title: "No route prep items.",
-                    message: "No open shopping actions were found for your current route.",
+                    message: "No open items for your scheduled stops or assigned jobs in this view.",
                     systemImage: "checkmark.circle"
                 )
             } else {
@@ -411,7 +299,6 @@ extension ShoppingListView {
                 }
             }
 
-            otherOutstandingRouteItemsSection
             recentlyPurchasedItemsSection
         }
         .shoppingCenterCard()
@@ -419,38 +306,14 @@ extension ShoppingListView {
 
     private var outstandingSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                sectionHeader(
-                    title: "Outstanding",
-                    subtitle: "Open shopping actions for \(selectedTimeScope.prepDescription). Use company-wide mode only when planning for everyone.",
-                    systemImage: "exclamationmark.circle",
-                    count: shoppingVM.outstandingItems.count
-                )
+            sectionHeader(
+                title: "Outstanding",
+                subtitle: "Items to buy or install for your stops and jobs.",
+                systemImage: "exclamationmark.circle",
+                count: shoppingVM.routePrepItems.count
+            )
 
-                Spacer()
-            }
-
-            Toggle(isOn: $includeAllOutstanding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Company-wide planning")
-                        .font(.subheadline.weight(.semibold))
-
-                    Text("Show outstanding items beyond this route.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .onChange(of: includeAllOutstanding) { _, isEnabled in
-                showOtherOutstandingItems = isEnabled
-
-                Task {
-                    await reloadShoppingCenter()
-                }
-            }
-
-            if shoppingVM.outstandingItems.isEmpty {
+            if shoppingVM.routePrepItems.isEmpty {
                 emptyState(
                     title: "No outstanding items.",
                     message: "Items that need purchase or install action will appear here.",
@@ -458,7 +321,7 @@ extension ShoppingListView {
                 )
             } else {
                 VStack(spacing: 8) {
-                    ForEach(shoppingVM.outstandingItems) { item in
+                    ForEach(shoppingVM.routePrepItems) { item in
                         shoppingItemLink(item)
                     }
                 }
@@ -470,7 +333,7 @@ extension ShoppingListView {
     private var groupedByCustomerSection: some View {
         groupedSection(
             title: "Customer Items",
-            subtitle: "Customer-specific shopping actions assigned to you for \(selectedTimeScope.prepDescription).",
+            subtitle: "Customer items for your scheduled stops.",
             systemImage: "person.text.rectangle",
             items: shoppingVM.customerItems,
             groupTitle: { item in
@@ -484,7 +347,7 @@ extension ShoppingListView {
     private var groupedByJobSection: some View {
         groupedSection(
             title: "Job Items",
-            subtitle: "Approved job material items assigned to you for \(selectedTimeScope.prepDescription).",
+            subtitle: "Materials for your assigned jobs and scheduled job visits.",
             systemImage: "briefcase",
             items: shoppingVM.jobItems,
             groupTitle: { item in
@@ -495,19 +358,6 @@ extension ShoppingListView {
         )
     }
 
-    private var routeContextEmptyCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("No route context loaded", systemImage: "map")
-                .font(.subheadline.weight(.semibold))
-
-            Text("Route Prep works best when the selected day’s service stops are loaded. You can still use Outstanding to plan ahead.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
 }
 extension ShoppingListView {
 
@@ -606,70 +456,29 @@ extension ShoppingListView {
 }
 extension ShoppingListView {
 
-    private func startRouteContextIfNeeded() async {
-        guard providedRouteServiceStops == nil else {
-            return
-        }
+    private struct LoadKey: Equatable {
+        var companyId: String?
+        var userId: String?
+        var timeScope: ShoppingCenterTimeScope
+        var reloadCount: Int
+    }
 
-        guard let company = masterDataManager.currentCompany,
-              let user = masterDataManager.user else {
-            return
-        }
-
-        routeVM.start(
-            companyId: company.id,
-            user: user,
-            date: routeDate ?? Date()
+    private var loadKey: LoadKey {
+        LoadKey(
+            companyId: masterDataManager.currentCompany?.id,
+            userId: masterDataManager.user?.id,
+            timeScope: selectedTimeScope,
+            reloadCount: reloadCount
         )
     }
 
     private func reloadShoppingCenter() async {
-        guard let company = masterDataManager.currentCompany,
-              let user = masterDataManager.user else {
-            return
-        }
-
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            try await shoppingVM.loadRoutePrepShoppingItems(
-                companyId: company.id,
-                userId: user.id,
-                serviceStops: routeContextServiceStops,
-                timeScope: selectedTimeScope,
-                referenceDate: routeDate ?? Date()
-            )
-
-            if includeAllOutstanding || showOtherOutstandingItems {
-                try await shoppingVM.loadOutstandingShoppingItems(
-                    companyId: company.id,
-                    limit: 100,
-                    timeScope: selectedTimeScope,
-                    referenceDate: routeDate ?? Date()
-                )
-            } else {
-                // In normal technician mode, outstanding mirrors route-prep scope.
-                // This avoids a company-wide outstanding read.
-                shoppingVM.setOutstandingItemsForCurrentContext(
-                    shoppingVM.routePrepItems
-                )
-            }
-
-            if showRecentlyPurchasedItems {
-                try await shoppingVM.loadRecentlyPurchasedShoppingItems(
-                    companyId: company.id,
-                    limit: 100
-                )
-            } else {
-                shoppingVM.setRecentlyPurchasedItemsForCurrentContext(
-                    shoppingVM.routePrepItems
-                )
-            }
-        } catch {
-            print("[ShoppingListView][reloadShoppingCenter] Error")
-            print(error)
-        }
+        await shoppingVM.loadRoutePrepShoppingItems(
+            companyId: masterDataManager.currentCompany?.id,
+            userId: masterDataManager.user?.id,
+            timeScope: selectedTimeScope,
+            referenceDate: routeDate ?? Date()
+        )
     }
 }
 extension ShoppingListView {

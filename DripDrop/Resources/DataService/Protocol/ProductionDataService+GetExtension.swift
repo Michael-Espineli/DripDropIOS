@@ -7,6 +7,7 @@
 
 import Foundation
 import Firebase
+import FirebaseAuth
 import FirebaseFirestore
 import FirebaseFirestoreSwift
 import SwiftUI
@@ -81,23 +82,29 @@ extension ProductionDataService {
         return userList
     }
     func getPersonalAlertsCount(userId:String) async throws -> Int {
-        return try await personalAlertCollection(userId: userId)
-            .count.getAggregation(source: .server).count as! Int
-    }
-    func getPersonalAlerts(userId:String) async throws -> [DripDropAlert] {
-        return try await personalAlertCollection(userId: userId)
-            .getDocuments(as:DripDropAlert.self)
-    }
-    func getDripDropAlertsCount(companyId:String) async throws -> Int {
-        return try await alertCollection(companyId: companyId)
-            .count.getAggregation(source: .server).count as! Int
-    }
-    func getDripDropAlerts(companyId:String) async throws -> [DripDropAlert] {
-        return try await alertCollection(companyId: companyId)
-            .getDocuments(as:DripDropAlert.self)
+        try await getPersonalAlerts(userId: userId).count
     }
 
-    
+    func getPersonalAlerts(userId:String) async throws -> [DripDropAlert] {
+        guard Auth.auth().currentUser?.uid == userId else { throw FireBaseRead.unableToRead }
+        return try await loadAlertInbox(companyId: "")
+    }
+
+    func getDripDropAlertsCount(companyId:String) async throws -> Int {
+        try await getDripDropAlerts(companyId: companyId).count
+    }
+
+    func getDripDropAlerts(companyId:String) async throws -> [DripDropAlert] {
+        try await loadAlertInbox(companyId: companyId)
+    }
+
+    private func loadAlertInbox(companyId: String) async throws -> [DripDropAlert] {
+        let result = try await FunctionsManager.shared.technicianWorkflow("manageAlertInbox", payload: [
+            "action": "list", "companyId": companyId, "channel": "ios"
+        ])
+        guard let alerts = result["alerts"] as? [[String: Any]] else { throw FireBaseRead.unableToRead }
+        return try alerts.map { try DripDropAlert.decodeInboxRecord($0) }
+    }
 
     func getTermsTemplate(companyId:String,termsTemplateId:String) async throws -> TermsTemplate{
         return try await termsTemplateDocument(companyId: companyId, templateId: termsTemplateId)

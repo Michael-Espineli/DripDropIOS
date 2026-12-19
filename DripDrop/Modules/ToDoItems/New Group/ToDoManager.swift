@@ -340,6 +340,21 @@ extension ToDo {
         !["done", "finished", "complete", "completed", "archived"].contains(statusKey)
     }
 
+    func matchesServiceStop(_ stop: ServiceStop) -> Bool {
+        guard isOpen else { return false }
+        if let entity = relatedEntity, !entity.id.isEmpty {
+            switch entity.type.lowercased() {
+            case "servicelocation", "servicelocations":
+                return entity.id == stop.serviceLocationId
+            case "customer", "customers":
+                return entity.id == stop.customerId
+            default:
+                break
+            }
+        }
+        return !stop.customerId.isEmpty && linkedCustomerId == stop.customerId
+    }
+
     var needsAttention: Bool {
         guard isOpen else { return false }
 

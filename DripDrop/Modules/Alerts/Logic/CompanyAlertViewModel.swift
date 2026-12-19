@@ -169,6 +169,14 @@ struct DripDropAlert:Identifiable,Hashable,Codable{
         case conversationLink
     }
 
+    static func decodeInboxRecord(_ payload: [String: Any]) throws -> DripDropAlert {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let alert = try decoder.decode(Self.self, from: data)
+        return alert.taggedForNotificationSource(scope: payload["notificationScope"] as? String ?? "personal")
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedShare = (try? container.decodeIfPresent(DripDropAlertShare.self, forKey: .share))
@@ -562,21 +570,8 @@ final class CompanyAlertViewModel:ObservableObject{
     
     //Functions
     func getAlertsByCompany(companyId:String, userId:String? = nil) async throws {
-        let companyAlertRecords = try await dataService.getDripDropAlerts(companyId: companyId)
-        let companyAlerts = companyAlertRecords.map { $0.taggedForNotificationSource(scope: "company") }
-        let cleanUserId = (userId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let personalAlerts:[DripDropAlert]
-
-        if cleanUserId.isEmpty {
-            personalAlerts = []
-        } else {
-            let personalAlertRecords = try await dataService.getPersonalAlerts(userId: cleanUserId)
-            personalAlerts = personalAlertRecords.map { $0.taggedForNotificationSource(scope: "personal") }
-        }
-
-        self.alertList = DripDropAlert.mergeForDisplay(personalAlerts + companyAlerts)
-            .filter { $0.belongsToCompany(companyId) }
-            .filter { $0.isVisible(toUserId: cleanUserId) }
+        let records = try await dataService.getDripDropAlerts(companyId: companyId)
+        self.alertList = DripDropAlert.mergeForDisplay(records)
             .sorted { $0.date > $1.date }
     }
     func createAlert(companyId:String,alert:DripDropAlert) async throws {

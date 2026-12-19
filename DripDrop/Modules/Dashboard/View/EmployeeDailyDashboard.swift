@@ -55,6 +55,7 @@ struct EmployeeDailyDashboard: View {
     @State var duration: Int = 0
     @State var listOfShoppingListItems: Int = 0
     @State private var totalPurchasableShoppingListItems: Int = 0
+    @State private var shoppingBadgeTask: Task<Void, Never>?
 
     @State var idItem: IdInfo? = nil
 
@@ -256,6 +257,7 @@ struct EmployeeDailyDashboard: View {
     }
 
     private func refreshShoppingListBadge() {
+        shoppingBadgeTask?.cancel()
         guard let company = masterDataManager.currentCompany,
               let user = masterDataManager.user else {
             listOfShoppingListItems = 0
@@ -263,40 +265,29 @@ struct EmployeeDailyDashboard: View {
             return
         }
 
-        Task {
+        let date = VM.selectedDate
+        shoppingBadgeTask = Task {
             do {
-                let userShoppingItems = try await dataService.getShoppingListItemsForUserScope(
+                let snapshot = try await ShoppingListViewModel.shoppingPrepSnapshot(
+                    dataService: dataService,
                     companyId: company.id,
                     userId: user.id,
-                    limit: 150
+                    timeScope: .thisWeek,
+                    referenceDate: date
                 )
-                let weekPurchasableItems = userShoppingItems.filter { item in
-                    item.status == .needToPurchase &&
-                    item.isNeeded(in: .thisWeek, referenceDate: VM.selectedDate)
+                guard !Task.isCancelled, masterDataManager.currentCompany?.id == company.id,
+                      masterDataManager.user?.id == user.id,
+                      VM.selectedDate == date else { return }
+                listOfShoppingListItems = snapshot.items(for: .today, referenceDate: date).filter {
+                    $0.status == .needToPurchase
                 }.count
-
-                let prepKeys = ShoppingPrepKeyBuilder.keysForRoute(
-                    serviceStops: VM.serviceStopList,
-                    userId: user.id
-                )
-
-                guard !prepKeys.isEmpty else {
-                    listOfShoppingListItems = 0
-                    totalPurchasableShoppingListItems = weekPurchasableItems
-                    return
-                }
-
-                let routePrepItems = try await dataService.getShoppingListItemsForPrepKeys(
-                    companyId: company.id,
-                    prepKeys: prepKeys,
-                    needsAction: true
-                )
-
-                listOfShoppingListItems = routePrepItems.filter { item in
-                    item.status == .needToPurchase
+                totalPurchasableShoppingListItems = snapshot.items(for: .thisWeek, referenceDate: date).filter {
+                    $0.status == .needToPurchase
                 }.count
-                totalPurchasableShoppingListItems = weekPurchasableItems
             } catch {
+                guard !Task.isCancelled, masterDataManager.currentCompany?.id == company.id,
+                      masterDataManager.user?.id == user.id,
+                      VM.selectedDate == date else { return }
                 listOfShoppingListItems = 0
                 totalPurchasableShoppingListItems = 0
                 print("[EmployeeDailyDashboard][refreshShoppingListBadge] Error", error)
@@ -457,11 +448,9 @@ extension EmployeeDailyDashboard {
             NavigationLink {
                 ShoppingListView(
                     dataService: dataService,
-                    routeServiceStops: VM.serviceStopList,
                     routeDate: VM.selectedDate,
                     initialTab: listOfShoppingListItems > 0 ? .routePrep : .outstanding,
-                    initialTimeScope: listOfShoppingListItems > 0 ? .today : .thisWeek,
-                    includeAllOutstandingByDefault: false
+                    initialTimeScope: listOfShoppingListItems > 0 ? .today : .thisWeek
                 )
             } label: {
                 dashboardToolbarIcon(

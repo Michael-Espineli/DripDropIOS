@@ -17,27 +17,27 @@ final class ServiceStopInfoViewModel: ObservableObject {
 
     @Published private(set) var workOrder: Job? = nil
     @Published private(set) var customer: Customer? = nil
-    @Published private(set) var otherCompany: Company? = nil
+    @Published private(set) var location: ServiceLocation? = nil
 
     func onLoad(companyId: String, WorkOrderId: String) async throws {
         self.workOrder = try await dataService.getWorkOrderById(companyId: companyId, workOrderId: WorkOrderId)
     }
 
-    func getCustomer(companyId: String, customerId: String) async throws {
-        self.customer = try await dataService.getCustomerById(companyId: companyId, customerId: customerId)
+    func loadCustomer(companyId: String?, customerId: String) async throws {
+        customer = nil
+        guard let companyId, !customerId.isEmpty else { return }
+        let record = try await dataService.getCustomerById(companyId: companyId, customerId: customerId)
+        guard !Task.isCancelled else { return }
+        customer = record
     }
 
-    func loadCustomerContext(companyId: String?, serviceStop: ServiceStop) async throws {
-        customer = nil
-        otherCompany = nil
-
-        if serviceStop.otherCompany {
-            guard let otherCompanyId = serviceStop.mainCompanyId else { return }
-            otherCompany = try await dataService.getCompany(companyId: otherCompanyId)
-            customer = try await dataService.getCustomerById(companyId: otherCompanyId, customerId: serviceStop.customerId)
-        } else if let companyId {
-            customer = try await dataService.getCustomerById(companyId: companyId, customerId: serviceStop.customerId)
-        }
+    func loadLocationForUnnamedStop(companyId: String?, stop: ServiceStop) async {
+        location = nil
+        guard stop.customerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let companyId, !stop.serviceLocationId.isEmpty else { return }
+        let record = try? await dataService.getServiceLocationById(companyId: companyId, locationId: stop.serviceLocationId)
+        guard !Task.isCancelled else { return }
+        location = record
     }
 }
 
@@ -63,10 +63,11 @@ struct ServiceStopInfoView: View {
         routeViewModel.serviceStopList.first { $0.id == serviceStopId } ?? fallbackStop
     }
 
-    private var canOpenCustomerPage: Bool {
-        masterDataManager.role?.permissionIdList.contains(where: { permissionId in
-            permissionId == "10" || permissionId == "18"
-        }) == true
+    private var customerLinkCompanyId: String? {
+        guard let stop = serviceStop, let companyId = masterDataManager.currentCompany?.id,
+              masterDataManager.hasCompanyPermission("10") else { return nil }
+        if stop.otherCompany { return stop.mainCompanyId == companyId ? companyId : nil }
+        return stop.companyId.isEmpty || stop.companyId == companyId ? companyId : nil
     }
 
     var body: some View {
@@ -119,7 +120,7 @@ struct ServiceStopInfoView: View {
             }
         }
         .textSelection(.enabled)
-        .task(id: serviceStop?.id) {
+        .task(id: [serviceStop?.id, serviceStop?.customerId, masterDataManager.currentCompany?.id, customerLinkCompanyId]) {
             await loadLinkedRecords()
         }
     }
@@ -129,6 +130,16 @@ private extension ServiceStopInfoView {
     func loadLinkedRecords() async {
         guard let serviceStop else { return }
 
+        do {
+            try await viewModel.loadCustomer(companyId: customerLinkCompanyId, customerId: serviceStop.customerId)
+        } catch {
+            print("[ServiceStopInfoView][loadLinkedRecords] Customer error \(error)")
+        }
+
+        guard !Task.isCancelled else { return }
+        await viewModel.loadLocationForUnnamedStop(companyId: masterDataManager.currentCompany?.id, stop: serviceStop)
+
+        guard !Task.isCancelled else { return }
         if let company = masterDataManager.currentCompany, !serviceStop.jobId.isEmpty {
             do {
                 try await viewModel.onLoad(companyId: company.id, WorkOrderId: serviceStop.jobId)
@@ -136,21 +147,15 @@ private extension ServiceStopInfoView {
                 print("[ServiceStopInfoView][loadLinkedRecords] Work order error \(error)")
             }
         }
-
-        do {
-            try await viewModel.loadCustomerContext(
-                companyId: masterDataManager.currentCompany?.id,
-                serviceStop: serviceStop
-            )
-        } catch {
-            print("[ServiceStopInfoView][loadLinkedRecords] Customer error \(error)")
-        }
     }
 
     func headerCard(_ stop: ServiceStop) -> some View {
         ServiceStopInfoHero(
             icon: stop.typeImage.isEmpty ? "mappin.and.ellipse" : stop.typeImage,
-            title: stop.customerName,
+            title: stop.displayCustomerName(
+                customer: customerLinkCompanyId == nil ? nil : viewModel.customer,
+                location: viewModel.location
+            ),
             subtitle: subtitle(for: stop),
             status: stop.operationStatus.rawValue,
             statusColor: operationStatusColor(stop.operationStatus),
@@ -163,7 +168,7 @@ private extension ServiceStopInfoView {
         WorkspacePanel(title: "Links & Location", systemImage: "link") {
             customerLinkRow(stop)
 
-            if shouldShowRelatedWorkRow(for: stop) {
+            if !stop.jobId.isEmpty {
                 ServiceStopInfoDivider()
                 relatedWorkRow(stop)
             }
@@ -262,82 +267,47 @@ private extension ServiceStopInfoView {
 
     @ViewBuilder
     func customerLinkRow(_ stop: ServiceStop) -> some View {
-        if canOpenCustomerPage, let customer = viewModel.customer {
-            if UIDevice.isIPhone {
-                NavigationLink(value: Route.customer(customer: customer, dataService: dataService)) {
-                    customerActionLabel(customer)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    masterDataManager.selectedCategory = .customers
-                    masterDataManager.selectedCustomer = customer
-                    masterDataManager.selectedID = customer.id
-                    masterDataManager.columnVisibility = .all
-                } label: {
-                    customerActionLabel(customer)
-                }
-                .buttonStyle(.plain)
-            }
-        } else {
-            ServiceStopInfoLine(
-                icon: "person.crop.circle",
-                title: "Customer",
-                value: stop.customerName
-            )
-        }
-    }
-
-    func customerActionLabel(_ customer: Customer) -> some View {
-        ServiceStopActionLabel(
-            icon: "person.crop.circle",
-            title: "Customer",
-            subtitle: customerDisplayName(customer),
-            footnote: viewModel.otherCompany?.name,
-            tint: .poolBlue,
-            accessorySystemImage: "chevron.right"
-        )
-    }
-
-    @ViewBuilder
-    func relatedWorkRow(_ stop: ServiceStop) -> some View {
-        if UIDevice.isIPhone {
-            if let job = viewModel.workOrder {
-                NavigationLink(value: Route.job(job: job, dataService: dataService)) {
-                    ServiceStopActionLabel(
-                        icon: "briefcase",
-                        title: "Job",
-                        subtitle: job.internalId,
-                        footnote: nonEmpty(job.type, fallback: "Open job"),
-                        tint: .poolBlue,
-                        accessorySystemImage: "chevron.right"
-                    )
-                }
-                .buttonStyle(.plain)
-            } else if !stop.jobId.isEmpty {
-                ServiceStopInfoLine(
-                    icon: "briefcase",
-                    title: "Job ID",
-                    value: stop.jobId
-                )
-            }
-        } else {
-            Button {
-                if masterDataManager.currentCompany != nil {
-                    masterDataManager.selectedCategory = .customers
-                    masterDataManager.selectedID = stop.customerId
-                }
-            } label: {
+        if customerLinkCompanyId != nil, let customer = viewModel.customer, customer.id == stop.customerId {
+            NavigationLink(value: Route.customer(customer: customer, dataService: dataService)) {
                 ServiceStopActionLabel(
-                    icon: "sidebar.right",
-                    title: "Customer Workspace",
-                    subtitle: stop.customerName,
-                    footnote: "Open in the detail column",
+                    icon: "person.crop.circle",
+                    title: "Customer",
+                    subtitle: nonEmpty(customer.displayName, fallback: stop.displayCustomerName()),
+                    footnote: nil,
                     tint: .poolBlue,
                     accessorySystemImage: "chevron.right"
                 )
             }
             .buttonStyle(.plain)
+        } else {
+            ServiceStopInfoLine(
+                icon: "person.crop.circle",
+                title: "Customer",
+                value: stop.displayCustomerName(location: viewModel.location)
+            )
+        }
+    }
+
+    @ViewBuilder
+    func relatedWorkRow(_ stop: ServiceStop) -> some View {
+        if let job = viewModel.workOrder {
+            NavigationLink(value: Route.job(job: job, dataService: dataService)) {
+                ServiceStopActionLabel(
+                    icon: "briefcase",
+                    title: "Job",
+                    subtitle: job.internalId,
+                    footnote: nonEmpty(job.type, fallback: "Open job"),
+                    tint: .poolBlue,
+                    accessorySystemImage: "chevron.right"
+                )
+            }
+            .buttonStyle(.plain)
+        } else {
+            ServiceStopInfoLine(
+                icon: "briefcase",
+                title: "Job ID",
+                value: stop.jobId
+            )
         }
     }
 
@@ -380,20 +350,12 @@ private extension ServiceStopInfoView {
         }
     }
 
-    func shouldShowRelatedWorkRow(for stop: ServiceStop) -> Bool {
-        !UIDevice.isIPhone || viewModel.workOrder != nil || !stop.jobId.isEmpty
-    }
-
     func subtitle(for stop: ServiceStop) -> String {
         if let jobName = stop.jobName, !jobName.isEmpty {
             return jobName
         }
 
         return nonEmpty(stop.type, fallback: "Service Stop")
-    }
-
-    func customerDisplayName(_ customer: Customer) -> String {
-        nonEmpty("\(customer.firstName) \(customer.lastName)", fallback: "Customer")
     }
 
     func cityStateZip(for address: Address) -> String {

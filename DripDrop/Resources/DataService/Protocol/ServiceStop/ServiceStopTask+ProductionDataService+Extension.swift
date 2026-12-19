@@ -64,8 +64,9 @@ extension ProductionDataService {
 
     //Read
     func getServiceStopTasks(companyId:String,serviceStopId:String) async throws -> [ServiceStopTask] {
-        return try await serviceStopTaskCollection(companyId: companyId, serviceStopId: serviceStopId)
+        try await serviceStopTaskCollection(companyId: companyId, serviceStopId: serviceStopId)
             .getDocuments(as:ServiceStopTask.self)
+            .filter { $0.movedToServiceStopId == nil }
     }
     //Update
     func updateServiceStopTaskStatus(companyId:String,serviceStopId:String,taskId:String,status:JobTaskStatus) async throws {

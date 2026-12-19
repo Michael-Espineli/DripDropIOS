@@ -10,6 +10,11 @@ import FirebaseFirestore
 import FirebaseFirestoreSwift
 
 
+struct ReopenedServiceVisit: Codable, Hashable {
+    var endTime: Date?
+    var duration: Int
+}
+
 struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
     var id : String = "comp_ss_" + UUID().uuidString
     var internalId : String
@@ -29,6 +34,9 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
     var tech : String
     var techId : String
     var assignmentRevision: Int? = nil
+    var reopenedVisit: ReopenedServiceVisit? = nil
+    var followUpServiceStopId: String? = nil
+    var followUpOfServiceStopId: String? = nil
     
     var recurringServiceStopId : String //Seen
     var description : String //Seen
@@ -38,6 +46,7 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
     var type : String //Recurring Service Stop, Job, Start Up?
     var typeImage : String //
     var category: ServiceStopCategory?
+    var serviceStopTypeUseCaseRawValue: String? = nil
     
     var jobId : String //Seen
     var jobName : String? //Seen
@@ -217,6 +226,9 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
             case tech = "tech"
             case techId = "techId"
             case assignmentRevision
+            case reopenedVisit
+            case followUpServiceStopId
+            case followUpOfServiceStopId
             case recurringServiceStopId = "recurringServiceStopId"
             case description = "description"
             case serviceLocationId = "serviceLocationId"
@@ -251,6 +263,7 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
             case defaultWorkTypeIds = "legacyDefaultWorkTypeIds"
             case manualPayOverrideCents = "manualPayOverrideCents"
             case manualPayOverrideNotes = "manualPayOverrideNotes"
+            case serviceStopTypeUseCaseRawValue
             case plannedServiceStopId
             case payrollMode
             case payrollStackBehavior
@@ -280,6 +293,16 @@ struct ServiceStop:Identifiable, Codable,Equatable, Hashable{
 }
 
 extension ServiceStop {
+    func displayCustomerName(customer: Customer? = nil, location: ServiceLocation? = nil) -> String {
+        [customerName, customer?.displayName, location?.customerName, address.streetAddress]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "Customer"
+    }
+
+    var hasVisitExecution: Bool {
+        startTime != nil || endTime != nil || reopenedVisit != nil || operationStatus != .notFinished
+    }
+
     var resolvedCategory: ServiceStopCategory {
         ServiceStopCategory.inferred(
             explicitCategory: category,

@@ -624,10 +624,11 @@ extension ProductionDataService {
         serviceStopTypeFields:ServiceStopTypeFields
     ) async throws {
         let ref = serviceStopDocument(serviceStopId: serviceStop.id, companyId: companyId)
+        let scheduleChanged = !Calendar.current.isDate(serviceDate, inSameDayAs: serviceStop.serviceDate) || companyUser.userId != serviceStop.techId
+        if scheduleChanged {
+            try await moveServiceStops(companyId: companyId, serviceStops: [serviceStop], serviceDate: serviceDate, companyUser: companyUser)
+        }
         var updateData: [String: Any] = [
-            ServiceStop.CodingKeys.serviceDate.rawValue: serviceDate,
-            ServiceStop.CodingKeys.techId.rawValue: companyUser.userId,
-            ServiceStop.CodingKeys.tech.rawValue: companyUser.userName,
             ServiceStop.CodingKeys.description.rawValue: description,
             ServiceStop.CodingKeys.estimatedDuration.rawValue: estimatedDuration,
             ServiceStop.CodingKeys.typeId.rawValue: serviceStopTypeFields.typeId,
@@ -655,20 +656,6 @@ extension ProductionDataService {
         }
 
         try await ref.updateData(updateData)
-
-        _ = try? await syncActiveRouteForServiceStops(
-            companyId: companyId,
-            date: serviceStop.serviceDate,
-            techId: serviceStop.techId,
-            techName: serviceStop.tech
-        )
-
-        _ = try? await syncActiveRouteForServiceStops(
-            companyId: companyId,
-            date: serviceDate,
-            techId: companyUser.userId,
-            techName: companyUser.userName
-        )
     }
     func updateServiceStopIsInvoiced(companyId:String,serviceStopId:String,isInvoiced:Bool) async throws{
         let ref = serviceStopDocument(serviceStopId: serviceStopId, companyId: companyId)
@@ -772,40 +759,62 @@ extension ProductionDataService {
             .document(serviceStop.id)
 
         let requestId = "comp_ss_completion_" + UUID().uuidString
-        var serviceStopUpdate: [String: Any] = [
-            ServiceStop.CodingKeys.operationStatus.rawValue: ServiceStopOperationStatus.finished.rawValue,
-            ServiceStop.CodingKeys.endTime.rawValue: endTime,
-            "completionWorkStatus": "queued",
-            "completionWorkRequestId": requestId,
-            "completionWorkQueuedAt": FieldValue.serverTimestamp(),
-            "completionWorkQueuedByUserId": completedByUserId,
-            "completionWorkSendServiceReport": sendServiceReport
-        ]
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(serviceStopRef)
+                let current = snapshot.data() ?? [:]
+                guard current["techId"] as? String == serviceStop.techId,
+                      let storedServiceDate = current["serviceDate"] as? Timestamp,
+                      storedServiceDate.dateValue() == serviceStop.serviceDate,
+                      (current["assignmentRevision"] as? Int ?? 0) == (serviceStop.assignmentRevision ?? 0) else {
+                    throw NSError(domain: "ServiceStopCompletion", code: 2, userInfo: [NSLocalizedDescriptionKey: "This visit changed. Refresh it before finishing."])
+                }
+                if current["operationStatus"] as? String == ServiceStopOperationStatus.finished.rawValue { return nil }
+                let previous = current["reopenedVisit"] as? [String: Any]
+                let previousEnd = [previous?["endTime"], current["endTime"], current["completedAt"], current["finishedAt"]]
+                    .compactMap { $0 as? Timestamp }.first
+                let recordedEnd = previousEnd ?? Timestamp(date: endTime)
+                let recordedDuration = previousEnd == nil ? duration : (previous?["duration"] as? Int ?? current["duration"] as? Int ?? 0)
+                let shouldSendReport = sendServiceReport && previousEnd == nil
+                var serviceStopUpdate: [String: Any] = [
+                    ServiceStop.CodingKeys.operationStatus.rawValue: ServiceStopOperationStatus.finished.rawValue,
+                    ServiceStop.CodingKeys.endTime.rawValue: recordedEnd,
+                    "completionWorkStatus": "queued",
+                    "completionWorkRequestId": requestId,
+                    "completionWorkQueuedAt": FieldValue.serverTimestamp(),
+                    "completionWorkQueuedByUserId": completedByUserId,
+                    "completionWorkSendServiceReport": shouldSendReport
+                ]
 
-        if let duration {
-            serviceStopUpdate[ServiceStop.CodingKeys.duration.rawValue] = duration
+                if let recordedDuration {
+                    serviceStopUpdate[ServiceStop.CodingKeys.duration.rawValue] = recordedDuration
+                }
+
+                let completionWork: [String: Any] = [
+                    "id": serviceStop.id,
+                    "requestId": requestId,
+                    "companyId": companyId,
+                    "serviceStopId": serviceStop.id,
+                    "status": "queued",
+                    "queuedAt": FieldValue.serverTimestamp(),
+                    "queuedByUserId": completedByUserId,
+                    "sendServiceReport": shouldSendReport,
+                    "operationStatus": ServiceStopOperationStatus.finished.rawValue,
+                    // The queue and stop must have the same Firestore timestamp, including fractional seconds.
+                    "serviceDate": storedServiceDate,
+                    "techId": serviceStop.techId,
+                    "techName": current["tech"] as? String ?? serviceStop.tech,
+                    "attempts": 0
+                ]
+
+                transaction.updateData(serviceStopUpdate, forDocument: serviceStopRef)
+                transaction.setData(completionWork, forDocument: completionWorkRef, merge: true)
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
         }
-
-        let completionWork: [String: Any] = [
-            "id": serviceStop.id,
-            "requestId": requestId,
-            "companyId": companyId,
-            "serviceStopId": serviceStop.id,
-            "status": "queued",
-            "queuedAt": FieldValue.serverTimestamp(),
-            "queuedByUserId": completedByUserId,
-            "sendServiceReport": sendServiceReport,
-            "operationStatus": ServiceStopOperationStatus.finished.rawValue,
-            "serviceDate": serviceStop.serviceDate,
-            "techId": serviceStop.techId,
-            "techName": serviceStop.tech,
-            "attempts": 0
-        ]
-
-        let batch = db.batch()
-        batch.updateData(serviceStopUpdate, forDocument: serviceStopRef)
-        batch.setData(completionWork, forDocument: completionWorkRef, merge: true)
-        try await batch.commit()
     }
 
     private func updateFutureServiceStopEstimatedDurationsFromHistory(

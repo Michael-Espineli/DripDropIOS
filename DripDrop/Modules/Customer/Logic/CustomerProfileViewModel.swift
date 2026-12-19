@@ -429,7 +429,7 @@ final class CustomerProfileViewModel: ObservableObject {
 
     @Published var recurringServiceStops: [RecurringServiceStop] = []
     @Published var repairRequest: [RepairRequest] = []
-    @Published var jobs: [Job] = []
+    @Published private var jobs: [Job] = []
     @Published var shoppingListItems: [ShoppingListItem] = []
     @Published var serviceStops: [ServiceStop] = []
     @Published var customerNotes: [CustomerNote] = []
@@ -442,6 +442,9 @@ final class CustomerProfileViewModel: ObservableObject {
     private var recurringServiceStopsListener: ListenerRegistration?
     private var repairRequestsListener: ListenerRegistration?
     private var jobsListener: ListenerRegistration?
+    private var jobsCompanyId: String?
+    private var jobsCustomerId: String?
+    private var jobsListenerGeneration = UUID()
     private var customerNotesListener: ListenerRegistration?
     private var outstandingWorkListener: ListenerRegistration?
 
@@ -591,6 +594,13 @@ final class CustomerProfileViewModel: ObservableObject {
     }
 
     private func listenToJobs(companyId: String, customerId: String) {
+        if jobsCompanyId != companyId || jobsCustomerId != customerId {
+            jobs = []
+        }
+        jobsCompanyId = companyId
+        jobsCustomerId = customerId
+        let generation = UUID()
+        jobsListenerGeneration = generation
         let db = Firestore.firestore()
 
         jobsListener = db
@@ -606,16 +616,11 @@ final class CustomerProfileViewModel: ObservableObject {
                     return
                 }
 
-                guard let documents = snapshot?.documents else {
-                    Task { @MainActor in
-                        self.jobs = []
-                    }
-                    return
-                }
-
-                let jobs: [Job] = documents.compactMap { document in
+                let jobs: [Job] = (snapshot?.documents ?? []).compactMap { document in
                     do {
-                        return try document.data(as: Job.self)
+                        var fields = document.data()
+                        fields["id"] = document.documentID
+                        return try Firestore.Decoder().decode(Job.self, from: fields)
                     } catch {
                         print("[CustomerProfileViewModel][listenToJobs] Decode Error: \(error)")
                         return nil
@@ -623,12 +628,18 @@ final class CustomerProfileViewModel: ObservableObject {
                 }
 
                 Task { @MainActor in
+                    guard self.jobsListenerGeneration == generation else { return }
                     self.jobs = jobs
 
                     print("")
                     print("[CustomerProfileViewModel][listenToJobs] jobs: \(self.jobs.count)")
                 }
             }
+    }
+
+    func jobs(companyId: String?, customerId: String) -> [Job] {
+        guard jobsCompanyId == companyId, jobsCustomerId == customerId else { return [] }
+        return jobs
     }
 
     private func listenToCustomerNotes(companyId: String, customerId: String) {
@@ -764,13 +775,6 @@ final class CustomerProfileViewModel: ObservableObject {
 
     func reloadShoppingListItem(companyId: String, customerId: String) async throws {
         self.shoppingListItems = try await dataService.getAllShoppingListItemsByCompanyCustomer(
-            companyId: companyId,
-            customerId: customerId
-        )
-    }
-
-    func reloadJobs(companyId: String, customerId: String) async throws {
-        self.jobs = try await dataService.getAllJobsByCustomer(
             companyId: companyId,
             customerId: customerId
         )

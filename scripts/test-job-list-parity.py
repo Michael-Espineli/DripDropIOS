@@ -152,6 +152,20 @@ assert(equipmentRoundTrip.equipmentId == "filter" && equipmentRoundTrip.equipmen
 assert(equipmentRoundTrip.equipmentIds == ["filter","pump"] && equipmentRoundTrip.companyEquipmentIds == ["filter","pump"] && equipmentRoundTrip.jobIntent == "maintenance")
 assert(sparse.equipmentId == nil && sparse.equipmentIds == nil && sparse.jobIntent == nil)
 assert(sparse.jobEstimatePricing == nil)
+let invoicedJob = try decoder.decode(Job.self, from: Data(#"{"id":"web-invoiced","operationStatus":" Finished ","billingStatus":" invoiced ","invoiceType":"salesInvoice","completedAt":1780000000000,"invoiceDate":1780003600000}"#.utf8))
+assert(invoicedJob.isClosedForCustomerHistory)
+assert(invoicedJob.completedAt == Date(timeIntervalSince1970: 1780000000))
+assert(invoicedJob.invoiceDate == Date(timeIntervalSince1970: 1780003600))
+let archivedStatuses: Set<JobBillingStatus> = [.invoiced, .paid, .comped, .customerResolved]
+for job in jobs {
+    assert(job.isClosedForCustomerHistory == (job.operationStatus == .finished && archivedStatuses.contains(job.billingStatus)))
+}
+var billingFollowUp = invoicedJob
+billingFollowUp.billingStatus = .accepted
+assert(!billingFollowUp.isClosedForCustomerHistory, "A finished, unbilled job belongs in Operations")
+var scheduledJob = invoicedJob
+scheduledJob.operationStatus = .scheduled
+assert(!scheduledJob.isClosedForCustomerHistory, "An invoiced job stays in Operations until work finishes")
 let priced = try decoder.decode(Job.self, from: Data(#"{"id":"updating","jobEstimatePricing":{"mode":"updating","hourlyRateCents":15000,"capCents":60000}}"#.utf8))
 let pricingRoundTrip = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(priced))
 assert(pricingRoundTrip.jobEstimatePricing == JobEstimatePricing(mode: .updating, hourlyRateCents: 15000, capCents: 60000))
@@ -166,7 +180,7 @@ filters.adminIds = ["uid-alex"]
 filters.search = "pool"
 filters.selectMode(.billing)
 assert(filters.adminFilterActive && filters.adminIds == ["uid-alex"] && filters.search == "pool")
-print("Passed \(scenarios.count) web/iOS filter-and-sort comparisons across \(jobs.count) jobs, \(regions.count) region comparisons, decoding and mode-switch checks.")
+print("Passed \(scenarios.count) web/iOS filter-and-sort comparisons across \(jobs.count) jobs, \(regions.count) region comparisons, decoding, customer history, and mode-switch checks.")
 """
 with tempfile.TemporaryDirectory(prefix='dripdrop-job-list-') as directory:
     directory = Path(directory)

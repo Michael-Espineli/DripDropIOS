@@ -439,16 +439,17 @@ final class ServiceStopDetailViewModel:ObservableObject{
         let oldStop = stop
 
         var updatedStop = stop
-        let finishTime = Date()
+        let previousEnd = stop.reopenedVisit?.endTime ?? stop.endTime
+        let finishTime = previousEnd ?? Date()
         updatedStop.operationStatus = operationStatus
         if operationStatus == .finished {
             updatedStop.endTime = finishTime
-            if let duration = serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) {
-                updatedStop.duration = duration
-            }
+            updatedStop.duration = stop.reopenedVisit?.duration ?? (previousEnd == nil
+                ? serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) ?? 0 : stop.duration)
 
             let completionSettings = await loadCompletionSettings(companyId: companyId, stop: stop)
-            let shouldDeferServiceReport = completionSettings.sendEmailOnFinish && hasPendingServiceStopPhotoUpload
+            let sendReport = completionSettings.sendEmailOnFinish && previousEnd == nil
+            let shouldDeferServiceReport = sendReport && hasPendingServiceStopPhotoUpload
             if shouldDeferServiceReport {
                 serviceReportPendingPhotoUpload = (companyId: companyId, serviceStopId: stop.id)
             }
@@ -470,7 +471,7 @@ final class ServiceStopDetailViewModel:ObservableObject{
                 endTime: finishTime,
                 duration: updatedStop.duration,
                 completedByUserId: currentUserId,
-                sendServiceReport: completionSettings.sendEmailOnFinish && !shouldDeferServiceReport
+                sendServiceReport: sendReport && !shouldDeferServiceReport
             )
             print("Queued service stop completion work for \(stop.id)")
             return
@@ -511,16 +512,17 @@ final class ServiceStopDetailViewModel:ObservableObject{
         let oldStop = stop
 
         var updatedStop = stop
-        let finishTime = Date()
+        let previousEnd = stop.reopenedVisit?.endTime ?? stop.endTime
+        let finishTime = previousEnd ?? Date()
         updatedStop.operationStatus = operationStatus
         if operationStatus == .finished {
             updatedStop.endTime = finishTime
-            if let duration = serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) {
-                updatedStop.duration = duration
-            }
+            updatedStop.duration = stop.reopenedVisit?.duration ?? (previousEnd == nil
+                ? serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) ?? 0 : stop.duration)
 
             let completionSettings = await loadCompletionSettings(companyId: companyId, stop: stop)
-            let shouldDeferServiceReport = completionSettings.sendEmailOnFinish && hasPendingServiceStopPhotoUpload
+            let sendReport = completionSettings.sendEmailOnFinish && previousEnd == nil
+            let shouldDeferServiceReport = sendReport && hasPendingServiceStopPhotoUpload
             if shouldDeferServiceReport {
                 serviceReportPendingPhotoUpload = (companyId: companyId, serviceStopId: stop.id)
             }
@@ -542,7 +544,7 @@ final class ServiceStopDetailViewModel:ObservableObject{
                 endTime: finishTime,
                 duration: updatedStop.duration,
                 completedByUserId: currentUserId,
-                sendServiceReport: completionSettings.sendEmailOnFinish && !shouldDeferServiceReport
+                sendServiceReport: sendReport && !shouldDeferServiceReport
             )
             print("Queued service stop completion work for \(stop.id)")
             return
@@ -614,17 +616,21 @@ final class ServiceStopDetailViewModel:ObservableObject{
         operationStatus: ServiceStopOperationStatus,
         sendServiceReport: Bool = true
     ) async throws {
+        if operationStatus == .notFinished && stop.operationStatus != .skipped && (stop.operationStatus == .finished || stop.endTime != nil) {
+            _ = try await FunctionsManager.shared.changeStartedVisit(companyId: companyId, stop: stop, action: "reopenStop")
+            return
+        }
         let oldStop = stop
         let completionSettings = await loadCompletionSettings(companyId: companyId, stop: stop)
 
         var updatedStop = stop
         updatedStop.operationStatus = operationStatus
-        let finishTime = Date()
+        let previousEnd = stop.reopenedVisit?.endTime ?? stop.endTime
+        let finishTime = previousEnd ?? Date()
         if operationStatus == .finished {
             updatedStop.endTime = finishTime
-            if let duration = serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) {
-                updatedStop.duration = duration
-            }
+            updatedStop.duration = stop.reopenedVisit?.duration ?? (previousEnd == nil
+                ? serviceStopDurationMinutes(startTime: stop.startTime, endTime: finishTime) ?? 0 : stop.duration)
         }
         // 1. Update the service stop operation status in your backend.
 
@@ -633,7 +639,7 @@ final class ServiceStopDetailViewModel:ObservableObject{
         //let the function check if the service stop should be from another company
         //let the function finish the other service stop on the sender side
         if operationStatus == .finished {
-            let shouldSendServiceReport = completionSettings.sendEmailOnFinish && sendServiceReport
+            let shouldSendServiceReport = completionSettings.sendEmailOnFinish && sendServiceReport && previousEnd == nil
             let shouldDeferServiceReport = shouldSendServiceReport && hasPendingServiceStopPhotoUpload
             if shouldDeferServiceReport {
                 serviceReportPendingPhotoUpload = (companyId: companyId, serviceStopId: stop.id)

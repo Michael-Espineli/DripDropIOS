@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import FirebaseFirestore
 import FirebaseFirestoreSwift
 
@@ -1261,6 +1262,7 @@ struct OwnPaysheet: Decodable {
     struct PayLine: Decodable, Identifiable {
         let id, technicianId, title, customerName, serviceLocationAddress: String
         let completedDate: Double?
+        let statementLineDateKey, source, serviceStopTypeName: String?
         let totalAmountCents: Int
         let rateDescription, statusLabel: String
         let needsReview, isPaid: Bool
@@ -1305,8 +1307,9 @@ struct OwnPaysheet: Decodable {
         guard let millis else { return "Date not recorded" }
         return Date(timeIntervalSince1970: millis / 1000).formatted(date: .abbreviated, time: .omitted)
     }
-    static func key(_ date: Date) -> String {
+    static func key(_ date: Date, in timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = timeZone
         return formatter.string(from: date)
     }
 }
@@ -1334,6 +1337,41 @@ struct OwnPaysheet: Decodable {
             guard generation == request, !Task.isCancelled else { return }
             self.error = error.userFacingMessage; loading = false
         }
+    }
+}
+
+struct OwnPayPeriod: Hashable {
+    let start, end: String
+}
+
+struct OwnPayPeriodPicker: View {
+    let title: String
+    @Binding var period: OwnPayPeriod?
+    let loading: Bool
+    @State private var start = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
+    @State private var end = Date()
+
+    var body: some View {
+        DisclosureGroup {
+            DatePicker("From", selection: $start, in: ...Date(), displayedComponents: .date)
+            DatePicker("Through", selection: $end, in: ...Date(), displayedComponents: .date)
+            Text("Choose up to 93 days.").font(.caption).foregroundStyle(.secondary)
+            Button("View period") {
+                period = OwnPayPeriod(start: OwnPaysheet.key(start), end: OwnPaysheet.key(end))
+            }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .disabled(loading)
+            Button("Last 30 days") { period = nil }
+                .buttonStyle(WorkspaceOutlinedButtonStyle())
+                .disabled(loading)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text(period.map { "\(OwnPaysheet.day($0.start)) – \(OwnPaysheet.day($0.end))" } ?? "Last 30 days")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .modifier(WorkspacePanelSurface())
     }
 }
 
@@ -1395,6 +1433,7 @@ struct OwnPaysheetSummaryView: View {
                 }
                 Text(sheet.statement == nil ? "Live paysheet · work completed in this period" : "Saved statement").font(.caption).foregroundStyle(.secondary)
             }
+            TechnicianExcelDownload(filename: sheet.exportFilename) { sheet.exportSheets }
             if let statement = sheet.statement {
                 totalRow("Work earnings", statement.subtotalCents)
                 totalRow("Statement adjustments", statement.adjustmentCents)
@@ -1407,8 +1446,6 @@ struct OwnPaysheetSummaryView: View {
                 if showsPayTotals {
                     OwnPayTotalsView(summary: sheet.summary)
                 }
-                ForEach(sheet.earnings) { earning in totalRow(earning.label, earning.amountCents) }
-                Divider(); totalRow("Total earnings", sheet.summary.earnedCents)
                 Text("Work uses completion dates; statement adjustments use the statement’s period-ending date. Amounts awaiting review are excluded.").font(.caption).foregroundStyle(.secondary)
                 OwnOlderPayNotice(sheet: sheet)
             }
@@ -1418,6 +1455,9 @@ struct OwnPaysheetSummaryView: View {
             if let warning = sheet.detailWarning, !warning.isEmpty { Text(warning).font(.subheadline).foregroundStyle(.orange) }
             if sheet.missingCount > 0 {
                 Text("\(sheet.missingCount) saved pay items could not be found. This work breakdown is incomplete; the saved statement total is shown above.").font(.subheadline).foregroundStyle(.orange)
+            } else if let statement = sheet.statement, (sheet.detailWarning ?? "").isEmpty,
+                      sheet.summary.earnedCents != statement.subtotalCents {
+                Text("The loaded pay items do not match the saved subtotal.").font(.subheadline).foregroundStyle(.orange)
             }
         }
         .modifier(WorkspacePanelSurface())
@@ -1519,9 +1559,7 @@ struct TechnicianPaysheetView: View {
     let companyId: String
     @StateObject private var model = OwnPaysheetModel()
     @State private var section: Section = .paysheet
-    @State private var start = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
-    @State private var end = Date()
-    @State private var selectedPeriod = false
+    @State private var period: OwnPayPeriod?
     @State private var issue: OwnPayIssue?
 
     var body: some View {
@@ -1529,7 +1567,7 @@ struct TechnicianPaysheetView: View {
             VStack(alignment: .leading, spacing: 14) {
                 listHeader
                 sectionPicker
-                if section != .requests { periodPicker }
+                if section != .requests { OwnPayPeriodPicker(title: "Pay period", period: $period, loading: model.loading) }
                 if model.loading {
                     ProgressView("Loading your paysheet…")
                         .modifier(WorkspacePanelSurface())
@@ -1545,6 +1583,7 @@ struct TechnicianPaysheetView: View {
                 case .paysheet:
                     if let sheet = model.sheet {
                         OwnPaysheetSummaryView(sheet: sheet, showsPayTotals: false)
+                        OwnPayBreakdownView(sheet: sheet)
                         OwnPaysheetWorkView(sheet: sheet) { issue = $0 }
                     }
                 case .history:
@@ -1559,7 +1598,8 @@ struct TechnicianPaysheetView: View {
         .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Paysheet")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: companyId) { await load() }
+        .task(id: period) { await load() }
+        .onChange(of: period) { _, _ in section = .paysheet }
         .refreshable { await load() }
         .sheet(item: $issue) { value in
             NavigationStack {
@@ -1581,7 +1621,7 @@ struct TechnicianPaysheetView: View {
 
         return WorkspaceListHeader(
             title: "Paysheet",
-            subtitle: model.sheet?.periodLabel ?? (selectedPeriod ? "Selected pay period" : "Last 30 days"),
+            subtitle: model.sheet?.periodLabel ?? (period == nil ? "Last 30 days" : "Selected pay period"),
             systemImage: "doc.text.magnifyingglass",
             metrics: [
                 .init(title: "Earned", value: summary.map { ownPayMoney($0.earnedCents) } ?? "—", tint: .poolBlue),
@@ -1618,25 +1658,6 @@ struct TechnicianPaysheetView: View {
         (model.sheet?.lineItems ?? []) + (model.sheet?.olderItems ?? [])
     }
 
-    private var periodPicker: some View {
-        DisclosureGroup {
-            DatePicker("From", selection: $start, in: ...Date(), displayedComponents: .date)
-            DatePicker("Through", selection: $end, in: ...Date(), displayedComponents: .date)
-            Text("Choose up to 93 days. Use earlier dates to inspect previous work.").font(.caption).foregroundStyle(.secondary)
-            Button("View period") { selectedPeriod = true; section = .paysheet; Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()).disabled(model.loading)
-            Button("Last 30 days") { selectedPeriod = false; Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()).disabled(model.loading)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pay Period")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.primary)
-                Text(selectedPeriod ? "Custom dates" : "Last 30 days")
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
-            }
-        }
-        .modifier(WorkspacePanelSurface())
-    }
     private func history(_ sheet: OwnPaysheet) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             WorkspaceSectionHeading(title: "Statements & history", systemImage: "clock.arrow.circlepath")
@@ -1667,7 +1688,7 @@ struct TechnicianPaysheetView: View {
         .modifier(WorkspacePanelSurface())
     }
     @MainActor private func load() async {
-        await model.load(companyId: companyId, start: selectedPeriod ? OwnPaysheet.key(start) : nil, end: selectedPeriod ? OwnPaysheet.key(end) : nil)
+        await model.load(companyId: companyId, start: period?.start, end: period?.end)
     }
 }
 struct OwnPayStatementView: View {
@@ -1678,7 +1699,11 @@ struct OwnPayStatementView: View {
             VStack(spacing: 14) {
                 if model.loading { ProgressView("Loading statement…") }
                 if let error = model.error { Text(error).foregroundStyle(.red); Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()) }
-                if let sheet = model.sheet { OwnPaysheetSummaryView(sheet: sheet); OwnPaysheetWorkView(sheet: sheet) { issue in selectedIssue = issue } }
+                if let sheet = model.sheet {
+                    OwnPaysheetSummaryView(sheet: sheet)
+                    OwnPayBreakdownView(sheet: sheet)
+                    OwnPaysheetWorkView(sheet: sheet) { selectedIssue = $0 }
+                }
             }.padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
@@ -1703,3 +1728,198 @@ struct OwnPayStatementView: View {
 }
 
 private func ownPayMoney(_ cents: Int) -> String { (Double(cents) / 100).formatted(.currency(code: "USD")) }
+
+private struct OwnPayBreakdownRow: Identifiable {
+    let label: String
+    let itemCount: Int?
+    let cents: Int
+    var dateKey: String? = nil
+    var id: String { label }
+}
+
+private extension OwnPaysheet {
+    var confirmedLines: [PayLine] { lineItems.filter { !$0.needsReview } }
+
+    func dateKey(for millis: Double?) -> String? {
+        guard let millis else { return nil }
+        let date = Date(timeIntervalSince1970: millis / 1000)
+        return Self.key(date, in: TimeZone(identifier: timeZone) ?? .current)
+    }
+
+    func payDay(for line: PayLine) -> String {
+        if statement != nil, let key = line.statementLineDateKey, !key.isEmpty { return key }
+        return dateKey(for: line.completedDate) ?? "~"
+    }
+
+    func payType(for line: PayLine) -> String {
+        if !line.payTypeName.isEmpty { return line.payTypeName }
+        if let type = line.serviceStopTypeName, !type.isEmpty { return type }
+        if line.rateType == "hourly" { return "Hourly pay" }
+        if let source = line.source, !source.isEmpty {
+            return source.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+        }
+        return "Other pay"
+    }
+
+    var payByType: [OwnPayBreakdownRow] {
+        if statement == nil {
+            return earnings.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+                .map { OwnPayBreakdownRow(label: $0.label, itemCount: nil, cents: $0.amountCents) }
+        }
+        let groups = Dictionary(grouping: confirmedLines, by: payType(for:))
+        return groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { key in
+            let lines = groups[key, default: []]
+            return OwnPayBreakdownRow(label: key, itemCount: lines.count, cents: lines.reduce(0) { $0 + $1.totalAmountCents })
+        }
+    }
+
+    var payByDay: [OwnPayBreakdownRow] {
+        let groups = Dictionary(grouping: confirmedLines, by: payDay(for:))
+        var adjustments: [String: Int] = [:]
+        if statement == nil {
+            for saved in statements where saved.adjustmentCents != 0 && ["approved", "paid"].contains(saved.status) {
+                if let key = dateKey(for: saved.endDate), (startDateKey...endDateKey).contains(key) {
+                    adjustments[key, default: 0] += saved.adjustmentCents
+                }
+            }
+        }
+        return Set(groups.keys).union(adjustments.keys).sorted().map { key in
+            let lines = groups[key, default: []]
+            return OwnPayBreakdownRow(label: key == "~" ? "Date unavailable" : Self.day(key), itemCount: lines.count,
+                                      cents: lines.reduce(adjustments[key, default: 0]) { $0 + $1.totalAmountCents },
+                                      dateKey: key == "~" ? nil : key)
+        }
+    }
+
+    var exportFilename: String {
+        statement.map { "Pay Statement \($0.reference)" } ?? "Paysheet \(startDateKey) to \(endDateKey)"
+    }
+
+    var exportSheets: [TechnicianExcelSheet] {
+        var summaryRows: [[Any]] = [[statement?.reference ?? "Paysheet"], ["Technician", technicianName],
+                                    ["Company", companyName], ["From", startDateKey], ["Through", endDateKey], ["Currency", "USD"]]
+        if let statement {
+            summaryRows += [["Work earnings", Double(statement.subtotalCents) / 100],
+                            ["Statement adjustments", Double(statement.adjustmentCents) / 100], ["Total pay", Double(statement.totalCents) / 100],
+                            ["Status", statement.paidAt != nil || statement.status == "paid" ? "Recorded paid" : "Approved · unpaid"]]
+            if let paidAt = statement.paidAt { summaryRows.append(["Recorded paid on", Self.date(paidAt)]) }
+            if !statement.paymentReference.isEmpty { summaryRows.append(["Payment reference", statement.paymentReference]) }
+            if !statement.notes.isEmpty { summaryRows.append(["Notes", statement.notes]) }
+            if !statement.paidNotes.isEmpty { summaryRows.append(["Payment notes", statement.paidNotes]) }
+            if missingCount > 0 { summaryRows.append(["Missing pay items", missingCount]) }
+            if summary.earnedCents != statement.subtotalCents { summaryRows.append(["Breakdown", "Loaded items differ from the saved subtotal."]) }
+        } else {
+            summaryRows += [["Total earnings", Double(summary.earnedCents) / 100], ["Recorded paid", Double(summary.recordedPaidCents) / 100],
+                            ["Still owed", Double(summary.remainingCents) / 100]]
+        }
+        if summary.reviewCount > 0 { summaryRows.append(["Items that need pay review", summary.reviewCount]) }
+        if let warning = detailWarning, !warning.isEmpty { summaryRows.append(["Breakdown", warning]) }
+        let lines: [[Any]] = lineItems.map { line in
+            let key = payDay(for: line)
+            let amount: Any = line.needsReview ? "Pending" : Double(line.totalAmountCents) / 100
+            return [key == "~" ? "" : key, payType(for: line), line.title, line.customerName, line.rateDescription, amount,
+                    line.statusLabel, dateKey(for: line.paidAt) ?? "", line.paymentReference]
+        }
+        func rows(_ title: String, _ values: [OwnPayBreakdownRow]) -> [[Any]] {
+            [[title, "Pay items", "Total (USD)"]] + values.map { value in
+                let count: Any = value.itemCount.map { $0 as Any } ?? ""
+                return [value.dateKey ?? value.label, count, Double(value.cents) / 100]
+            }
+        }
+        return [TechnicianExcelSheet(name: "Summary", rows: summaryRows),
+                TechnicianExcelSheet(name: "Pay by type", rows: rows("Pay type", payByType)),
+                TechnicianExcelSheet(name: "Pay by day", rows: rows("Pay day", payByDay)),
+                TechnicianExcelSheet(name: "Pay items", rows: [["Pay day", "Pay type", "Description", "Customer", "Rate", "Amount (USD)",
+                                                                  "Status", "Paid on", "Payment reference"]] + lines)]
+    }
+}
+
+private struct OwnPayBreakdownView: View {
+    let sheet: OwnPaysheet
+
+    var body: some View {
+        breakdown("Pay by type", icon: "list.bullet", rows: sheet.payByType)
+        breakdown("Pay by day", icon: "calendar", rows: sheet.payByDay)
+    }
+
+    private func breakdown(_ title: String, icon: String, rows: [OwnPayBreakdownRow]) -> some View {
+        WorkspacePanel(title: title, systemImage: icon) {
+            if rows.isEmpty {
+                Text("No confirmed pay items to summarize.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.label).font(.subheadline)
+                        if let count = row.itemCount, count > 0 {
+                            Text("\(count) \(count == 1 ? "pay item" : "pay items")").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Text(ownPayMoney(row.cents)).font(.subheadline.bold()).monospacedDigit().fixedSize()
+                }
+                Divider()
+            }
+            if sheet.statement == nil || !rows.isEmpty {
+                HStack {
+                    Text(sheet.statement == nil ? "Total earnings" : "Pay items subtotal")
+                    Spacer(minLength: 12)
+                    Text(ownPayMoney(rows.reduce(0) { $0 + $1.cents })).monospacedDigit().fixedSize()
+                }
+                .font(.subheadline.bold())
+            }
+        }
+    }
+}
+
+struct TechnicianExcelSheet {
+    let name: String
+    let rows: [[Any]]
+}
+
+struct TechnicianExcelDownload: View {
+    let filename: String
+    let sheets: () -> [TechnicianExcelSheet]
+    @State private var document: Workbook?
+    @State private var exporting = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Button { prepare() } label: { Label("Download Excel", systemImage: "square.and.arrow.down") }
+            .buttonStyle(WorkspaceOutlinedButtonStyle())
+            .fileExporter(isPresented: $exporting, document: document, contentType: Workbook.type,
+                          defaultFilename: filename.replacingOccurrences(of: "/", with: "-")) { result in
+                document = nil
+                if case .failure(let error) = result { errorMessage = error.userFacingMessage }
+            }
+        if let errorMessage {
+            Text(errorMessage).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private func prepare() {
+        errorMessage = nil
+        do {
+            let payload = sheets().map { ["name": $0.name, "rows": $0.rows] as [String: Any] }
+            let base64 = try BooksEngine().call("workbookJSON", arguments: [BooksEngine.json(payload)])
+            guard let data = Data(base64Encoded: base64) else { throw CocoaError(.fileWriteUnknown) }
+            document = Workbook(data: data)
+            exporting = true
+        } catch {
+            errorMessage = "Could not create the Excel file. " + error.userFacingMessage
+        }
+    }
+
+    private struct Workbook: FileDocument {
+        static let type = UTType(filenameExtension: "xlsx") ?? UTType(importedAs: "org.openxmlformats.spreadsheetml.sheet")
+        static var readableContentTypes: [UTType] { [type] }
+        let data: Data
+
+        init(data: Data) { self.data = data }
+        init(configuration: ReadConfiguration) throws {
+            guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+            self.data = data
+        }
+        func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+    }
+}

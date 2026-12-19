@@ -2907,8 +2907,8 @@ struct CompanyLeadSummary: Identifiable {
     let createdAt: Date?
     let dateCompleted: Date?
     
-    init(document: QueryDocumentSnapshot) {
-        let data = document.data()
+    init(document: DocumentSnapshot) {
+        let data = document.data() ?? [:]
         let address = data["serviceLocationAddress"] as? [String: Any]
         
         id = document.documentID

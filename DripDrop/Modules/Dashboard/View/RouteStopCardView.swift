@@ -765,7 +765,8 @@ extension RouteStopCardView {
 
     // ✅ NO ViewModifier parameter
     private func navButton() -> some View {
-        Group {
+        let customerName = stop.displayCustomerName(customer: VM.customer, location: VM.serviceLocation)
+        return Group {
             if UIDevice.isIPhone {
                 NavigationLink(
                     value: Route.dailyDisplayStop(
@@ -773,7 +774,7 @@ extension RouteStopCardView {
                         serviceStop: stop
                     )
                 ) {
-                    Text(stop.customerName)
+                    Text(customerName)
                         .lineLimit(2)
                 }
             } else {
@@ -781,7 +782,7 @@ extension RouteStopCardView {
                     masterDataManager.selectedServiceStops = nil
                     masterDataManager.selectedServiceStops = stop
                 } label: {
-                    Text(stop.customerName)
+                    Text(customerName)
                         .lineLimit(2)
                 }
             }

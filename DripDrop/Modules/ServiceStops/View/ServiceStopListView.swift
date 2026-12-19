@@ -97,7 +97,9 @@ extension ServiceStopListView {
                 Button { showAddNew.toggle() } label: {
                     ListActionIcon(.add, title: "Add Service Stop")
                 }
-                .sheet(isPresented: $showAddNew) {
+                .sheet(isPresented: $showAddNew, onDismiss: {
+                    Task { await reloadFilteredStops() }
+                }) {
                     AddNewServiceStop(dataService: dataService)
                 }
 
@@ -176,7 +178,9 @@ extension ServiceStopListView {
     }
 
     var list: some View {
-        ScrollView {
+        let cardBackground = AnyShapeStyle(WorkspaceRaisedCardBackground())
+
+        return ScrollView {
             if serviceStops.isEmpty {
                 Button {
                     showAddNew.toggle()
@@ -189,14 +193,18 @@ extension ServiceStopListView {
                     ForEach(serviceStops) { serviceStop in
                         if UIDevice.isIPhone {
                             NavigationLink(value: Route.serviceStop(serviceStop: serviceStop, dataService: dataService)) {
-                                ServiceStopCardViewSmall(serviceStop: serviceStop, showsDisclosureIndicator: true)
+                                ServiceStopCardViewSmall(
+                                    serviceStop: serviceStop,
+                                    showsDisclosureIndicator: true,
+                                    cardBackground: cardBackground
+                                )
                             }
                         } else {
                             Button {
                                 masterDataManager.selectedID = serviceStop.id
                                 masterDataManager.selectedServiceStops = serviceStop
                             } label: {
-                                ServiceStopCardViewLarge(serviceStop: serviceStop)
+                                ServiceStopCardViewLarge(serviceStop: serviceStop, cardBackground: cardBackground)
                             }
                         }
                     }

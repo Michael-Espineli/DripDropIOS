@@ -139,11 +139,13 @@ struct Job: Identifiable, Codable, Hashable{
     var equipmentId: String? = nil
     var equipmentName: String? = nil
     var equipmentIds: [String]? = nil
+    var companyEquipmentId: String? = nil
     var companyEquipmentIds: [String]? = nil
     var jobIntent: String? = nil
     var jobEstimatePricing: JobEstimatePricing? = nil
     var salesAgreementId: String? = nil
     var salesEstimateAgreementId: String? = nil
+    var completedAt: Date? = nil
 
     var cost: Int {
         laborCost // + installationPartsCost + auxiliaryPartsCost
@@ -170,6 +172,10 @@ struct Job: Identifiable, Codable, Hashable{
 }
 
 extension Job {
+    var isClosedForCustomerHistory: Bool {
+        operationStatus == .finished && [.invoiced, .paid, .comped, .customerResolved].contains(billingStatus)
+    }
+
     var activatesShoppingListMaterials: Bool {
         if dateEstimateAccepted != nil {
             return true
@@ -253,11 +259,13 @@ extension Job {
         equipmentId = try? container.decodeIfPresent(String.self, forKey: .equipmentId)
         equipmentName = try? container.decodeIfPresent(String.self, forKey: .equipmentName)
         equipmentIds = try? container.decodeIfPresent([String].self, forKey: .equipmentIds)
+        companyEquipmentId = try? container.decodeIfPresent(String.self, forKey: .companyEquipmentId)
         companyEquipmentIds = try? container.decodeIfPresent([String].self, forKey: .companyEquipmentIds)
         jobIntent = try? container.decodeIfPresent(String.self, forKey: .jobIntent)
         jobEstimatePricing = try? container.decodeIfPresent(JobEstimatePricing.self, forKey: .jobEstimatePricing)
         salesAgreementId = try? container.decodeIfPresent(String.self, forKey: .salesAgreementId)
         salesEstimateAgreementId = try? container.decodeIfPresent(String.self, forKey: .salesEstimateAgreementId)
+        completedAt = container.jobDate(.completedAt)
     }
 }
 

@@ -10,14 +10,16 @@ import SwiftUI
 struct ServiceStopCardViewSmall: View {
     let serviceStop: ServiceStop
     var showsDisclosureIndicator = false
+    var cardBackground: AnyShapeStyle? = nil
 
     var body: some View {
         WorkspaceStatusCard(
-            title: serviceStop.customerName,
+            title: serviceStop.displayCustomerName(),
             systemImage: serviceStop.typeImage,
             status: status.title,
             tone: status.tone,
-            showsDisclosureIndicator: showsDisclosureIndicator
+            showsDisclosureIndicator: showsDisclosureIndicator,
+            cardBackground: cardBackground
         ) {
             Text(fullDateAndDay(date: serviceStop.serviceDate))
             Text("Tech: \(serviceStop.tech)")

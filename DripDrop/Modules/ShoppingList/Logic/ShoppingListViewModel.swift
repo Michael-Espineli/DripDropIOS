@@ -18,8 +18,11 @@ final class ShoppingListViewModel:ObservableObject{
     init(dataService:any ProductionDataServiceProtocol){
         self.dataService = dataService
     }
+    @Published private(set) var isLoading = false
+    @Published private(set) var loadFailed = false
+    private var loadId: UUID?
+
     @Published private(set) var routePrepItems: [ShoppingListItem] = []
-    @Published private(set) var outstandingItems: [ShoppingListItem] = []
     @Published private(set) var myItems: [ShoppingListItem] = []
     @Published private(set) var jobItems: [ShoppingListItem] = []
     @Published private(set) var customerItems: [ShoppingListItem] = []
@@ -36,10 +39,7 @@ final class ShoppingListViewModel:ObservableObject{
     
     @Published private(set) var companyUsers:[CompanyUser] = []
     
-    @Published private(set) var routeCustomerItems: [ShoppingListItem] = []
-    @Published private(set) var routeJobItems: [ShoppingListItem] = []
     @Published private(set) var purchasedButNotInstalledItems: [ShoppingListItem] = []
-    @Published private(set) var recentlyPurchasedItems: [ShoppingListItem] = []
     
     //Create
     func addNewShoppingListItemWithValidation(
@@ -131,98 +131,83 @@ final class ShoppingListViewModel:ObservableObject{
     )
 }
     //Read
-    func loadRoutePrepShoppingItems(
+    static func shoppingPrepSnapshot(
+        dataService: any ProductionDataServiceProtocol,
         companyId: String,
         userId: String,
-        serviceStops: [ServiceStop],
-        timeScope: ShoppingCenterTimeScope = .thisWeek,
-        referenceDate: Date = Date()
-    ) async throws {
-        let prepKeys = ShoppingPrepKeyBuilder.keysForRoute(
-            serviceStops: serviceStops,
-            userId: userId
+        timeScope: ShoppingCenterTimeScope,
+        referenceDate: Date
+    ) async throws -> ShoppingPrepSnapshot {
+        let dates = timeScope.routeDates(referenceDate: referenceDate)
+        async let scopedVisits = dataService.getShoppingPrepVisits(
+            companyId: companyId, userId: userId, dates: dates
         )
-        let prepContext = ShoppingRoutePrepContext(serviceStops: serviceStops)
-
-        let prepKeyItems = try await dataService.getShoppingListItemsForPrepKeys(
-            companyId: companyId,
-            prepKeys: prepKeys,
-            needsAction: true
+        async let assignedJobs = dataService.getShoppingAssignedJobIds(companyId: companyId, userId: userId)
+        async let userItems = dataService.getShoppingListItemsForUserScope(
+            companyId: companyId, userId: userId, limit: 150
         )
-        let userScopeItems = try await dataService.getShoppingListItemsForUserScope(
-            companyId: companyId,
-            userId: userId,
-            limit: 150
+        async let legacyUserItems = dataService.getAllShoppingListItemsByUser(companyId: companyId, userId: userId)
+
+        let visits = try await scopedVisits
+        let assignedJobIds = try await assignedJobs
+        try Task.checkCancellation()
+        let prepKeys = Set(ShoppingRoutePrepContext(visits: visits).prepKeys)
+            .union(assignedJobIds.map(ShoppingPrepKeyBuilder.job))
+            .union([ShoppingPrepKeyBuilder.user(userId)])
+        let prepItems = try await dataService.getShoppingListItemsForRoutePrep(
+            companyId: companyId, prepKeys: prepKeys.sorted()
         )
-        let legacyUserItems = try await dataService.getAllShoppingListItemsByUser(
-            companyId: companyId,
-            userId: userId
+        let candidates = try await (prepItems + userItems + legacyUserItems).dedupedById()
+        return ShoppingPrepSnapshot(
+            visits: visits, candidates: candidates, userId: userId, assignedJobIds: assignedJobIds
         )
-        let items = uniqueShoppingItems(prepKeyItems + userScopeItems + legacyUserItems)
-            .filter { item in
-                item.isOutstandingShoppingAction &&
-                item.isNeeded(
-                    in: timeScope,
-                    referenceDate: referenceDate,
-                    routeContext: prepContext
-                )
-            }
-            .sortedForShoppingPrep()
-
-        self.routePrepItems = items
-
-        self.myItems = items.filter { item in
-            item.isAssociatedWithShoppingUser(userId)
-        }
-
-        self.jobItems = items.filter { item in
-            item.category == .job
-        }
-
-        self.customerItems = items.filter { item in
-            item.category == .customer
-        }
-
-        self.outstandingItems = items
-
-        self.purchasedButNotInstalledItems = purchasedItemsSortedByRecency(from: items)
-        self.recentlyPurchasedItems = purchasedItemsSortedByRecency(from: items)
-    }
-    
-    
-    func loadOutstandingShoppingItems(
-        companyId: String,
-        limit: Int = 100,
-        timeScope: ShoppingCenterTimeScope = .all,
-        referenceDate: Date = Date()
-    ) async throws {
-        let items = try await dataService.getOutstandingShoppingListItemsPage(
-            companyId: companyId,
-            limit: limit
-        )
-        .filter { item in
-            item.isNeeded(in: timeScope, referenceDate: referenceDate)
-        }
-        .sortedForShoppingPrep()
-
-        self.outstandingItems = items
-
-        self.purchasedButNotInstalledItems = purchasedItemsSortedByRecency(from: items)
-        self.recentlyPurchasedItems = purchasedItemsSortedByRecency(from: items)
     }
 
-    func loadRecentlyPurchasedShoppingItems(
-        companyId: String,
-        limit: Int = 100
-    ) async throws {
-        let items = try await dataService.getOutstandingShoppingListItemsPage(
-            companyId: companyId,
-            limit: limit
-        )
+    func loadRoutePrepShoppingItems(
+        companyId: String?,
+        userId: String?,
+        timeScope: ShoppingCenterTimeScope,
+        referenceDate: Date
+    ) async {
+        let requestId = UUID()
+        loadId = requestId
+        loadFailed = false
+        defer {
+            if loadId == requestId { isLoading = false }
+        }
 
-        self.recentlyPurchasedItems = purchasedItemsSortedByRecency(from: items)
+        guard let companyId, let userId else {
+            updatePrepItems([], userId: "")
+            return
+        }
+
+        isLoading = true
+        do {
+            let snapshot = try await Self.shoppingPrepSnapshot(
+                dataService: dataService,
+                companyId: companyId,
+                userId: userId,
+                timeScope: timeScope,
+                referenceDate: referenceDate
+            )
+            guard !Task.isCancelled, loadId == requestId else { return }
+            updatePrepItems(snapshot.items(for: timeScope, referenceDate: referenceDate), userId: userId)
+        } catch {
+            guard !Task.isCancelled, loadId == requestId else { return }
+            updatePrepItems([], userId: userId)
+            loadFailed = true
+            print("[ShoppingListViewModel] Failed to load shopping prep", error)
+        }
     }
-    
+
+    private func updatePrepItems(_ items: [ShoppingListItem], userId: String) {
+        routePrepItems = items
+        myItems = items.filter { $0.isAssociatedWithShoppingUser(userId) }
+        jobItems = items.filter { $0.category == .job }
+        customerItems = items.filter { $0.category == .customer }
+        purchasedButNotInstalledItems = purchasedItemsSortedByRecency(from: items)
+    }
+
     func getSpecificShoppingListItem(companyId: String, shoppingListItemId: String) async throws {
         self.shoppingListItem = try await dataService.getSpecificShoppingListItem(companyId: companyId, shoppingListItemId: shoppingListItemId)
     }
@@ -286,17 +271,6 @@ final class ShoppingListViewModel:ObservableObject{
     func deleteShoppingListItem(companyId:String,shoppingListItemId:String) async throws {
         try await dataService.deleteShoppingListItem(companyId: companyId, shoppingListItemId: shoppingListItemId)
     }
-    //Setters for private Functions
-    func setOutstandingItemsForCurrentContext(_ items: [ShoppingListItem]) {
-        self.outstandingItems = items
-            .filter { $0.isOutstandingShoppingAction }
-            .sortedForShoppingPrep()
-    }
-
-    func setRecentlyPurchasedItemsForCurrentContext(_ items: [ShoppingListItem]) {
-        self.recentlyPurchasedItems = purchasedItemsSortedByRecency(from: items)
-    }
-
     private func purchasedItemsSortedByRecency(from items: [ShoppingListItem]) -> [ShoppingListItem] {
         items
             .filter { item in
@@ -363,118 +337,4 @@ final class ShoppingListViewModel:ObservableObject{
             needsAction: status.needsShoppingAction
         )
     }
-}
-
-//MARK: Helper Functions
-extension ShoppingListViewModel {
-    /*
-    func loadShoppingCenter(
-        companyId: String,
-        userId: String,
-        routeServiceStops: [ServiceStop],
-        includeAllOutstanding: Bool = false
-    ) async throws {
-        let allItems = try await dataService.getAllShoppingListItemsByCompany(companyId: companyId)
-
-        self.allShoppingItems = allItems
-
-        let prepContext = ShoppingRoutePrepContext(serviceStops: routeServiceStops)
-
-        self.myItems = allItems.filter { item in
-            item.category == .personal &&
-            item.userId == userId &&
-            item.isOutstandingShoppingAction
-        }
-
-        self.routeCustomerItems = allItems.filter { item in
-            item.category == .customer &&
-            item.isOutstandingShoppingAction &&
-            item.matchesRoutePrepContext(prepContext)
-        }
-
-        self.routeJobItems = allItems.filter { item in
-            item.category == .job &&
-            item.isOutstandingShoppingAction &&
-            item.matchesRoutePrepContext(prepContext)
-        }
-
-        self.routePrepItems = uniqueShoppingItems(
-            myItems + routeCustomerItems + routeJobItems
-        )
-
-        self.outstandingItems = allItems.filter { item in
-            item.isOutstandingShoppingAction &&
-            (
-                includeAllOutstanding ||
-                item.purchaserId == userId ||
-                item.userId == userId ||
-                item.matchesRoutePrepContext(prepContext)
-            )
-        }
-
-        self.purchasedButNotInstalledItems = allItems.filter { item in
-            item.status.rawValue.localizedCaseInsensitiveContains("Purchased")
-        }
-    }
-     */
-}
-private extension ShoppingListItem {
-    func matchesRoutePrepContext(_ context: ShoppingRoutePrepContext) -> Bool {
-        if let serviceStopId,
-           !serviceStopId.isEmpty,
-           context.serviceStopIds.contains(serviceStopId) {
-            return true
-        }
-
-        if let serviceStopInternalId,
-           !serviceStopInternalId.isEmpty,
-           context.serviceStopInternalIds.contains(serviceStopInternalId) {
-            return true
-        }
-
-        if let serviceLocationId,
-           !serviceLocationId.isEmpty,
-           context.serviceLocationIds.contains(serviceLocationId) {
-            return true
-        }
-
-        if let customerId,
-           !customerId.isEmpty,
-           context.customerIds.contains(customerId) {
-            return true
-        }
-
-        if let jobId,
-           !jobId.isEmpty,
-           context.jobIds.contains(jobId) {
-            return true
-        }
-
-        return false
-    }
-
-    func isNeeded(
-        in scope: ShoppingCenterTimeScope,
-        referenceDate: Date,
-        routeContext: ShoppingRoutePrepContext
-    ) -> Bool {
-        if scope == .today && matchesRoutePrepContext(routeContext) {
-            return true
-        }
-
-        return isNeeded(in: scope, referenceDate: referenceDate)
-    }
-}
-private func uniqueShoppingItems(_ items: [ShoppingListItem]) -> [ShoppingListItem] {
-    var seen: Set<String> = []
-    var result: [ShoppingListItem] = []
-
-    for item in items {
-        if !seen.contains(item.id) {
-            seen.insert(item.id)
-            result.append(item)
-        }
-    }
-
-    return result
 }

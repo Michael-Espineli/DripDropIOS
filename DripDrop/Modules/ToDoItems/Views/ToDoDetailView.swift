@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import FirebaseFirestore
 
 struct ToDoDetailView: View {
     @EnvironmentObject var masterDataManager: MasterDataManager
@@ -15,9 +16,11 @@ struct ToDoDetailView: View {
 
     @StateObject var toDoVM : ToDoViewModel
     private let todoId: String?
+    private let dataService: any ProductionDataServiceProtocol
     
     init(dataService:any ProductionDataServiceProtocol, todoId: String? = nil){
         self.todoId = todoId
+        self.dataService = dataService
         _toDoVM = StateObject(wrappedValue: ToDoViewModel(dataService: dataService))
     }
     
@@ -261,6 +264,15 @@ private extension ToDoDetailView {
                     title: "Linked record",
                     value: "\(relatedEntity.type): \(relatedEntity.label.isEmpty ? relatedEntity.id : relatedEntity.label)"
                 )
+                if !relatedEntity.id.isEmpty, let companyId = masterDataManager.currentCompany?.id,
+                   (relatedEntity.type == "job" && masterDataManager.hasCompanyPermission("20"))
+                    || (relatedEntity.type == "lead" && masterDataManager.hasCompanyPermission("610")) {
+                    NavigationLink {
+                        ToDoLinkedRecordView(record: relatedEntity, companyId: companyId, dataService: dataService)
+                    } label: {
+                        Label(relatedEntity.type == "job" ? "Open Job" : "Open Lead", systemImage: "arrow.up.right")
+                    }
+                }
             }
         }
     }
@@ -479,6 +491,48 @@ private extension ToDoDetailView {
             return .emerald
         case .none:
             return .slate
+        }
+    }
+}
+
+private struct ToDoLinkedRecordView: View {
+    let record: ToDoRelatedEntity
+    let companyId: String
+    let dataService: any ProductionDataServiceProtocol
+
+    @State private var job: Job?
+    @State private var lead: CompanyLeadSummary?
+    @State private var unavailable = false
+
+    var body: some View {
+        Group {
+            if let job {
+                JobDetailView(job: job, dataService: dataService)
+            } else if let lead {
+                CompanyLeadDetailView(dataService: dataService, lead: lead)
+            } else if unavailable {
+                ContentUnavailableView("Linked record unavailable", systemImage: "link")
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do {
+                if record.type == "job" {
+                    job = try await dataService.getWorkOrderById(companyId: companyId, workOrderId: record.id)
+                } else {
+                    let snapshot = try await Firestore.firestore().collection("homeownerServiceRequests")
+                        .document(record.id).getDocument(source: .server)
+                    let result = CompanyLeadSummary(document: snapshot)
+                    if snapshot.exists && result.companyId == companyId {
+                        lead = result
+                    } else {
+                        unavailable = true
+                    }
+                }
+            } catch {
+                unavailable = true
+            }
         }
     }
 }

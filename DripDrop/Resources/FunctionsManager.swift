@@ -238,7 +238,24 @@ final class FunctionsManager {
 
     // MARK: updateServiceStopPermanently
     func moveServiceStops(companyId: String, stops: [ServiceStop], serviceDate: Date, techId: String) async throws {
-        var payload = RouteMovePayload.make(companyId: companyId, stops: stops, serviceDate: serviceDate, techId: techId)
+        _ = try await manageRouteVisit(RouteMovePayload.make(companyId: companyId, stops: stops, serviceDate: serviceDate, techId: techId))
+    }
+
+    func changeStartedVisit(companyId: String, stop: ServiceStop, action: String, serviceDate: Date? = nil,
+                            techId: String? = nil, reason: String? = nil, endTime: Date? = nil) async throws -> [String: Any] {
+        var payload = RouteMovePayload.make(companyId: companyId, stops: [stop], serviceDate: serviceDate ?? stop.serviceDate, techId: techId ?? stop.techId)
+        payload["action"] = action
+        if var selection = payload["stops"] as? [[String: Any]], !selection.isEmpty {
+            selection[0]["assignmentRevision"] = stop.assignmentRevision ?? 0
+            payload["stops"] = selection
+        }
+        if let reason { payload["reason"] = reason }
+        if let endTime { payload["endTimeMillis"] = (endTime.timeIntervalSince1970 * 1000).rounded(.towardZero) }
+        return try await manageRouteVisit(payload)
+    }
+
+    private func manageRouteVisit(_ request: [String: Any]) async throws -> [String: Any] {
+        var payload = request
         let key = (auth.currentUser?.uid ?? "") + (try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]).base64EncodedString())
         payload["requestId"] = await routeMoveRequests.requestId(for: key)
         let data = try await technicianWorkflow("manageRouteWork", payload: payload)
@@ -246,6 +263,7 @@ final class FunctionsManager {
             throw NSError(domain: "RouteMove", code: -1, userInfo: [NSLocalizedDescriptionKey: data["error"] as? String ?? "The move was not confirmed."])
         }
         await routeMoveRequests.finished(key)
+        return data
     }
 
     func updateServiceStopPermanently(companyId:String,serviceStopList:[ServiceStop],newTech:CompanyUser,newDay:DaysOfWeek) async throws {

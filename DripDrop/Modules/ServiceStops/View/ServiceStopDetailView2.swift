@@ -50,7 +50,6 @@ struct ServiceStopDetailView2: View {
         equipmentMeasurements: []
     )
     @State var dropDropImages:[DripDropImage] = []
-    @State var title:String = ""
 
  
 //Recap Variables
@@ -87,7 +86,7 @@ struct ServiceStopDetailView2: View {
     }
 
     private var isFinishingOrSkippingStop: Bool {
-        statusActionInProgress == .finished || statusActionInProgress == .skipped
+        statusActionInProgress != nil
     }
 
     private var currentContinuationGate: ServiceStopContinuationGate? {
@@ -117,10 +116,7 @@ struct ServiceStopDetailView2: View {
     }
 
     private var unresolvedFieldCustomerNotesCount: Int {
-        customerNotes.filter {
-            $0.isVisibleFromFieldStop &&
-            !($0.resolved ?? false)
-        }.count
+        customerNotes.filter { !($0.resolved ?? false) }.count
     }
 
     private var customerNotesSeenStorageKey: String? {
@@ -149,6 +145,9 @@ struct ServiceStopDetailView2: View {
                             .padding(.bottom, 8)
                     }
 
+                    ServiceStopToDoSection(dataService: dataService, stop: stop)
+                        .padding(.horizontal, 12)
+
                     TabView(selection: $selectedTab) {
                         categoryTabs(for: stop)
                      }
@@ -164,7 +163,7 @@ struct ServiceStopDetailView2: View {
             }
         
         }
-        .navigationTitle(title)
+        .navigationTitle(serviceStop?.displayCustomerName(location: VM.location) ?? "Service Stop")
         .navigationBarBackButtonHidden(isFinishingOrSkippingStop)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -179,6 +178,7 @@ struct ServiceStopDetailView2: View {
                 ServiceStopInfoView(dataService: dataService, serviceStopId: serviceStopId, initialStop: serviceStop)
                     .navigationTitle("Service Stop Info")
                     .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(for: Route.self) { $0 }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") {
@@ -225,14 +225,12 @@ struct ServiceStopDetailView2: View {
             if let stop = serviceStop {
                 opStatus = stop.operationStatus
                 selectedTab = defaultTab(for: stop)
-                title = stop.customerName
                 serviceNotes = stop.serviceNotes ?? ""
                 lastSavedServiceNotes = stop.serviceNotes ?? ""
             }
         })
         .task(id: serviceStop?.id) {
             if let company = masterDataManager.currentCompany, let user = masterDataManager.user, let serviceStop {
-                title = serviceStop.customerName
                 serviceNotes = serviceStop.serviceNotes ?? ""
                 lastSavedServiceNotes = serviceStop.serviceNotes ?? ""
                 do {
@@ -421,7 +419,7 @@ struct ServiceStopDetailView2: View {
                 }
             }
         }
-        .accessibilityLabel("\(unresolvedFieldCustomerNotesCount) unresolved customer notes")
+        .accessibilityLabel("\(unresolvedFieldCustomerNotesCount) unresolved field notes")
         .disabled(isFinishingOrSkippingStop)
     }
 
@@ -452,22 +450,38 @@ struct ServiceStopDetailView2: View {
             return
         }
 
+        guard !isLoadingCustomerNotes else { return }
         isLoadingCustomerNotes = true
+        defer { isLoadingCustomerNotes = false }
         customerNotesErrorMessage = nil
 
         do {
-            customerNotes = try await dataService.getCustomerNotes(
+            let limit = 20
+            var page = try await dataService.getCustomerNotesPage(
                 companyId: companyId,
                 customerId: serviceStop.customerId,
                 visibleFromFieldOnly: true,
-                limit: 20
+                limit: limit
             )
+            var fieldNotes = page.notes.filter { $0.displayAudience == .field }
+            while fieldNotes.count < limit, let cursor = page.lastDocument {
+                try Task.checkCancellation()
+                page = try await dataService.getCustomerNotesPage(
+                    companyId: companyId,
+                    customerId: serviceStop.customerId,
+                    visibleFromFieldOnly: true,
+                    limit: limit,
+                    lastDocument: cursor
+                )
+                fieldNotes.append(contentsOf: page.notes.filter { $0.displayAudience == .field })
+            }
+            try Task.checkCancellation()
+            customerNotes = Array(fieldNotes.prefix(limit))
         } catch {
-            customerNotesErrorMessage = "Unable to load customer notes."
+            guard !Task.isCancelled else { return }
+            customerNotesErrorMessage = "Unable to load field notes."
             print("[ServiceStopDetailView2][loadCustomerNotes] Error: \(error)")
         }
-
-        isLoadingCustomerNotes = false
     }
 
     @MainActor
@@ -1524,6 +1538,68 @@ struct JobStopMaterialsSheet: View {
             await load()
         } catch {
             message = error.userFacingMessage
+        }
+    }
+}
+
+struct ServiceStopToDoSection: View {
+    @EnvironmentObject private var masterDataManager: MasterDataManager
+
+    let dataService: any ProductionDataServiceProtocol
+    let stop: ServiceStop
+
+    @State private var todos: [ToDo] = []
+    @State private var loadError = false
+
+    private var companyId: String? {
+        guard stop.endTime == nil, stop.operationStatus == .notFinished,
+              masterDataManager.hasCompanyPermission("312"),
+              masterDataManager.isFeatureEnabled(.todoList) else { return nil }
+        return masterDataManager.currentCompany?.id
+    }
+
+    private var identity: [String] {
+        [companyId ?? "", masterDataManager.user?.id ?? "", stop.id, stop.customerId, stop.serviceLocationId]
+    }
+
+    var body: some View {
+        Group {
+            if let companyId, !todos.isEmpty || loadError {
+                DisclosureGroup {
+                    ForEach(todos) { todo in
+                        NavigationLink(value: Route.todoItemDetail(todoId: todo.id, dataService: dataService)) {
+                            Label(todo.title, systemImage: "checklist")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                        }
+                    }
+                    if loadError {
+                        Text("Could not load follow-up to-dos.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Text("Follow-up To-Dos (\(todos.count))")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(12)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .id(companyId)
+            }
+        }
+        .task(id: identity) {
+            todos = []
+            loadError = false
+            guard let companyId else { return }
+            do {
+                for try await workspace in try await ToDoManager.watchWorkspace(companyId: companyId) {
+                    guard !Task.isCancelled else { return }
+                    todos = workspace.todos.filter { $0.matchesServiceStop(stop) }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                loadError = true
+            }
         }
     }
 }
@@ -5642,22 +5718,14 @@ private struct ServiceStopCustomerNotesSheet: View {
     let onRefresh: () async -> Void
 
     @State private var newNote = ""
-    @State private var selectedAudience: CustomerNoteAudience = .field
     @State private var newNoteResolved = false
     @State private var isAddingNote = false
     @State private var resolvingNoteIds: Set<String> = []
     @State private var addMessage: String? = nil
     @FocusState private var isNoteFocused: Bool
 
-    private var fieldAudiences: [CustomerNoteAudience] {
-        [.field, .all]
-    }
-
     private var openNotesCount: Int {
-        notes.filter {
-            $0.isVisibleFromFieldStop &&
-            !($0.resolved ?? false)
-        }.count
+        notes.filter { !($0.resolved ?? false) }.count
     }
 
     private var authorName: String {
@@ -5695,7 +5763,7 @@ private struct ServiceStopCustomerNotesSheet: View {
                     .padding(.bottom, 24)
                 }
             }
-            .navigationTitle("Customer Notes")
+            .navigationTitle("Field Notes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -5711,7 +5779,7 @@ private struct ServiceStopCustomerNotesSheet: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoading)
-                    .accessibilityLabel("Refresh customer notes")
+                    .accessibilityLabel("Refresh field notes")
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -5752,12 +5820,8 @@ private struct ServiceStopCustomerNotesSheet: View {
                     .background(Color.poolBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(serviceStop?.customerName ?? "Customer")
+                    Text(serviceStop?.displayCustomerName() ?? "Customer")
                         .font(.title3.weight(.semibold))
-
-                    Text("Recent notes visible to field teams.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 8)
@@ -5774,16 +5838,8 @@ private struct ServiceStopCustomerNotesSheet: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Add Customer Note", systemImage: "square.and.pencil")
+            Label("Add Field Note", systemImage: "square.and.pencil")
                 .font(.headline.weight(.semibold))
-
-            Picker("Audience", selection: $selectedAudience) {
-                ForEach(fieldAudiences) { audience in
-                    Label(audience.title, systemImage: audience.systemImage)
-                        .tag(audience)
-                }
-            }
-            .pickerStyle(.segmented)
 
             Toggle(isOn: $newNoteResolved) {
                 Label(newNoteResolved ? "Resolved" : "Open", systemImage: newNoteResolved ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -5805,7 +5861,7 @@ private struct ServiceStopCustomerNotesSheet: View {
                     }
 
                 if newNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Add a note for the next technician or the full team...")
+                    Text("Add a note for the next technician…")
                         .font(.subheadline)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 14)
@@ -5862,8 +5918,7 @@ private struct ServiceStopCustomerNotesSheet: View {
         } else if notes.isEmpty {
             ContentUnavailableView(
                 "No Field Notes",
-                systemImage: "text.bubble",
-                description: Text("Field and all-team customer notes will show here.")
+                systemImage: "text.bubble"
             )
             .padding(.vertical, 20)
         } else {
@@ -5912,21 +5967,12 @@ private struct ServiceStopCustomerNotesSheet: View {
 
                 Spacer()
 
-                VStack(alignment: .trailing, spacing: 6) {
-                    Label(note.displayAudience.title, systemImage: note.displayAudience.systemImage)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.thinMaterial, in: Capsule())
-
-                    Text(isResolved ? "Resolved" : "Open")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(isResolved ? Color.poolGreen : Color.poolRed)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background((isResolved ? Color.poolGreen : Color.poolRed).opacity(0.12), in: Capsule())
-                }
+                Text(isResolved ? "Resolved" : "Open")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(isResolved ? Color.poolGreen : Color.poolRed)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background((isResolved ? Color.poolGreen : Color.poolRed).opacity(0.12), in: Capsule())
             }
 
             Text(note.displayText)
@@ -6034,8 +6080,8 @@ private struct ServiceStopCustomerNotesSheet: View {
             authorName: authorName,
             note: trimmedNote,
             comment: trimmedNote,
-            audience: selectedAudience,
-            visibility: selectedAudience.rawValue,
+            audience: .field,
+            visibility: CustomerNoteAudience.field.rawValue,
             resolved: newNoteResolved,
             date: Date(),
             createdAt: Date(),
@@ -6396,7 +6442,7 @@ extension ServiceStopDetailView2 {
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text(stop.customerName)
+                    Text(stop.displayCustomerName(location: VM.location))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -6452,7 +6498,7 @@ extension ServiceStopDetailView2 {
                         showSkipReason = true
                     }
 
-                    if let serviceStop {
+                    if let serviceStop, serviceStop.followUpServiceStopId == nil {
                         recapActionButton("Reopen", systemImage: "arrow.uturn.left", tint: Color.poolRed, foreground: .white) {
                             markNotFinished(serviceStop)
                         }
@@ -7273,10 +7319,12 @@ extension ServiceStopDetailView2 {
         }
 
         finishErrorMessage = nil
+        statusActionInProgress = .notFinished
         opStatus = .notFinished
         let previousStop = vm.optimisticallyReopenServiceStop(stop)
 
         Task {
+            defer { statusActionInProgress = nil }
             do {
                 print("")
                 try await saveServiceNotesIfNeeded(companyId: company.id, stop: stop)
@@ -7287,6 +7335,9 @@ extension ServiceStopDetailView2 {
                     stop: stop,
                     operationStatus: .notFinished
                 )
+                if let refreshed = try? await dataService.getServiceStopById(serviceStopId: stop.id, companyId: company.id) {
+                    vm.restoreServiceStopAfterOptimisticUpdate(refreshed)
+                }
 
                 if stop.otherCompany && stop.contractedCompanyId != "" {
                     try await VM.updateServicestopOperationStatus(

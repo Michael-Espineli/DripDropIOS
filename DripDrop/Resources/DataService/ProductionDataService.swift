@@ -331,6 +331,91 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
             .filter { $0.shoppingListActive }
     }
 
+    func getShoppingListItemsForRoutePrep(
+        companyId: String,
+        prepKeys: [String]
+    ) async throws -> [ShoppingListItem] {
+
+        guard !prepKeys.isEmpty else { return [] }
+
+        let shopping = shoppingListCollection(companyId: companyId)
+        let referenceFields = [
+            "serviceStop": ["scheduledServiceStopId", "serviceStopId"],
+            "serviceStopInternal": ["scheduledServiceStopInternalId", "serviceStopInternalId"],
+            "job": ["jobId", "workOrderId", "assignedJobId"],
+            "serviceLocation": ["serviceLocationId"],
+            "customer": ["customerId"]
+        ]
+        var queries = prepKeys.chunked(into: 30).map { shopping.whereField("prepKeys", arrayContainsAny: $0) }
+        for (type, fields) in referenceFields {
+            let prefix = "\(type):"
+            let ids = prepKeys.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+            for chunk in ids.chunked(into: 30) {
+                queries.append(contentsOf: fields.map { shopping.whereField($0, in: chunk) })
+            }
+        }
+        var results: [ShoppingListItem] = []
+        for query in queries {
+            try Task.checkCancellation()
+            results.append(contentsOf: try await shoppingListItems(from: query))
+        }
+
+        return results
+            .dedupedById()
+            .filter { $0.isOutstandingShoppingAction }
+    }
+
+    func getShoppingPrepVisits(companyId: String, userId: String, dates: DateInterval) async throws -> [ShoppingPrepVisit] {
+        let snapshot = try await serviceStopsCollection(companyId: companyId)
+            .whereField("techId", isEqualTo: userId)
+            .whereField("serviceDate", isGreaterThanOrEqualTo: dates.start)
+            .whereField("serviceDate", isLessThan: dates.end)
+            .getDocuments()
+        return snapshot.documents.compactMap { document in
+            let fields = document.data()
+            let status = ((fields["operationStatus"] ?? fields["status"]) as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !["finished", "completed", "skipped", "canceled", "cancelled"].contains(status),
+                  let serviceDate = fields["serviceDate"] as? Timestamp else { return nil }
+            let jobId = [fields["jobId"] as? String, (fields["jobId"] as? [String: Any])?["id"] as? String,
+                         fields["workOrderId"] as? String, fields["assignedJobId"] as? String]
+                .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+            return ShoppingPrepVisit(
+                id: document.documentID, date: serviceDate.dateValue(), internalId: fields["internalId"] as? String ?? "",
+                serviceLocationId: fields["serviceLocationId"] as? String ?? "",
+                customerId: fields["customerId"] as? String ?? "", jobId: jobId
+            )
+        }
+    }
+
+    func getShoppingAssignedJobIds(companyId: String, userId: String) async throws -> Set<String> {
+        let jobs = workOrderCollection(companyId: companyId)
+        let memberships = try await companyUserByUserIdQuery(companyId: companyId, userId: userId).getDocuments()
+        let adminIds = memberships.documents.reduce(into: Set([userId])) { ids, document in
+            ids.formUnion(JobListAdmin(documentId: document.documentID, data: document.data()).aliases)
+        }
+        var documents: [QueryDocumentSnapshot] = []
+        do {
+            documents = try await jobs.whereField("assignedTechId", isEqualTo: userId).getDocuments().documents
+            for ids in adminIds.sorted().chunked(into: 30) {
+                documents += try await jobs.whereField("adminId", in: ids).getDocuments().documents
+            }
+        } catch let error as NSError where error.domain == FirestoreErrorDomain &&
+            error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // Employees without company-wide job access can read jobs they created.
+            documents = try await jobs.whereField("createdByUserId", isEqualTo: userId).getDocuments().documents
+        }
+        return Set(documents.compactMap { document in
+            let fields = document.data()
+            let status = ((fields["operationStatus"] ?? fields["status"]) as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let adminId = (fields["adminId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard fields["assignedTechId"] as? String == userId || adminIds.contains(adminId),
+                  !["finished", "completed", "canceled", "cancelled"].contains(status) else { return nil }
+            return document.documentID
+        })
+    }
+
     func getShoppingListItemsForUserScope(
         companyId: String,
         userId: String,

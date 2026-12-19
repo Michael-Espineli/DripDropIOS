@@ -420,8 +420,7 @@ extension Route:View {
             ShoppingListView(
                 dataService: dataService,
                 initialTab: .outstanding,
-                initialTimeScope: .thisWeek,
-                includeAllOutstandingByDefault: false
+                initialTimeScope: .thisWeek
             )
         case .companyShoppingList(dataService: let dataService):
             CompanyPermissionDestination(permissions: ["100"]) {

@@ -9,6 +9,19 @@
 import SwiftUI
 
 struct ServiceStopDetailView3: View {
+    private enum VisitAction: String, Identifiable {
+        case resetAndMove, followUp, reopenStop
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .resetAndMove: "Reset and Move"
+            case .followUp: "Move Remaining Work"
+            case .reopenStop: "Reopen Stop"
+            }
+        }
+    }
+
     init(
         dataService: any ProductionDataServiceProtocol,
         serviceStop: ServiceStop
@@ -57,6 +70,11 @@ struct ServiceStopDetailView3: View {
     @State private var editEstimatedDuration: Int = 0
     @State private var editOperationStatus: ServiceStopOperationStatus = .notFinished
     @State private var editBillingStatus: ServiceStopBillingStatus = .notInvoiced
+    @State private var visitAction: VisitAction?
+    @State private var visitReason = ""
+    @State private var visitEndTime = Date()
+    @State private var visitError: String?
+    @State private var relatedVisit: ServiceStop?
 
     var body: some View {
         ZStack {
@@ -66,6 +84,13 @@ struct ServiceStopDetailView3: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 14) {
                         headerCard(stop)
+                        if let relatedVisit, relatedVisit.id == (stop.followUpServiceStopId ?? stop.followUpOfServiceStopId) {
+                            NavigationLink(value: Route.serviceStop(serviceStop: relatedVisit, dataService: dataService)) {
+                                Label(stop.followUpServiceStopId == nil ? "Open Original Visit" : "Open Follow-Up", systemImage: "calendar")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        ServiceStopToDoSection(dataService: dataService, stop: stop)
                         metricStrip(stop)
                         tabPicker
                         tabContent(stop)
@@ -154,6 +179,9 @@ extension ServiceStopDetailView3 {
         else { return }
 
         title = serviceStop.customerName
+        if let relatedId = serviceStop.followUpServiceStopId ?? serviceStop.followUpOfServiceStopId {
+            relatedVisit = try? await dataService.getServiceStopById(serviceStopId: relatedId, companyId: company.id)
+        }
 
         do {
             try await VM.onInitalLoad(
@@ -613,6 +641,7 @@ extension ServiceStopDetailView3 {
                 WorkspaceCreateHeader(title: "Edit Service Stop", systemImage: "calendar.badge.clock", subtitle: stop.customerName)
                 WorkspacePanel(title: "Schedule", systemImage: "calendar.badge.clock") {
                     DatePicker("Service Date", selection: $editServiceDate, displayedComponents: .date)
+                        .disabled(stop.hasVisitExecution)
 
                     Picker("Technician", selection: $editTechnicianId) {
                         if !VM.companyUsers.contains(where: { $0.userId == stop.techId }) {
@@ -622,6 +651,7 @@ extension ServiceStopDetailView3 {
                             Text(user.userName).tag(user.userId)
                         }
                     }
+                    .disabled(stop.hasVisitExecution)
 
                     Stepper(value: $editEstimatedDuration, in: 0...720, step: 5) {
                         HStack {
@@ -636,6 +666,7 @@ extension ServiceStopDetailView3 {
                     Picker("Operation", selection: $editOperationStatus) {
                         ForEach(ServiceStopOperationStatus.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    .disabled(stop.followUpServiceStopId != nil)
                     Picker("Billing", selection: $editBillingStatus) {
                         ForEach(ServiceStopBillingStatus.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -645,6 +676,19 @@ extension ServiceStopDetailView3 {
                     TextField("Description", text: $editDescription, axis: .vertical)
                         .lineLimit(3...6)
                         .modifier(WorkspaceInputSurface())
+                }
+                if stop.hasVisitExecution && stop.followUpServiceStopId == nil {
+                    WorkspacePanel(title: "Visit Actions", systemImage: "calendar.badge.clock") {
+                        if !stop.jobId.isEmpty && stop.operationStatus != .skipped {
+                            if stop.startTime != nil && stop.endTime == nil && stop.reopenedVisit == nil && stop.operationStatus != .finished {
+                                Button(VisitAction.resetAndMove.title) { prepareVisitAction(.resetAndMove, stop: stop) }
+                            }
+                            Button(VisitAction.followUp.title) { prepareVisitAction(.followUp, stop: stop) }
+                        }
+                        if stop.operationStatus == .finished || stop.endTime != nil {
+                            Button(VisitAction.reopenStop.title) { prepareVisitAction(.reopenStop, stop: stop) }
+                        }
+                    }
                 }
             }
             .padding(14)
@@ -657,9 +701,90 @@ extension ServiceStopDetailView3 {
             WorkspaceEditActions(isSaving: isSaving, cancel: { showEditSheet = false }) { saveEdits(originalStop: stop) }
         }
         .interactiveDismissDisabled(isSaving)
+        .sheet(item: $visitAction) { visitActionSheet($0, stop: stop) }
         .alert("Could Not Save Service Stop", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
             Button("OK", role: .cancel) { editError = nil }
         } message: { Text(editError ?? "") }
+    }
+
+    private func prepareVisitAction(_ action: VisitAction, stop: ServiceStop) {
+        editServiceDate = stop.serviceDate
+        editTechnicianId = stop.techId
+        visitReason = ""
+        visitEndTime = Date()
+        visitError = nil
+        visitAction = action
+    }
+
+    private func visitActionSheet(_ action: VisitAction, stop: ServiceStop) -> some View {
+        let needsEndTime = action == .followUp && stop.endTime == nil && stop.reopenedVisit?.endTime == nil
+        return NavigationStack {
+            Form {
+                switch action {
+                case .resetAndMove:
+                    Text("Use this for an accidental start when no work was performed.")
+                    TextField("Reason for reset", text: $visitReason, axis: .vertical)
+                case .followUp:
+                    Text("The original visit keeps its work time and completed tasks. Remaining tasks move to the follow-up.")
+                case .reopenStop:
+                    Text("Reopen the visit for corrections. Finishing it again uses the original work time.")
+                }
+                if action != .reopenStop {
+                    DatePicker("New Service Date", selection: $editServiceDate, displayedComponents: .date)
+                    Picker("Technician", selection: $editTechnicianId) {
+                        if !VM.companyUsers.contains(where: { $0.userId == stop.techId }) {
+                            Text(stop.tech).tag(stop.techId)
+                        }
+                        ForEach(VM.companyUsers) { user in Text(user.userName).tag(user.userId) }
+                    }
+                }
+                if needsEndTime {
+                    DatePicker("Actual Work Ended", selection: $visitEndTime)
+                }
+                if let visitError { Text(visitError).foregroundStyle(.red) }
+            }
+            .disabled(isSaving)
+            .navigationTitle(action.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { visitAction = nil }.disabled(isSaving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action == .followUp ? "Schedule Follow-Up" : action.title) { saveVisitAction(action, stop: stop, needsEndTime: needsEndTime) }
+                        .disabled(isSaving || (action == .resetAndMove && visitReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func saveVisitAction(_ action: VisitAction, stop: ServiceStop, needsEndTime: Bool) {
+        guard !isSaving, let company = masterDataManager.currentCompany else { return }
+        isSaving = true
+        visitError = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                let result = try await FunctionsManager.shared.changeStartedVisit(companyId: company.id, stop: stop, action: action.rawValue,
+                    serviceDate: editServiceDate, techId: editTechnicianId, reason: action == .resetAndMove ? visitReason : nil,
+                    endTime: needsEndTime ? visitEndTime : nil)
+                if let latest = try? await dataService.getServiceStopById(serviceStopId: stop.id, companyId: company.id) {
+                    serviceStop = latest
+                }
+                if let followUpId = result["followUpStopId"] as? String {
+                    relatedVisit = try? await dataService.getServiceStopById(serviceStopId: followUpId, companyId: company.id)
+                }
+                visitAction = nil
+                showEditSheet = false
+                alertMessage = action == .followUp ? "Follow-up scheduled." : action == .resetAndMove ? "Start reset and stop moved." : "Service stop reopened."
+                if result["payrollPending"] as? Bool == true { alertMessage += " Payroll reconciliation is pending." }
+                if let payroll = result["payroll"] as? [String: Any], let conflicts = payroll["conflictLineItemIds"] as? [String], !conflicts.isEmpty {
+                    alertMessage += " Review the protected pay in Payroll."
+                }
+                showAlert = true
+            } catch {
+                visitError = error.userFacingMessage
+            }
+        }
     }
 
     private func saveEdits(originalStop: ServiceStop) {
@@ -687,10 +812,11 @@ extension ServiceStopDetailView3 {
                 }
 
                 if editOperationStatus != originalStop.operationStatus {
+                    let currentStop = try await dataService.getServiceStopById(serviceStopId: originalStop.id, companyId: company.id)
                     try await VM.updateServicestopOperationStatus(
                         companyId: company.id,
                         currentUserId: user.id,
-                        stop: originalStop,
+                        stop: currentStop,
                         operationStatus: editOperationStatus
                     )
                 }
@@ -703,14 +829,7 @@ extension ServiceStopDetailView3 {
                     )
                 }
 
-                var updatedStop = originalStop
-                updatedStop.serviceDate = editServiceDate
-                updatedStop.techId = selectedUser.userId
-                updatedStop.tech = selectedUser.userName
-                updatedStop.description = editDescription
-                updatedStop.estimatedDuration = editEstimatedDuration
-                updatedStop.operationStatus = editOperationStatus
-                updatedStop.billingStatus = editBillingStatus
+                let updatedStop = try await dataService.getServiceStopById(serviceStopId: originalStop.id, companyId: company.id)
 
                 serviceStop = updatedStop
                 title = updatedStop.customerName

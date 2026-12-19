@@ -5,6 +5,11 @@ extension View {
     func mobileMainCard(material: Bool = false) -> some View {
         modifier(MobileMainCardSurface(material: material))
     }
+
+    func mobileMainCard<Surface: ShapeStyle>(background: Surface) -> some View {
+        padding(16)
+            .background(background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
 }
 
 private struct MobileMainCardSurface: ViewModifier {
@@ -15,9 +20,7 @@ private struct MobileMainCardSurface: ViewModifier {
         let light = material ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.background)
         let surface = usesRaisedPanels ? AnyShapeStyle(WorkspaceCardBackground(light: light)) : light
 
-        content
-            .padding(16)
-            .background(surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        content.mobileMainCard(background: surface)
     }
 }
 

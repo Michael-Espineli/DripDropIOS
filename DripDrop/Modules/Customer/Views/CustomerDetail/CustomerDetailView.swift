@@ -23,7 +23,7 @@ extension customerDetailViewEnum {
         case .location:
             return "Location"
         case .upcomingWork:
-            return "Operation"
+            return "Operations"
         case .notes:
             return "Notes"
         case .serviceHistory:
@@ -138,7 +138,7 @@ struct CustomerDetailView: View {
         .environment(\.workspaceUsesRaisedPanels, true)
         .font(.system(.body , design: .rounded))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: customerId) {
+        .task(id: "\(masterDataManager.currentCompany?.id ?? "")/\(customerId)") {
             if let company = masterDataManager.currentCompany {
                 customerProfileVM.startUpcomingWorkListeners(
                     companyId: company.id,
@@ -186,12 +186,8 @@ extension CustomerDetailView {
                     dataService: dataService,
                     customerId: customerId
                 )
-                            }
-                //Developer Figure out whats better
-                //                                CustomerServiceHistoryView(
-                //                                    dataService: dataService,
-                //                                    customer: customer
-                //                                )
+            }
+            .id("\(masterDataManager.currentCompany?.id ?? "")/\(customerId)")
         }
     }
 

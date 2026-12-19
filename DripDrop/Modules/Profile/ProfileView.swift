@@ -27,16 +27,14 @@ struct ProfileView: View {
                     profile
                     if let company = masterDataManager.currentCompany,
                        let user = masterDataManager.user {
-                        ProfilePayoutCard(companyId: company.id, technicianId: user.id, dataService: dataService).id(company.id + user.id)
+                        ProfilePayoutCard(companyId: company.id, technicianId: user.id)
                             .id(company.id + ":" + user.id)
                     }
-                    accountInfo
-                    selectedCompany
                     if masterDataManager.isFeatureEnabled(.companyUserProfileHistory) {
                         companyUserHistoryLink
                     }
+                    selectedCompany
                     personalVehicleLink
-                    settingsLink
                 }
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
@@ -57,224 +55,171 @@ struct ProfileView: View {
 
 }
 
-@MainActor
-final class CompanyUserProfileHistoryViewModel: ObservableObject {
-    @Published var routes: [ActiveRoute] = []
-    @Published var lineItems: [TechnicianPayLineItem] = []
-    @Published var statements: [TechnicianPayStatement] = []
-    @Published var isLoading = false
-    @Published var errorMessage: String?
-
-    let company: Company
-    let companyUser: CompanyUser
-    let dataService: any ProductionDataServiceProtocol
-
-    init(
-        company: Company,
-        companyUser: CompanyUser,
-        dataService: any ProductionDataServiceProtocol
-    ) {
-        self.company = company
-        self.companyUser = companyUser
-        self.dataService = dataService
+private struct TechnicianWorkHistory: Decodable {
+    struct Stop: Decodable, Identifiable {
+        let id, name, type: String
     }
 
-    var totalMiles: Double {
-        routes.reduce(0) { $0 + $1.distanceMiles }
+    struct Route: Decodable, Identifiable {
+        let routeId: String?
+        let name: String
+        let status: String?
+        let distanceMiles: Double?
+        let stops: [Stop]
+        var id: String { routeId.map { "route:" + $0 } ?? "outside-route" }
     }
 
-    var totalStops: Int {
-        routes.reduce(0) { $0 + $1.finishedStops }
+    struct Day: Decodable, Identifiable {
+        let id: String
+        let routes: [Route]
+        var stopCount: Int { routes.reduce(0) { $0 + $1.stops.count } }
+        var routeCount: Int { routes.compactMap(\.routeId).count }
     }
 
-    var totalPayCents: Int {
-        lineItems.reduce(0) { $0 + $1.totalAmountCents }
-    }
+    let companyName, technicianName, startDateKey, endDateKey: String
+    let days: [Day]
+    var periodLabel: String { "\(OwnPaysheet.day(startDateKey)) – \(OwnPaysheet.day(endDateKey))" }
+    var stopCount: Int { days.reduce(0) { $0 + $1.stopCount } }
+    var routeCount: Int { Set(days.flatMap(\.routes).compactMap(\.routeId)).count }
 
-    var unpaidPayCents: Int {
-        lineItems
-            .filter { $0.payStatementId == nil && $0.voidedAt == nil }
-            .reduce(0) { $0 + $1.totalAmountCents }
-    }
-
-    func load() async {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-
-        do {
-            let endDate = Date()
-            let startDate = Calendar.current.date(byAdding: .day, value: -180, to: endDate) ?? endDate
-
-            async let routesTask = dataService.getRecentActiveRouteForTech(
-                companyId: company.id,
-                techId: companyUser.userId,
-                days: 180
-            )
-            async let lineItemsTask = dataService.fetchTechnicianPayLineItems(
-                companyId: company.id,
-                startDate: startDate,
-                endDate: endDate
-            )
-            async let statementsTask = dataService.fetchTechnicianPayStatements(
-                companyId: company.id,
-                startDate: startDate,
-                endDate: endDate
-            )
-
-            let fetchedRoutes = try await routesTask
-            let fetchedLineItems = try await lineItemsTask
-            let fetchedStatements = try await statementsTask
-
-            routes = Array(
-                fetchedRoutes
-                    .filter { $0.date < Date().startOfDay() }
-                    .sorted { $0.date > $1.date }
-                    .prefix(25)
-            )
-            lineItems = fetchedLineItems.filter {
-                $0.technicianId == companyUser.userId
+    var excelSheets: [TechnicianExcelSheet] {
+        let summary: [[Any]] = [
+            ["My Work History"], ["Technician", technicianName], ["Company", companyName], ["From", startDateKey], ["Through", endDateKey],
+            ["Completed service stops", stopCount], ["Routes worked", routeCount], ["Days worked", days.count],
+        ]
+        let daily: [[Any]] = days.map { [$0.id, $0.stopCount, $0.routeCount] }
+        let routes: [[Any]] = days.flatMap { day in
+            day.routes.map { route in
+                let miles: Any = route.distanceMiles.map { $0 as Any } ?? ""
+                return [day.id, route.name, route.stops.count, route.status ?? "", miles]
             }
-            statements = fetchedStatements.filter {
-                $0.technicianId == companyUser.userId
-            }
-        } catch {
-            errorMessage = error.userFacingMessage
         }
+        let stops: [[Any]] = days.flatMap { day in
+            day.routes.flatMap { route in
+                route.stops.map { [day.id, route.name, $0.name, $0.type] }
+            }
+        }
+        return [
+            TechnicianExcelSheet(name: "Summary", rows: summary),
+            TechnicianExcelSheet(name: "Work by day", rows: [["Date", "Completed service stops", "Routes worked"]] + daily),
+            TechnicianExcelSheet(name: "Routes", rows: [["Date", "Route", "Completed service stops", "Status", "Route miles"]] + routes),
+            TechnicianExcelSheet(name: "Service stops", rows: [["Date", "Route", "Service stop", "Type"]] + stops),
+        ]
     }
 }
 
-struct CompanyUserProfileHistoryView: View {
-    @StateObject private var viewModel: CompanyUserProfileHistoryViewModel
-
-    init(
-        company: Company,
-        companyUser: CompanyUser,
-        dataService: any ProductionDataServiceProtocol
-    ) {
-        _viewModel = StateObject(
-            wrappedValue: CompanyUserProfileHistoryViewModel(
-                company: company,
-                companyUser: companyUser,
-                dataService: dataService
-            )
-        )
-    }
+private struct CompanyUserProfileHistoryView: View {
+    let company: Company
+    @State private var history: TechnicianWorkHistory?
+    @State private var loading = true
+    @State private var errorMessage: String?
+    @State private var period: OwnPayPeriod?
+    @State private var request = UUID()
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                WorkspaceCreateHeader(title: "My Work History", systemImage: "clock.arrow.circlepath", subtitle: viewModel.company.name)
-                WorkspacePanel(title: "Work Summary", systemImage: "chart.bar.xaxis") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        summaryTile(
-                            title: "Miles",
-                            value: Measurement(value: viewModel.totalMiles, unit: UnitLength.miles)
-                                .formatted(.measurement(width: .abbreviated, usage: .road)),
-                            systemImage: "road.lanes"
-                        )
-                        summaryTile(
-                            title: "Stops",
-                            value: "\(viewModel.totalStops)",
-                            systemImage: "checklist.checked"
-                        )
-                        summaryTile(
-                            title: "Work Items",
-                            value: "\(viewModel.lineItems.count)",
-                            systemImage: "wrench.and.screwdriver"
-                        )
-                        summaryTile(
-                            title: "Unpaid",
-                            value: centsCurrency(viewModel.unpaidPayCents),
-                            systemImage: "dollarsign.circle"
-                        )
+            VStack(alignment: .leading, spacing: 14) {
+                WorkspaceListHeader(
+                    title: "My Work History",
+                    subtitle: history.map { company.name + " · " + $0.periodLabel } ?? company.name,
+                    systemImage: "clock.arrow.circlepath",
+                    metrics: [
+                        .init(title: "Completed Stops", value: history.map { String($0.stopCount) } ?? "—", tint: .poolBlue),
+                        .init(title: "Routes Worked", value: history.map { String($0.routeCount) } ?? "—", tint: .poolGreen),
+                        .init(title: "Days Worked", value: history.map { String($0.days.count) } ?? "—", tint: .orange),
+                    ]
+                )
+                OwnPayPeriodPicker(title: "Work period", period: $period, loading: loading)
+                if loading {
+                    ProgressView("Loading work history…").modifier(WorkspacePanelSurface())
+                } else if let errorMessage {
+                    WorkspacePanel(title: "Work History Unavailable", systemImage: "exclamationmark.circle") {
+                        Text(errorMessage).foregroundStyle(.secondary)
+                        Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle())
                     }
-                }
-                NavigationLink {
-                    TechnicianPayrollInfoView(companyId: viewModel.company.id, companyUser: viewModel.companyUser,
-                                              dataService: viewModel.dataService)
-                } label: {
-                    WorkspaceSettingsRow(title: "Open Paysheet", systemImage: "doc.text.magnifyingglass",
-                                         accessory: centsCurrency(viewModel.totalPayCents))
-                }
-                .buttonStyle(.plain)
-                WorkspacePanel(title: "Recent Routes", systemImage: "road.lanes") {
-                    if viewModel.isLoading && viewModel.routes.isEmpty {
-                        ProgressView()
-                    } else if viewModel.routes.isEmpty {
-                        Text("No recent routes found.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(viewModel.routes) { route in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(route.name)
-                                        .font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    Text(route.status.rawValue)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+                } else if let history {
+                    TechnicianExcelDownload(filename: "Work History \(history.startDateKey) to \(history.endDateKey)") { history.excelSheets }
+                    WorkspacePanel(title: "Work by day", systemImage: "calendar") {
+                        if history.days.isEmpty {
+                            Text("No completed service stops or routes in this period.").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        ForEach(history.days) { day in
+                            DisclosureGroup {
+                                ForEach(day.routes) { route in
+                                    routeDetail(route)
                                 }
-
-                                HStack(spacing: 12) {
-                                    Label(route.date.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")
-                                    Label("\(route.finishedStops)/\(route.totalStops)", systemImage: "checkmark.circle")
-                                    Label(
-                                        Measurement(value: route.distanceMiles, unit: UnitLength.miles)
-                                            .formatted(.measurement(width: .abbreviated, usage: .road)),
-                                        systemImage: "road.lanes"
-                                    )
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(OwnPaysheet.day(day.id)).font(.subheadline.bold()).foregroundStyle(.primary)
+                                    Text("\(day.stopCount) \(day.stopCount == 1 ? "stop" : "stops") · \(day.routeCount) \(day.routeCount == 1 ? "route" : "routes")")
+                                        .font(.caption).foregroundStyle(.secondary)
                                 }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .modifier(WorkspaceInputSurface())
                         }
                     }
                 }
-                if let errorMessage = viewModel.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                        .modifier(WorkspacePanelSurface())
-                }
             }
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
             .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
         .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("My Work History")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.load() }
-        .refreshable { await viewModel.load() }
+        .task(id: period) { await load() }
+        .refreshable { await load() }
     }
 
-    func summaryTile(title: String, value: String, systemImage: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+    private func routeDetail(_ route: TechnicianWorkHistory.Route) -> some View {
+        let mileage = route.distanceMiles.map {
+            Measurement(value: $0, unit: UnitLength.miles).formatted(.measurement(width: .abbreviated, usage: .road))
         }
-        .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
-        .padding(12)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        let details = [route.status, mileage].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(route.name).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text("\(route.stops.count) \(route.stops.count == 1 ? "stop" : "stops")")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize()
+            }
+            if !details.isEmpty { Text(details).font(.caption).foregroundStyle(.secondary) }
+            ForEach(route.stops) { stop in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stop.name).font(.subheadline)
+                    if !stop.type.isEmpty && stop.type != stop.name {
+                        Text(stop.type).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
     }
 
-    func centsCurrency(_ cents: Int) -> String {
-        (Double(cents) / 100.0).formatted(
-            .currency(code: "USD")
-            .precision(.fractionLength(2))
-        )
+    @MainActor private func load() async {
+        let token = UUID()
+        request = token
+        history = nil
+        errorMessage = nil
+        loading = true
+        do {
+            var payload = ["companyId": company.id, "mode": "workHistory", "timeZone": TimeZone.current.identifier]
+            if let period {
+                payload["startDateKey"] = period.start
+                payload["endDateKey"] = period.end
+            }
+            let result = try await FunctionsManager.shared.technicianWorkflow("getTechnicianPaysheet", payload: payload)
+            guard result["mode"] as? String == "workHistory" else { throw FireBaseRead.unableToRead }
+            let decoded = try JSONDecoder().decode(TechnicianWorkHistory.self, from: JSONSerialization.data(withJSONObject: result))
+            guard request == token, !Task.isCancelled else { return }
+            history = decoded
+            loading = false
+        } catch {
+            guard request == token, !Task.isCancelled else { return }
+            errorMessage = error.userFacingMessage
+            loading = false
+        }
     }
 }
 
@@ -558,40 +503,65 @@ private extension ProfileView {
         let photoTint: Color = colorScheme == .dark ? WorkspaceTone.blue.foreground(in: colorScheme) : .poolBlue
         let lightHeader = Color(red: 14/255, green: 36/255, blue: 92/255)
 
-        return HStack(alignment: .center, spacing: 16) {
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 10) {
+                    profileIdentity(photoURL: photoURL, titleColor: titleColor, detailColor: detailColor,
+                                    photoBackground: photoBackground, photoTint: photoTint)
+                    editProfileButton(color: titleColor)
+                }
+                VStack(alignment: .trailing, spacing: 8) {
+                    editProfileButton(color: titleColor)
+                    profileIdentity(photoURL: photoURL, titleColor: titleColor, detailColor: detailColor,
+                                    photoBackground: photoBackground, photoTint: photoTint)
+                }
+            }
+            if let user = masterDataManager.user {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { accountDetails(user) }
+                    VStack(alignment: .leading, spacing: 4) { accountDetails(user) }
+                }
+                .font(.caption)
+                .foregroundStyle(detailColor)
+                if let bio = user.bio, !bio.isEmpty {
+                    Text(bio).font(.caption).foregroundStyle(detailColor).textSelection(.enabled)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(WorkspaceCardBackground(light: lightHeader), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    func profileIdentity(photoURL: URL?, titleColor: Color, detailColor: Color,
+                         photoBackground: Color, photoTint: Color) -> some View {
+        HStack(spacing: 10) {
             PhotosPicker(selection: $selectedPhoto, matching: .images) {
                 ZStack(alignment: .bottomTrailing) {
                     AsyncImage(url: photoURL) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
                         } else {
-                            Text(initials).font(.title2.weight(.bold)).foregroundStyle(photoTint)
+                            Text(initials).font(.headline).foregroundStyle(photoTint)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(photoBackground)
                         }
                     }
-                    .frame(width: 72, height: 72).clipShape(Circle())
-                    .overlay(Circle().strokeBorder(titleColor.opacity(colorScheme == .dark ? 0.14 : 0.7), lineWidth: 3))
-                    Image(systemName: "camera.fill").font(.caption2).padding(6)
+                    .frame(width: 48, height: 48).clipShape(Circle())
+                    .overlay(Circle().strokeBorder(titleColor.opacity(colorScheme == .dark ? 0.14 : 0.7), lineWidth: 2))
+                    Image(systemName: "camera.fill").font(.caption2).padding(4)
                         .background(photoBackground, in: Circle()).foregroundStyle(photoTint)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change profile photo")
-            VStack(alignment: .leading, spacing: 5) {
-                Text("MY PROFILE").font(.caption2.weight(.bold)).tracking(1.5).foregroundStyle(detailColor)
+            VStack(alignment: .leading, spacing: 3) {
                 Text("\(masterDataManager.user?.firstName ?? "") \(masterDataManager.user?.lastName ?? "")")
-                    .font(.title2.weight(.bold)).foregroundStyle(titleColor)
+                    .font(.headline).foregroundStyle(titleColor)
                 Text(masterDataManager.user?.email ?? "").font(.caption).foregroundStyle(detailColor)
                     .textSelection(.enabled)
-                if let user = masterDataManager.user {
-                    Label("Level \(calculateLevel(exp: user.exp).level)", systemImage: "sparkles")
-                        .font(.caption2.weight(.semibold)).foregroundStyle(detailColor)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(20)
-        .background(WorkspaceCardBackground(light: lightHeader), in: RoundedRectangle(cornerRadius: 8))
     }
 
     var initials: String {
@@ -599,35 +569,26 @@ private extension ProfileView {
             .compactMap { $0?.first.map(String.init) }.joined().uppercased()
     }
 
-    var accountInfo: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                profileHeading("Account Info", systemImage: "person.crop.circle")
-                Spacer(minLength: 8)
-                if let user = masterDataManager.user {
-                    NavigationLink(value: Route.editUser(user: user, dataService: dataService)) {
-                        Text("Edit Profile").font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(WorkspaceOutlinedButtonStyle())
-                }
+    @ViewBuilder func editProfileButton(color: Color) -> some View {
+        if let user = masterDataManager.user {
+            NavigationLink(value: Route.editUser(user: user, dataService: dataService)) {
+                Label("Edit", systemImage: "pencil").font(.caption.weight(.semibold)).fixedSize()
+                    .padding(.horizontal, 9).frame(minHeight: 36)
+                    .foregroundStyle(color).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
-            if let user = masterDataManager.user {
-                VStack(spacing: 12) {
-                    profileDetail("Name", value: "\(user.firstName) \(user.lastName)")
-                    Divider()
-                    profileDetail("Email", value: user.email)
-                    Divider()
-                    profileDetail("Phone", value: user.phoneNumber ?? "")
-                    Divider()
-                    if let dateCreated = user.dateCreated {
-                        profileDetail("Member Since", value: dateCreated.formatted(date: .abbreviated, time: .omitted))
-                        Divider()
-                    }
-                    profileDetail("Bio", value: user.bio ?? "")
-                }
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit Profile")
         }
-        .profileCard()
+    }
+
+    @ViewBuilder func accountDetails(_ user: DBUser) -> some View {
+        if let phone = user.phoneNumber, !phone.isEmpty {
+            Label(phone, systemImage: "phone").textSelection(.enabled)
+        }
+        if let dateCreated = user.dateCreated {
+            Label("Member since \(dateCreated.formatted(date: .abbreviated, time: .omitted))", systemImage: "calendar")
+        }
+        Label("Level \(calculateLevel(exp: user.exp).level)", systemImage: "sparkles")
     }
 
     var selectedCompany: some View {
@@ -665,11 +626,11 @@ private extension ProfileView {
     }
 
     @ViewBuilder var companyUserHistoryLink: some View {
-        if let company = masterDataManager.currentCompany, let companyUser = masterDataManager.companyUser {
+        if let company = masterDataManager.currentCompany, masterDataManager.companyUser != nil {
             NavigationLink {
-                CompanyUserProfileHistoryView(company: company, companyUser: companyUser, dataService: dataService)
+                CompanyUserProfileHistoryView(company: company).id(company.id)
             } label: {
-                profileNavigationRow("My Work History", subtitle: "Past routes, mileage, and completed stops", systemImage: "clock.arrow.circlepath")
+                profileNavigationRow("My Work History", subtitle: "Completed service stops and routes by day", systemImage: "clock.arrow.circlepath")
             }
             .buttonStyle(.plain)
         }
@@ -684,13 +645,6 @@ private extension ProfileView {
             }
             .buttonStyle(.plain)
         }
-    }
-
-    var settingsLink: some View {
-        NavigationLink(value: Route.userSettings(dataService: dataService)) {
-            profileNavigationRow("Settings", subtitle: "Account security and preferences", systemImage: "gearshape")
-        }
-        .buttonStyle(.plain)
     }
 
     func profileNavigationRow(_ title: String, subtitle: String, systemImage: String) -> some View {
@@ -736,13 +690,14 @@ private extension View {
 private struct ProfilePayoutCard: View {
     let companyId: String
     let technicianId: String
-    let dataService: any ProductionDataServiceProtocol
     @StateObject private var model = OwnPaysheetModel()
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             profileHeading("Payout Snapshot", systemImage: "wallet.pass")
             Text(model.sheet.map { "Last 30 days · " + $0.periodLabel } ?? "Last 30 days").font(.caption).foregroundStyle(.secondary)
-            if let error = model.error {
+            if model.loading {
+                ProgressView("Loading payout snapshot…").font(.subheadline)
+            } else if let error = model.error {
                 Text("Pay is unavailable. " + error).font(.caption).foregroundStyle(.red)
                 Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle())
             } else {

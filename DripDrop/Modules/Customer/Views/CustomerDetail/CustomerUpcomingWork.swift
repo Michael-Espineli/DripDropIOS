@@ -30,7 +30,7 @@
             customerListVM.customers.first { $0.id == customerId }
         }
 
-        @State var customerId: String
+        let customerId: String
         let mode: CustomerUpcomingWorkMode
 
         init(
@@ -38,7 +38,7 @@
             customerId: String,
             mode: CustomerUpcomingWorkMode = .operations
         ) {
-            _customerId = State(wrappedValue: customerId)
+            self.customerId = customerId
             self.mode = mode
         }
 
@@ -167,11 +167,6 @@
                     customerId: customerId
                 )
 
-                try await VM.reloadJobs(
-                    companyId: company.id,
-                    customerId: customerId
-                )
-
                 try await VM.reloadCustomerBodiesOfWater(
                     companyId: company.id,
                     customerId: customerId
@@ -243,9 +238,13 @@
             VM.customerNotes.filter { selectedNoteFilter.matches($0) }
         }
 
+        private var customerJobs: [Job] {
+            VM.jobs(companyId: masterDataManager.currentCompany?.id, customerId: customerId)
+        }
+
         private var outstandingWorkItems: [CustomerOutstandingWorkDisplayItem] {
             var jobsById: [String: Job] = [:]
-            VM.jobs.forEach { jobsById[$0.id] = $0 }
+            customerJobs.forEach { jobsById[$0.id] = $0 }
 
             var repairsById: [String: RepairRequest] = [:]
             VM.repairRequest.forEach { repairsById[$0.id] = $0 }
@@ -256,6 +255,7 @@
             for record in VM.customerOutstandingWork {
                 let recordJobId = record.jobId ?? record.sourceId
                 let linkedJob = recordJobId.flatMap { jobsById[$0] }
+                guard linkedJob?.isClosedForCustomerHistory != true else { continue }
                 let linkedRepair = record.sourceType?.lowercased().contains("repair") == true
                     ? record.sourceId.flatMap { repairsById[$0] }
                     : nil
@@ -277,7 +277,7 @@
                 )
             }
 
-            for job in VM.jobs where isOutstanding(job) {
+            for job in customerJobs where isOutstanding(job) {
                 let key = "job-\(job.id)"
                 guard !usedSourceKeys.contains(key) else { continue }
                 usedSourceKeys.insert(key)
@@ -620,33 +620,23 @@
         }
 
         var jobs: some View {
-            SectionCard(
+            let activeJobs = customerJobs.filter { !$0.isClosedForCustomerHistory }
+            return SectionCard(
                 title: "Jobs",
                 trailingButton: SectionIconButton(systemName: "plus") {
                     self.addJob.toggle()
                 }
             ) {
                 VStack(spacing: 8) {
-                    if VM.jobs.isEmpty {
+                    if activeJobs.isEmpty {
                         CompactEmptyState(
-                            title: "No jobs found.",
+                            title: "No jobs in Operations.",
                             systemImage: "briefcase"
                         )
                     } else {
-                        ForEach(VM.jobs) { job in
-                            if UIDevice.isIPhone {
-                                NavigationLink(value: Route.job(job: job, dataService: dataService)) {
-                                    JobCardView(job: job)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                Button(action: {
-                                    masterDataManager.selectedCategory = .jobs
-                                    masterDataManager.selectedJob = job
-                                }) {
-                                    JobCardView(job: job)
-                                }
-                                .buttonStyle(.plain)
+                        ForEach(activeJobs) { job in
+                            CustomerJobLink(job: job, dataService: dataService) {
+                                JobCardView(job: job)
                             }
                         }
                     }
@@ -713,6 +703,28 @@
                 String(rss.noEndDate),
                 String(rss.endDate?.timeIntervalSince1970 ?? 0)
             ].joined(separator: "_")
+        }
+    }
+
+    struct CustomerJobLink<Label: View>: View {
+        @EnvironmentObject private var masterDataManager: MasterDataManager
+        let job: Job
+        let dataService: any ProductionDataServiceProtocol
+        @ViewBuilder let label: () -> Label
+
+        var body: some View {
+            if UIDevice.isIPhone {
+                NavigationLink(value: Route.job(job: job, dataService: dataService), label: label)
+                    .buttonStyle(.plain)
+            } else {
+                Button {
+                    masterDataManager.selectedCategory = .jobs
+                    masterDataManager.selectedJob = job
+                } label: {
+                    label()
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 

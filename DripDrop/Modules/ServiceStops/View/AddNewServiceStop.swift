@@ -46,10 +46,12 @@ final class AddNewServiceStopViewModel: ObservableObject {
     )
     @Published var showPicker: Bool = false
 
-    @Published var customerId: String = ""
-    @Published var customerName: String = ""
-    @Published var serviceLocationId: String = ""
     @Published var jobId: String = ""
+
+    var customerName: String {
+        let name = selectedCustomer.displayName
+        return name.isEmpty ? selectedLocation.customerName.trimmingCharacters(in: .whitespacesAndNewlines) : name
+    }
 
     @Published var selectedUser: CompanyUser = CompanyUser(
         id: "",
@@ -74,20 +76,21 @@ final class AddNewServiceStopViewModel: ObservableObject {
 
     func createServiceStop(companyId: String) async throws {
         if isLoading { return }
-        guard !selectedCustomer.id.isEmpty, !selectedLocation.id.isEmpty else { throw FireBasePublish.unableToPublish }
-        guard !selectedUser.id.isEmpty else { throw FireBasePublish.unableToPublish }
+        guard !selectedCustomer.id.isEmpty, !selectedLocation.id.isEmpty, !customerName.isEmpty,
+              !selectedUser.userId.isEmpty else { throw FireBasePublish.unableToPublish }
         isLoading = true
         defer { isLoading = false }
 
         let serviceStopCount: Int = try await dataService.getServiceOrderCount(companyId: companyId)
         let internalId = "SS" + String(serviceStopCount)
         let serviceStopId = "comp_ss_" + UUID().uuidString
+        let useCase = ServiceStopTypeUseCase.customerRelationship
         let typeFields = ServiceStopTypeResolver.serviceStopTypeFields(
             selectedType: selectedCompanyServiceStopType,
-            useCase: .customerRelationship
+            useCase: useCase
         )
 
-        let serviceStop = ServiceStop(
+        var serviceStop = ServiceStop(
             id: serviceStopId,
             internalId: internalId,
             companyId: companyId,
@@ -118,6 +121,7 @@ final class AddNewServiceStopViewModel: ObservableObject {
             contractedCompanyId: "",
             isInvoiced: false
         )
+        serviceStop.serviceStopTypeUseCaseRawValue = useCase.rawValue
         try await dataService.uploadServiceStop(companyId: companyId, serviceStop: serviceStop)
         alertMessage = "Successfully Created Service Stop"
         showAlert = true
@@ -206,7 +210,7 @@ extension AddNewServiceStop {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(VM.selectedCustomer.id.isEmpty ? "Select Customer" : "\(VM.selectedCustomer.firstName) \(VM.selectedCustomer.lastName)")
+                            Text(VM.selectedCustomer.id.isEmpty ? "Select Customer" : VM.customerName)
                                 .font(.subheadline.weight(.semibold))
                             if !VM.selectedLocation.id.isEmpty {
                                 Text(VM.selectedLocation.address.streetAddress)

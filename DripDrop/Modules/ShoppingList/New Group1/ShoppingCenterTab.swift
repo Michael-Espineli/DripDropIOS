@@ -43,6 +43,16 @@ enum ShoppingCenterTimeScope: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    func routeDates(referenceDate: Date, calendar: Calendar = .current) -> DateInterval {
+        let day = calendar.dateInterval(of: .day, for: referenceDate)
+            ?? DateInterval(start: referenceDate, duration: 0)
+        switch self {
+        case .today: return day
+        case .thisWeek: return calendar.dateInterval(of: .weekOfYear, for: referenceDate) ?? day
+        case .all: return DateInterval(start: day.start, end: .distantFuture)
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .today:
