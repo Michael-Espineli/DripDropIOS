@@ -602,7 +602,7 @@ struct TechnicianRateMatrixView: View {
                 )
                 .modifier(WorkspacePanelSurface())
             } else if let currentCompany = masterDataManager.currentCompany {
-                Text("Select a pay type to set a starting rate or enter a rate increase. The previous rate stays in the history.")
+                Text("Select a pay type to set or update a rate.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -792,6 +792,8 @@ struct MatrixSummaryChip: View {
 struct TechnicianRateEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var technician: CompanyUser
     var row: TechnicianRateMatrixRow
@@ -848,24 +850,31 @@ struct TechnicianRateEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                summarySection
-                rateSection
-                historySection
-            }
-            .navigationTitle(currentRate == nil ? "New Rate" : "Rate Increase")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
+            ScrollView {
+                VStack(spacing: 14) {
+                    WorkspaceIdentityHeader(
+                        title: technician.payrollDisplayName,
+                        eyebrow: "Technician",
+                        subtitle: "\(technician.workerType.rawValue) • \(row.title)",
+                        systemImage: row.iconName
+                    )
 
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        save()
+                    rateSection
+                    historySection
+                }
+                .padding(14)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.listColor.ignoresSafeArea())
+            .environment(\.workspaceUsesRaisedPanels, true)
+            .navigationTitle(currentRate == nil ? "New Rate" : "Update Rate")
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                WorkspaceCreateActionBar(cancel: { dismiss() }) {
+                    Button(action: save) {
+                        Label("Save Rate", systemImage: "checkmark")
                     }
+                    .buttonStyle(WorkspaceCreatePrimaryButtonStyle())
                 }
             }
             .alert("Technician Rate", isPresented: $showValidationAlert) {
@@ -876,94 +885,102 @@ struct TechnicianRateEditorView: View {
         }
     }
 
-    private var summarySection: some View {
-        Section {
-            HStack {
-                Text("Technician")
-                Spacer()
-                Text(technician.payrollDisplayName)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack {
-                Text("Worker Type")
-                Spacer()
-                Text(technician.workerType.rawValue)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack {
-                Text("Pay Type")
-                Spacer()
-                Text(row.title)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let currentRate {
-                HStack {
-                    Text("Current Rate")
-                    Spacer()
-                    Text(RateMatrixMoneyFormatter.money(currentRate.amountCents))
-                        .fontWeight(.semibold)
-                }
-            }
-        } header: {
-            Text("Summary")
-        }
-    }
-
     private var rateSection: some View {
-        Section {
-            TextField("Amount", text: $amountText)
-                .keyboardType(.decimalPad)
-
-            Picker("Rate Type", selection: $rateType) {
-                ForEach(RateType.allCases.filter { $0 != .flatPerTask }, id: \.self) { type in
-                    Text(type.title).tag(type)
-                }
+        WorkspacePanel(title: "Rate Details", systemImage: "dollarsign.circle") {
+            if let currentRate {
+                WorkspaceDetailField(
+                    title: "Current Rate",
+                    value: RateMatrixMoneyFormatter.money(currentRate.amountCents)
+                )
+                .monospacedDigit()
             }
 
-            Picker("Pay Basis", selection: $payBasis) {
-                ForEach([PayBasis.serviceStop, .technicianHourly], id: \.self) { basis in
-                    Text(basis.title).tag(basis)
-                }
+            let amountLabel = currentRate == nil ? "Amount" : "New Amount"
+            WorkspaceEditField(title: amountLabel) {
+                TextField(amountLabel, text: $amountText, prompt: Text("0.00"))
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .keyboardType(.decimalPad)
             }
 
-            Text(payBasis.helpText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            WorkspaceEditField(title: "Rate Type") {
+                Picker("Rate Type", selection: $rateType) {
+                    ForEach(RateType.allCases.filter { $0 != .flatPerTask }, id: \.self) { type in
+                        Text(type.title).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
-            DatePicker(
-                "Effective Date",
-                selection: $effectiveStartDate,
-                displayedComponents: .date
-            )
+            VStack(alignment: .leading, spacing: 6) {
+                WorkspaceEditField(title: "Pay Basis") {
+                    Picker("Pay Basis", selection: $payBasis) {
+                        ForEach([PayBasis.serviceStop, .technicianHourly], id: \.self) { basis in
+                            Text(basis.title).tag(basis)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
-            TextField("Reason / Notes", text: $reason, axis: .vertical)
-                .lineLimit(2...4)
-        } header: {
-            Text("Rate")
-        } footer: {
-            Text("Saving creates a new TechnicianRate. If a current rate exists, the old rate is expired so rate history is preserved.")
+                Text(payBasis.helpText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            WorkspaceEditField(title: "Effective Date") {
+                DatePicker(
+                    "Effective Date",
+                    selection: $effectiveStartDate,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            WorkspaceEditField(title: "Reason / Notes") {
+                TextField("Reason / Notes", text: $reason, prompt: Text("Optional"), axis: .vertical)
+                    .lineLimit(2...4)
+            }
+
+            if currentRate != nil {
+                Text("The previous rate stays in the history.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .tint(WorkspaceTone.blue.foreground(in: colorScheme))
     }
 
     private var historySection: some View {
-        Section {
+        WorkspacePanel(title: "Rate History", systemImage: "clock.arrow.circlepath") {
             if history.isEmpty {
                 Text("No rate history yet.")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(history) { rate in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(RateMatrixMoneyFormatter.money(rate.amountCents))
-                                .font(.headline)
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
 
-                            Spacer()
+                ForEach(history) { rate in
+                    if rate.id != history.first?.id {
+                        Divider()
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        layout {
+                            Text(RateMatrixMoneyFormatter.money(rate.amountCents))
+                                .font(.headline.monospacedDigit())
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                             Text(rate.status.title)
-                                .font(.caption)
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
 
@@ -981,11 +998,8 @@ struct TechnicianRateEditorView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 4)
                 }
             }
-        } header: {
-            Text("History")
         }
     }
 

@@ -20,6 +20,7 @@ struct ReportDetailView: View {
     init(dataService: any ProductionDataServiceProtocol) {}
 
     private var selectedReport: ReportType { masterDataManager.selectedReport ?? .readings }
+    private var groupsPnlByRegion: Bool { selectedReport == .pnl && controls.groupBy == "region" }
     private var regional: Bool { masterDataManager.featureFlagsLoaded && (masterDataManager.featureFlags["feature_flag_014"]?.enabled == true) }
     private var sessionKey: String { "\(masterDataManager.currentCompany?.id ?? ""):\(masterDataManager.user?.id ?? ""):\(masterDataManager.currentCompany?.ownerId ?? "")" }
     private var allowedReports: [ReportType] { ReportType.allCases.filter { $0.canRun(model.can) } }
@@ -60,6 +61,7 @@ struct ReportDetailView: View {
             if savedId == nil || controls.reportType != report.webKey {
                 controls.reportType = report.webKey; savedId = nil; savedTitle = ""
             }
+            if report != .pnl && controls.groupBy == "region" { controls.groupBy = "company" }
             model.invalidate()
             Task { await model.loadControls(type: report, regional: regional); applyTemplateDefaults() }
         }
@@ -90,6 +92,7 @@ struct ReportDetailView: View {
             if !selectedReport.hasFixedGrouping {
                 Picker("Group By", selection: $controls.groupBy) {
                     Text("Company").tag("company"); Text("User").tag("user"); Text("Customer").tag("customer")
+                    if selectedReport == .pnl { Text("Region").tag("region") }
                 }.pickerStyle(.menu)
             }
             Picker("Date Range", selection: Binding(get: { controls.quickDateRange }, set: { key in
@@ -103,13 +106,16 @@ struct ReportDetailView: View {
             DatePicker("End Date", selection: dateBinding(start: false), displayedComponents: .date)
             if selectedReport.usesCustomerTags && !model.customerTags.isEmpty {
                 Menu {
-                    Button("All permitted customers") { controls.selectedCustomerTags = [] }
+                    Button(groupsPnlByRegion ? "Clear region tags" : "All permitted customers") { controls.selectedCustomerTags = [] }
                     ForEach(model.customerTags, id: \.self) { tag in
                         Button { if controls.selectedCustomerTags.contains(tag) { controls.selectedCustomerTags.removeAll { $0 == tag } }
                             else { controls.selectedCustomerTags.append(tag) }
                         } label: { Label(tag, systemImage: controls.selectedCustomerTags.contains(tag) ? "checkmark.circle.fill" : "circle") }
                     }
-                } label: { Label(controls.selectedCustomerTags.isEmpty ? "Customer Tags: All permitted" : controls.selectedCustomerTags.joined(separator: ", "), systemImage: "tag") }
+                } label: {
+                    let placeholder = groupsPnlByRegion ? "Select region tags" : "Customer Tags: All permitted"
+                    Label(controls.selectedCustomerTags.isEmpty ? placeholder : controls.selectedCustomerTags.joined(separator: ", "), systemImage: "tag")
+                }
             }
             if selectedReport == .readingHealth { readingRule($controls.readingHealthFilters) }
             if selectedReport == .readingPerformance {

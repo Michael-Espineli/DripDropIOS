@@ -162,17 +162,20 @@ struct WorkspaceListHeader: View {
     let subtitle: String
     let systemImage: String
     var metrics: [Metric] = []
+    var usesPanelSurface = false
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ViewBuilder
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let content = VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: systemImage)
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.poolBlue)
+                    .foregroundStyle(usesPanelSurface ? WorkspaceTone.blue.foreground(in: colorScheme) : Color.poolBlue)
                     .frame(width: 48, height: 48)
-                    .background(Color.poolBlue.opacity(0.14), in: Circle())
+                    .background(usesPanelSurface ? WorkspaceTone.blue.background(in: colorScheme) : Color.poolBlue.opacity(0.14), in: Circle())
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -199,9 +202,15 @@ struct WorkspaceListHeader: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+        if usesPanelSurface {
+            content.modifier(WorkspacePanelSurface())
+        } else {
+            content
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
     }
 }
 
@@ -450,6 +459,8 @@ extension EnvironmentValues {
 }
 
 struct WorkspacePanelSurface: ViewModifier {
+    var padding: CGFloat = 16
+
     @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
 
     func body(content: Content) -> some View {
@@ -459,7 +470,7 @@ struct WorkspacePanelSurface: ViewModifier {
             : AnyShapeStyle(.background)
 
         content
-            .padding(16)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(surface, in: shape)
             .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }

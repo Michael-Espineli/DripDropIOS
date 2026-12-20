@@ -2437,7 +2437,7 @@ private struct MobilePurchaseReconciliationView: View {
             let job = (result["jobName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "job"
             successMessage = "Linked to \(job). Removed from Needs Review."
         case "approval":
-            successMessage = "Pending part approval created for \(result["customerName"] as? String ?? "the customer")."
+            successMessage = "Pending part approval created for \(result["customerName"] as? String ?? "the customer") and linked to this purchase."
         case "split":
             successMessage = "Purchase split. Match each portion separately."
         case "personal":
@@ -2465,6 +2465,8 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
     private enum FieldSection: Hashable {
         case partApproval, splitPurchase
     }
+
+    private static let approvalActionTitle = "Create linked part approval"
 
     let dataService: any ProductionDataServiceProtocol
     let purchase: PurchasedItem
@@ -2513,6 +2515,7 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More actions", systemImage: "ellipsis.circle") {
+                        Button(Self.approvalActionTitle, systemImage: "person.crop.circle") { picker = .customer }
                         if purchase.quantity > 0.000001 {
                             Button("Split purchase", systemImage: "rectangle.split.2x1") { showingSplit = true }
                         }
@@ -2603,26 +2606,25 @@ private struct MobilePurchaseReconciliationDetailSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(WorkspaceOutlinedButtonStyle())
-
-            Button { picker = .customer } label: {
-                Label(customer.id.isEmpty ? "Create pending part approval" : "Change customer", systemImage: "person.crop.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(WorkspaceOutlinedButtonStyle())
         }
     }
 
     private var partApproval: some View {
-        WorkspacePanel(title: "Part approval", systemImage: "person.crop.circle") {
+        WorkspacePanel(title: "Linked part approval", systemImage: "person.crop.circle") {
             WorkspaceDetailField(
                 title: "Customer",
                 value: [customer.firstName, customer.lastName].filter { !$0.isEmpty }.joined(separator: " ")
             )
+            Button("Change customer", systemImage: "person.crop.circle") { picker = .customer }
+                .buttonStyle(WorkspaceOutlinedButtonStyle(tone: .slate))
             WorkspaceEditField(title: "Customer unit price") {
                 TextField("Customer unit price", text: $unitPrice)
                     .keyboardType(.decimalPad)
             }
-            Button("Create pending part approval") {
+            Text("The approval is linked to this purchase and stays pending until the customer approves.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button(Self.approvalActionTitle) {
                 guard let unitPriceCents else { return }
                 save("approval", fields: ["customerId": customer.id, "unitPriceCents": unitPriceCents])
             }

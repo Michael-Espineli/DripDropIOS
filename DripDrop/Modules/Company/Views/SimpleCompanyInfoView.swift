@@ -338,7 +338,7 @@ struct SimpleCompanyInfoView: View {
                 .accessibilityLabel("Active customer capacity")
 
             NavigationLink(value: Route.editCompanySubscription(dataService: dataService)) {
-                Label("Manage Subscription", systemImage: "arrow.up.right")
+                Label("View Subscription", systemImage: "chevron.right")
             }
             .buttonStyle(WorkspaceOutlinedButtonStyle())
         }

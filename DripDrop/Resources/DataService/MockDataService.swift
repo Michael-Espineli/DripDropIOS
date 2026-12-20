@@ -2442,9 +2442,6 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         print("deleteInvoice")
         
     }
-    func deleteDBUser(userId:String) async throws{
-        
-    }
 
     func updateEquipmentIsActive(companyId:String,equipmentId:String,isActive:Bool) throws {
     }

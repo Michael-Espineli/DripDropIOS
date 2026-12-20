@@ -50,7 +50,7 @@ SOFTWARE.
 
 ----------------------------------------
 
-xlsx 0.18.5 (Apache-2.0)
+xlsx 0.20.3 (Apache-2.0)
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

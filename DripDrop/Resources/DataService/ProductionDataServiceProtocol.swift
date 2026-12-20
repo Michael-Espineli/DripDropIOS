@@ -1447,7 +1447,6 @@ protocol ProductionDataServiceProtocol: Equatable {
     //                    Delete Functions
     //----------------------------------------------------
     func deleteInvoice(stripeInvoiceId:String) async throws
-    func deleteDBUser(userId:String) async throws
     func deleteRecurringServiceStop(companyId:String,recurringServiceStopId : String) async throws
     func deleteRecurringRoute(companyId:String,recurringRouteId : String) async throws
 

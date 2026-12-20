@@ -742,7 +742,9 @@ extension Route:View {
         case .stripeConfiguration(dataService: let dataService):
             StripeConnectedAccountConfigView(dataService: dataService)
         case .editCompanySubscription(dataService: let dataService):
-            EditSubscriptionView(dataService: dataService)
+            CompanyPermissionDestination(permissions: ["890"]) {
+                MangeStripeSubscriptionsView(dataService: dataService)
+            }
         case .inviteDetailView(dataService: let dataService, invite: let invite):
             InviteDetailView(dataService: dataService, invite: invite)
         case .techInviteList(dataService: let dataService):

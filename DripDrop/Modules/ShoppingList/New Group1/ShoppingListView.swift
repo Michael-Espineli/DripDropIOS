@@ -625,6 +625,7 @@ extension ShoppingListView {
 }
 
 struct CompanyShoppingListView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var masterDataManager: MasterDataManager
 
     let dataService: any ProductionDataServiceProtocol
@@ -712,10 +713,11 @@ private extension CompanyShoppingListView {
             subtitle: "Items across jobs, customers, route prep, and personal lists.",
             systemImage: "cart.fill",
             metrics: [
-                .init(title: "Total", value: companyItems.count.formatted(), tint: .poolBlue),
-                .init(title: "Open", value: openItems.count.formatted(), tint: .orange),
-                .init(title: "Purchased", value: purchasedItems.count.formatted(), tint: .poolGreen)
-            ]
+                .init(title: "Total", value: companyItems.count.formatted(), tint: WorkspaceTone.blue.foreground(in: colorScheme)),
+                .init(title: "Open", value: openItems.count.formatted(), tint: WorkspaceTone.amber.foreground(in: colorScheme)),
+                .init(title: "Purchased", value: purchasedItems.count.formatted(), tint: WorkspaceTone.emerald.foreground(in: colorScheme))
+            ],
+            usesPanelSurface: true
         )
     }
 
@@ -787,7 +789,12 @@ private extension CompanyShoppingListView {
         } else {
             ForEach(items) { item in
                 NavigationLink(value: Route.shoppingListDetail(item: item, dataService: dataService)) {
-                    ShoppingListItemCardView(dataService: dataService, shoppingListItem: item, compact: true)
+                    ShoppingListItemCardView(
+                        dataService: dataService,
+                        shoppingListItem: item,
+                        compact: true,
+                        usesPanelSurface: true
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -866,7 +873,7 @@ private extension CompanyShoppingListView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-        .background(WorkspaceCardBackground(light: .thinMaterial), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .modifier(WorkspacePanelSurface(padding: 0))
     }
 
     var loadingOverlay: some View {

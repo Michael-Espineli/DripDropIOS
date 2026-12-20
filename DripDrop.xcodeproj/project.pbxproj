@@ -1407,6 +1407,7 @@
 		A6A758E6B9D8EE8D645851AA /* JobTaskCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DABF7E72CF25552009D99F4 /* JobTaskCardView.swift */; };
 		A70B00C1A70B00C1A70B0001 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
 		A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0003 /* ReportRuntime */; };
+		A70B00C1A70B00C1A70B0005 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A70B00C1A70B00C1A70B0004 /* PrivacyInfo.xcprivacy */; };
 		A70DCFDCE0C23FE46EDC8BE3 /* EditSubscriptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D97D7192EDEAB430001D87A /* EditSubscriptionView.swift */; };
 		A7472B4B73CBBD7FE6AC11A4 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D38CDAF2C194552003EB3DB /* SignInView.swift */; };
 		A75FCFFB32DCF820A7885494 /* AddJobPlannedServiceStopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D893F362FC28B0400791025 /* AddJobPlannedServiceStopView.swift */; };
@@ -2554,6 +2555,7 @@
 		6DFBD88A2F3B041E00D560EC /* CustomerDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerDetailView.swift; sourceTree = "<group>"; };
 		7D6054F6562D448A9E05C8E0 /* JobListViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobListViewModel.swift; sourceTree = "<group>"; };
 		A70B00C1A70B00C1A70B0003 /* ReportRuntime */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ReportRuntime; sourceTree = "<group>"; };
+		A70B00C1A70B00C1A70B0004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BB259113BAFF4B7B9A736300 /* DashboardComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardComponents.swift; sourceTree = "<group>"; };
 		CC72B824003CFBBA00000003 /* ChemicalDispenserStopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChemicalDispenserStopView.swift; sourceTree = "<group>"; };
 		D7A023400000000000000001 /* FieldSurveyDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldSurveyDetails.swift; sourceTree = "<group>"; };
@@ -2717,6 +2719,7 @@
 				6DAAD4222F29390700E68FC1 /* GoogleService-Info-prod.plist */,
 				6DCE418F2D8236A8008A26AC /* GoogleService-Info.plist */,
 				6D6E0C9A2C29B1F300AD2B67 /* Info.plist */,
+				A70B00C1A70B00C1A70B0004 /* PrivacyInfo.xcprivacy */,
 				6D38CF682C194552003EB3DB /* Modules */,
 				6D38D1662C19457D003EB3DB /* Views */,
 				6D38CD852C194427003EB3DB /* DripDropApp.swift */,
@@ -5375,6 +5378,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A70B00C1A70B00C1A70B0002 /* ReportRuntime in Resources */,
+				A70B00C1A70B00C1A70B0005 /* PrivacyInfo.xcprivacy in Resources */,
 				DA8342F358014E0F9307901A /* FirestoreSourcePrivacy.bundle in Resources */,
 				6DCE41902D8236A8008A26AC /* GoogleService-Info.plist in Resources */,
 				6D5A2B892F240A2E002478E9 /* GoogleService-Info-Dev.plist in Resources */,
@@ -7430,12 +7434,12 @@
 				INFOPLIST_FILE = DripDrop/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Drip Drop";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "To Take Photos of Pools";
-				INFOPLIST_KEY_NSContactsUsageDescription = "To import customers that have been added as contacts";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "To use";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To uplaod photos of pools and pool service";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of pools and equipment to attach to service reports or repair requests.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Import contact details you select when adding a customer.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Track progress on an active service route and notify you when you approach a stop, including while the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Show your location on the route map and identify nearby service stops.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in Drip Drop to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos of pools or equipment to attach to service visits and repair requests.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -7472,7 +7476,7 @@
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 77;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;
@@ -7497,12 +7501,12 @@
 				INFOPLIST_FILE = DripDrop/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Drip Drop";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "To Take Photos of Pools";
-				INFOPLIST_KEY_NSContactsUsageDescription = "To import customers that have been added as contacts";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "To use";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To uplaod photos of pools and pool service";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of pools and equipment to attach to service reports or repair requests.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Import contact details you select when adding a customer.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Track progress on an active service route and notify you when you approach a stop, including while the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Show your location on the route map and identify nearby service stops.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in Drip Drop to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos of pools or equipment to attach to service visits and repair requests.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -7631,12 +7635,12 @@
 				INFOPLIST_FILE = DripDrop/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Drip Drop";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "To Take Photos of Pools";
-				INFOPLIST_KEY_NSContactsUsageDescription = "To import customers that have been added as contacts";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "To use";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To uplaod photos of pools and pool service";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of pools and equipment to attach to service reports or repair requests.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Import contact details you select when adding a customer.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Track progress on an active service route and notify you when you approach a stop, including while the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Show your location on the route map and identify nearby service stops.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in Drip Drop to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos of pools or equipment to attach to service visits and repair requests.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -7732,7 +7736,7 @@
 				CODE_SIGN_ENTITLEMENTS = DripDrop/DripDrop.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "DripDrop/DripDrop-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 77;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"DripDrop/Preview Content\"";
 				DEVELOPMENT_TEAM = 2RP4R5T2XP;
@@ -7757,12 +7761,12 @@
 				INFOPLIST_FILE = DripDrop/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Drip Drop";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.business";
-				INFOPLIST_KEY_NSCameraUsageDescription = "To Take Photos of Pools";
-				INFOPLIST_KEY_NSContactsUsageDescription = "To import customers that have been added as contacts";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location for customer and company Route tracking";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "To use";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To uplaod photos of pools and pool service";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of pools and equipment to attach to service reports or repair requests.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Import contact details you select when adding a customer.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Track progress on an active service route and notify you when you approach a stop, including while the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Show your location on the route map and identify nearby service stops.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in Drip Drop to your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos of pools or equipment to attach to service visits and repair requests.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

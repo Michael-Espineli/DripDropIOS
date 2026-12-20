@@ -1285,6 +1285,13 @@ struct OwnPaysheet: Decodable {
         let subtotalCents, adjustmentCents, totalCents: Int
         let paidAt: Double?
         let paymentReference, notes, paidNotes: String
+
+        func periodLabel(in timeZone: String) -> String {
+            let zone = TimeZone(identifier: timeZone) ?? .current
+            let start = startDate.map { OwnPaysheet.day(OwnPaysheet.key(Date(timeIntervalSince1970: $0 / 1000), in: zone)) } ?? "—"
+            let end = endDate.map { OwnPaysheet.day(OwnPaysheet.key(Date(timeIntervalSince1970: $0 / 1000), in: zone)) } ?? "—"
+            return "\(start) – \(end)"
+        }
     }
     let version: Int
     let companyName, technicianName, timeZone, startDateKey, endDateKey: String
@@ -1421,10 +1428,11 @@ struct OwnPayIssue: Identifiable { let id = UUID(); let title: String; let lineI
 struct OwnPaysheetSummaryView: View {
     let sheet: OwnPaysheet
     var showsPayTotals = true
+    var heading: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            WorkspaceSectionHeading(title: sheet.statement?.reference ?? "Earnings summary", systemImage: "doc.text")
+            WorkspaceSectionHeading(title: heading ?? sheet.statement?.reference ?? "Earnings summary", systemImage: "doc.text")
             VStack(alignment: .leading, spacing: 4) {
                 Text(sheet.technicianName).font(.headline)
                 Text(sheet.companyName).font(.subheadline).foregroundStyle(.secondary)
@@ -1480,9 +1488,14 @@ struct OwnPaysheetWorkView: View {
     var report: (OwnPayIssue) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            WorkspaceSectionHeading(title: "Verify your work", systemImage: "checklist")
-            Text("Day → route → stop → tasks. Included work stays visible without a separate earnings line.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if sheet.days.isEmpty { Text("No completed work or earnings found for this period.").font(.subheadline).foregroundStyle(.secondary) }
+            WorkspaceSectionHeading(title: sheet.statement == nil ? "Verify your work" : "Statement line items", systemImage: "checklist")
+            if sheet.statement == nil {
+                Text("Day → route → stop → tasks. Included work stays visible without a separate earnings line.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if sheet.days.isEmpty {
+                Text(sheet.statement == nil ? "No completed work or earnings found for this period." : "No line items are available for this statement.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             ForEach(sheet.days) { day in
                 VStack(alignment: .leading, spacing: 12) {
                     Text(OwnPaysheet.day(day.id)).font(.headline)
@@ -1664,11 +1677,11 @@ struct TechnicianPaysheetView: View {
             if sheet.statements.isEmpty { Text("No finalized statements yet. Your current earnings are available on Paysheet.").font(.subheadline).foregroundStyle(.secondary) }
             ForEach(sheet.statements) { statement in
                 NavigationLink {
-                    OwnPayStatementView(companyId: companyId, statementId: statement.id)
+                    OwnPayStatementView(companyId: companyId, statement: statement, timeZone: sheet.timeZone)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack { Text(statement.reference).fontWeight(.semibold); Spacer(); Text(ownPayMoney(statement.totalCents)).fontWeight(.bold) }
-                        Text("\(OwnPaysheet.date(statement.startDate)) – \(OwnPaysheet.date(statement.endDate))").font(.caption)
+                        Text(statement.periodLabel(in: sheet.timeZone)).font(.caption)
                         Text(statement.paidAt != nil || statement.status == "paid" ? "Recorded paid" : "Approved · unpaid").font(.caption)
                     }.padding(.vertical, 10)
                 }.buttonStyle(.plain)
@@ -1692,24 +1705,39 @@ struct TechnicianPaysheetView: View {
     }
 }
 struct OwnPayStatementView: View {
-    let companyId, statementId: String
+    let companyId: String
+    let statement: OwnPaysheet.Statement
+    let timeZone: String
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var model = OwnPaysheetModel()
+    @State private var history: TechnicianWorkHistory?
+    @State private var historyLoading = true
+    @State private var historyError: String?
+    @State private var historyRequest = UUID()
+    @State private var selectedIssue: OwnPayIssue?
+
+    private var periodLabel: String { model.sheet?.periodLabel ?? statement.periodLabel(in: timeZone) }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                if model.loading { ProgressView("Loading statement…") }
-                if let error = model.error { Text(error).foregroundStyle(.red); Button("Try Again") { Task { await load() } }.buttonStyle(WorkspaceOutlinedButtonStyle()) }
+            VStack(alignment: .leading, spacing: 14) {
+                WorkspaceIdentityHeader(title: statement.reference, eyebrow: "Pay statement", subtitle: periodLabel, systemImage: "doc.text")
+                comparison
                 if let sheet = model.sheet {
-                    OwnPaysheetSummaryView(sheet: sheet)
                     OwnPayBreakdownView(sheet: sheet)
                     OwnPaysheetWorkView(sheet: sheet) { selectedIssue = $0 }
                 }
-            }.padding(14)
+            }
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+            .padding(14)
         }
         .background(Color.listColor.ignoresSafeArea())
         .environment(\.workspaceUsesRaisedPanels, true)
         .navigationTitle("Statement")
-        .task(id: statementId) { await load() }
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: companyId + ":" + statement.id) { await load() }
         .refreshable { await load() }
         .sheet(item: $selectedIssue) { issue in
             NavigationStack {
@@ -1723,8 +1751,67 @@ struct OwnPayStatementView: View {
             }
         }
     }
-    @State private var selectedIssue: OwnPayIssue?
-    @MainActor private func load() async { await model.load(companyId: companyId, statementId: statementId) }
+
+    private var comparison: some View {
+        let layout = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+        return layout {
+            statementSummary.frame(maxWidth: .infinity, alignment: .leading)
+            WorkspacePanel(title: "Work history", systemImage: "clock.arrow.circlepath") {
+                Text(history?.periodLabel ?? periodLabel).font(.subheadline).foregroundStyle(.secondary)
+                if historyLoading {
+                    ProgressView("Loading work history…").tint(.poolBlue)
+                } else if let historyError {
+                    Text(historyError).foregroundStyle(.secondary)
+                    Button("Retry work history") { Task { await loadHistory() } }.buttonStyle(WorkspaceOutlinedButtonStyle())
+                } else if let history {
+                    TechnicianWorkHistoryDays(history: history)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var statementSummary: some View {
+        if model.loading {
+            WorkspacePanel(title: "Earnings summary", systemImage: "doc.text") {
+                ProgressView("Loading statement…").tint(.poolBlue)
+            }
+        } else if let error = model.error {
+            WorkspacePanel(title: "Statement unavailable", systemImage: "exclamationmark.circle") {
+                Text(error).foregroundStyle(.secondary)
+                Button("Retry statement") { Task { await model.load(companyId: companyId, statementId: statement.id) } }
+                    .buttonStyle(WorkspaceOutlinedButtonStyle())
+            }
+        } else if let sheet = model.sheet {
+            OwnPaysheetSummaryView(sheet: sheet, heading: "Earnings summary")
+        }
+    }
+
+    @MainActor private func load() async {
+        async let summary: Void = model.load(companyId: companyId, statementId: statement.id)
+        await loadHistory()
+        await summary
+    }
+
+    @MainActor private func loadHistory() async {
+        let request = UUID()
+        historyRequest = request
+        historyLoading = true
+        historyError = nil
+        do {
+            let loaded = try await TechnicianWorkHistory.load(companyId: companyId, statementId: statement.id)
+            guard request == historyRequest, !Task.isCancelled else { return }
+            history = loaded
+            historyLoading = false
+        } catch {
+            guard request == historyRequest, !Task.isCancelled else { return }
+            history = nil
+            historyError = error.userFacingMessage
+            historyLoading = false
+        }
+    }
 }
 
 private func ownPayMoney(_ cents: Int) -> String { (Double(cents) / 100).formatted(.currency(code: "USD")) }

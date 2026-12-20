@@ -284,13 +284,13 @@ private extension SignUpView {
             agreementRow(
                 isSelected: $agreeToPrivacyPolicy,
                 title: "Privacy Policy",
-                url: "https://dripdrop-poolapp.com/PrivacyPolicy"
+                url: "https://dripdrop-poolapp.com/privacyPolicy"
             )
 
             agreementRow(
                 isSelected: $agreeToTerms,
                 title: "Terms and Conditions",
-                url: "https://dripdrop-poolapp.com/TermsAndConditions"
+                url: "https://dripdrop-poolapp.com/termsOfService"
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)

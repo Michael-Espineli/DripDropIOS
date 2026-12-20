@@ -85,7 +85,6 @@ struct UserSettings: View {
     init(dataService: any ProductionDataServiceProtocol, isEmbedded: Bool = false) {
         self.dataService = dataService
         _VM = StateObject(wrappedValue: UserSettingsViewModel(dataService: dataService))
-        _authVM = StateObject(wrappedValue: AuthenticationViewModel(dataService: dataService))
         self.isEmbedded = isEmbedded
     }
 
@@ -94,7 +93,6 @@ struct UserSettings: View {
     private let dataService: any ProductionDataServiceProtocol
 
     @StateObject private var VM: UserSettingsViewModel
-    @StateObject private var authVM: AuthenticationViewModel
 
     @State private var showRedeemInviteCode = false
     @State private var showResetPasswordAlert = false
@@ -273,9 +271,21 @@ private extension UserSettings {
                 }
             }
             .buttonStyle(.plain)
-            .sheet(isPresented: $VM.showDeleteAccountConfirmation, onDismiss: refreshAuthenticationState) {
-                DeleteUserConfirmation(dataService: dataService)
+            .sheet(isPresented: $VM.showDeleteAccountConfirmation) {
+                DeleteUserConfirmation()
             }
+
+            Divider()
+                .padding(.leading, 46)
+
+            Link(destination: URL(string: "https://dripdrop-poolapp.com/privacyPolicy")!) {
+                settingsRow(title: "Privacy Policy", subtitle: "How Drip Drop handles your data.", systemImage: "hand.raised") {
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -404,20 +414,6 @@ private extension UserSettings {
                 resetPasswordAlertMessage = "We could not send a password reset email for this account."
             }
             showResetPasswordAlert = true
-        }
-    }
-
-    func refreshAuthenticationState() {
-        Task {
-            print("Checking if User Exists")
-            do {
-                print("[User Settings][On Dismiss Show Delete Account Confirmation]")
-                try await authVM.onInitialLoad()
-            } catch {
-                print("Error Root View")
-                print(error)
-                masterDataManager.showSignInView = true
-            }
         }
     }
 

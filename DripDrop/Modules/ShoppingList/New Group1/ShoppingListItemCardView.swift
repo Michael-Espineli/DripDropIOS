@@ -113,12 +113,14 @@ final class ShoppingListItemCardViewModel: ObservableObject {
 
 
 struct ShoppingListItemCardView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.workspaceUsesRaisedPanels) private var usesRaisedPanels
     @EnvironmentObject var masterDataManager: MasterDataManager
 
     let dataService: any ProductionDataServiceProtocol
     let shoppingListItem: ShoppingListItem
     let compact: Bool
+    private let usesPanelSurface: Bool
     private let onOpenDetails: (() -> Void)?
     private let onChangeStatus: (() -> Void)?
 
@@ -128,12 +130,14 @@ struct ShoppingListItemCardView: View {
         dataService: any ProductionDataServiceProtocol,
         shoppingListItem: ShoppingListItem,
         compact: Bool = false,
+        usesPanelSurface: Bool = false,
         onOpenDetails: (() -> Void)? = nil,
         onChangeStatus: (() -> Void)? = nil
     ) {
         self.dataService = dataService
         self.shoppingListItem = shoppingListItem
         self.compact = compact
+        self.usesPanelSurface = usesPanelSurface
         self.onOpenDetails = onOpenDetails
         self.onChangeStatus = onChangeStatus
         _viewModel = StateObject(
@@ -142,7 +146,20 @@ struct ShoppingListItemCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 7 : 12) {
+        card
+            .task(id: shoppingListItem.id) {
+                guard let company = masterDataManager.currentCompany else { return }
+
+                try? await viewModel.onLoad(
+                    companyId: company.id,
+                    shoppingListItem: shoppingListItem
+                )
+            }
+    }
+
+    @ViewBuilder
+    private var card: some View {
+        let content = VStack(alignment: .leading, spacing: compact ? 7 : 12) {
             if let onOpenDetails {
                 Button(action: onOpenDetails) {
                     cardContent
@@ -164,22 +181,22 @@ struct ShoppingListItemCardView: View {
                 .accessibilityLabel("Change status for \(displayName)")
             }
         }
-        .padding(compact ? 10 : 12)
-        .background(
-            usesRaisedPanels ? AnyShapeStyle(WorkspaceCardBackground(light: .thinMaterial)) : AnyShapeStyle(.thinMaterial),
-            in: RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
-                .stroke(statusTint.opacity(0.22), lineWidth: 1)
-        }
-        .task(id: shoppingListItem.id) {
-            guard let company = masterDataManager.currentCompany else { return }
 
-            try? await viewModel.onLoad(
-                companyId: company.id,
-                shoppingListItem: shoppingListItem
-            )
+        let padding: CGFloat = compact ? 10 : 12
+        if usesPanelSurface {
+            content
+                .modifier(WorkspacePanelSurface(padding: padding))
+                .contentShape(Rectangle())
+        } else {
+            let shape = RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
+            let background = usesRaisedPanels
+                ? AnyShapeStyle(WorkspaceCardBackground(light: .thinMaterial))
+                : AnyShapeStyle(.thinMaterial)
+
+            content
+                .padding(padding)
+                .background(background, in: shape)
+                .overlay { shape.stroke(statusTint.opacity(0.22), lineWidth: 1) }
         }
     }
 }
@@ -573,21 +590,14 @@ extension ShoppingListItemCardView {
     }
 
     private var statusTint: Color {
-        let status = shoppingListItem.status.rawValue.lowercased()
-
-        if status.contains("delivered") || status.contains("installed") {
-            return .green
+        let palette: (tone: WorkspaceTone, tint: Color) = switch shoppingListItem.status {
+        case .needToPurchase: (.amber, .orange)
+        case .purchased: (.blue, .blue)
+        case .delivered, .installed: (.emerald, .green)
+        case .invoiced: (.slate, .secondary)
         }
 
-        if status.contains("purchased") {
-            return .blue
-        }
-
-        if status.contains("need") || status.contains("purchase") {
-            return .orange
-        }
-
-        return .secondary
+        return usesPanelSurface ? palette.tone.foreground(in: colorScheme) : palette.tint
     }
 }
 private enum ShoppingListItemMoneyFormatter {

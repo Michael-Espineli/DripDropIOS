@@ -2739,9 +2739,6 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
         try await stripeInvoiceDocument(invoiceId: stripeInvoiceId)
             .delete()
     }
-    func deleteDBUser(userId:String) async throws{
-        try await userDocument(userId: userId).delete()
-    }
     
     func getAccountsPayableInvoice(companyId: String) async throws -> [StripeInvoice] {
         return try await stripeInvoiceCollection()

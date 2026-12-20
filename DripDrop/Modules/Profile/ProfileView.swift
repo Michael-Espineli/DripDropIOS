@@ -55,7 +55,15 @@ struct ProfileView: View {
 
 }
 
-private struct TechnicianWorkHistory: Decodable {
+struct TechnicianWorkHistory: Decodable {
+    private enum ResponseError: LocalizedError {
+        case unsupported
+
+        var errorDescription: String? {
+            "Work History needs a server update. Contact support if this message keeps appearing."
+        }
+    }
+
     struct Stop: Decodable, Identifiable {
         let id, name, type: String
     }
@@ -78,6 +86,20 @@ private struct TechnicianWorkHistory: Decodable {
 
     let companyName, technicianName, startDateKey, endDateKey: String
     let days: [Day]
+
+    static func load(companyId: String, period: OwnPayPeriod? = nil, statementId: String? = nil) async throws -> Self {
+        var payload = ["companyId": companyId, "mode": "workHistory", "timeZone": TimeZone.current.identifier]
+        if let period {
+            payload["startDateKey"] = period.start
+            payload["endDateKey"] = period.end
+        }
+        if let statementId { payload["statementId"] = statementId }
+        let response = try await FunctionsManager.shared.technicianWorkflow("getTechnicianPaysheet", payload: payload)
+        guard response["mode"] as? String == "workHistory",
+              statementId == nil || response["statementId"] as? String == statementId else { throw ResponseError.unsupported }
+        return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: response))
+    }
+
     var periodLabel: String { "\(OwnPaysheet.day(startDateKey)) – \(OwnPaysheet.day(endDateKey))" }
     var stopCount: Int { days.reduce(0) { $0 + $1.stopCount } }
     var routeCount: Int { Set(days.flatMap(\.routes).compactMap(\.routeId)).count }
@@ -140,23 +162,7 @@ private struct CompanyUserProfileHistoryView: View {
                 } else if let history {
                     TechnicianExcelDownload(filename: "Work History \(history.startDateKey) to \(history.endDateKey)") { history.excelSheets }
                     WorkspacePanel(title: "Work by day", systemImage: "calendar") {
-                        if history.days.isEmpty {
-                            Text("No completed service stops or routes in this period.").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        ForEach(history.days) { day in
-                            DisclosureGroup {
-                                ForEach(day.routes) { route in
-                                    routeDetail(route)
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(OwnPaysheet.day(day.id)).font(.subheadline.bold()).foregroundStyle(.primary)
-                                    Text("\(day.stopCount) \(day.stopCount == 1 ? "stop" : "stops") · \(day.routeCount) \(day.routeCount == 1 ? "route" : "routes")")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .modifier(WorkspaceInputSurface())
-                        }
+                        TechnicianWorkHistoryDays(history: history)
                     }
                 }
             }
@@ -170,6 +176,48 @@ private struct CompanyUserProfileHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: period) { await load() }
         .refreshable { await load() }
+    }
+
+    @MainActor private func load() async {
+        let token = UUID()
+        request = token
+        history = nil
+        errorMessage = nil
+        loading = true
+        do {
+            let decoded = try await TechnicianWorkHistory.load(companyId: company.id, period: period)
+            guard request == token, !Task.isCancelled else { return }
+            history = decoded
+            loading = false
+        } catch {
+            guard request == token, !Task.isCancelled else { return }
+            errorMessage = error.userFacingMessage
+            loading = false
+        }
+    }
+}
+
+struct TechnicianWorkHistoryDays: View {
+    let history: TechnicianWorkHistory
+
+    var body: some View {
+        if history.days.isEmpty {
+            Text("No completed service stops or routes in this period.").font(.subheadline).foregroundStyle(.secondary)
+        }
+        ForEach(history.days) { day in
+            DisclosureGroup {
+                ForEach(day.routes) { route in
+                    routeDetail(route)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(OwnPaysheet.day(day.id)).font(.subheadline.bold()).foregroundStyle(.primary)
+                    Text("\(day.stopCount) \(day.stopCount == 1 ? "stop" : "stops") · \(day.routeCount) \(day.routeCount == 1 ? "route" : "routes")")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .modifier(WorkspaceInputSurface())
+        }
     }
 
     private func routeDetail(_ route: TechnicianWorkHistory.Route) -> some View {
@@ -197,30 +245,6 @@ private struct CompanyUserProfileHistoryView: View {
         .padding(.vertical, 6)
     }
 
-    @MainActor private func load() async {
-        let token = UUID()
-        request = token
-        history = nil
-        errorMessage = nil
-        loading = true
-        do {
-            var payload = ["companyId": company.id, "mode": "workHistory", "timeZone": TimeZone.current.identifier]
-            if let period {
-                payload["startDateKey"] = period.start
-                payload["endDateKey"] = period.end
-            }
-            let result = try await FunctionsManager.shared.technicianWorkflow("getTechnicianPaysheet", payload: payload)
-            guard result["mode"] as? String == "workHistory" else { throw FireBaseRead.unableToRead }
-            let decoded = try JSONDecoder().decode(TechnicianWorkHistory.self, from: JSONSerialization.data(withJSONObject: result))
-            guard request == token, !Task.isCancelled else { return }
-            history = decoded
-            loading = false
-        } catch {
-            guard request == token, !Task.isCancelled else { return }
-            errorMessage = error.userFacingMessage
-            loading = false
-        }
-    }
 }
 
 struct PersonalVehicleDetailView: View {
