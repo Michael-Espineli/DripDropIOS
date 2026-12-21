@@ -185,7 +185,7 @@ private struct RouteTextMessageTemplateContext {
         let customerName = firstNonEmpty([
             customer?.displayAsCompany == true ? customer?.company : nil,
             [customer?.firstName, customer?.lastName]
-                .compactMap { clean($0) }
+                .map { clean($0) }
                 .filter { !$0.isEmpty }
                 .joined(separator: " "),
             stop.customerName
@@ -213,15 +213,21 @@ private struct RouteTextMessageTemplateContext {
             "serviceAddress": serviceAddress,
             "poolName": firstNonEmpty([serviceLocation?.nickName]),
             "serviceLocationName": firstNonEmpty([serviceLocation?.nickName]),
-            "stopType": stop.type
+            "stopType": clean(stop.type)
         ])
     }
 
     private static func clean(_ value: String?) -> String {
-        (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "undefined", "null":
+            return ""
+        default:
+            return trimmed
+        }
     }
 
-    private static func firstNonEmpty(_ values: [String?]) -> String {
+    static func firstNonEmpty(_ values: [String?]) -> String {
         values
             .map { clean($0) }
             .first { !$0.isEmpty } ?? ""
@@ -433,17 +439,16 @@ struct RouteStopCardView: View {
             }
         }
         .sheet(isPresented: $showTextTemplatePicker) {
+            let context = routeTextTemplateContext
+            let customerName = context.values["customerName"] ?? ""
             RouteTextTemplatePickerSheet(
                 templates: VM.textTemplates,
                 isLoadingTemplates: VM.isLoadingTextTemplates,
-                customerName: routeTextCustomerName,
+                customerName: customerName.isEmpty ? "Customer" : customerName,
                 phoneNumber: routeTextPhoneNumber,
-                serviceAddress: routeTextServiceAddress,
+                serviceAddress: context.values["serviceAddress"] ?? "",
                 draftMessage: { template in
-                    renderRouteTextTemplate(
-                        template,
-                        context: routeTextTemplateContext
-                    )
+                    renderRouteTextTemplate(template, context: context)
                 },
                 onOpenTextDraft: { template in
                     openTextDraft(template: template)
@@ -594,45 +599,10 @@ extension RouteStopCardView {
     }
 
     private var routeTextPhoneNumber: String {
-        [
+        RouteTextMessageTemplateContext.firstNonEmpty([
             VM.customer?.phoneNumber,
             VM.serviceLocation?.mainContact.phoneNumber
-        ]
-            .map { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? ""
-    }
-
-    private var routeTextCustomerName: String {
-        let customerCompanyName = VM.customer?.displayAsCompany == true
-            ? VM.customer?.company
-            : nil
-        let fullName = [
-            VM.customer?.firstName,
-            VM.customer?.lastName
-        ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-
-        return [
-            customerCompanyName,
-            fullName,
-            stop.customerName
-        ]
-            .map { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? "Customer"
-    }
-
-    private var routeTextServiceAddress: String {
-        [
-            stop.address.streetAddress,
-            stop.address.city,
-            stop.address.state,
-            stop.address.zip
-        ]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
+        ])
     }
 
     private var routeTextTemplateContext: RouteTextMessageTemplateContext {
