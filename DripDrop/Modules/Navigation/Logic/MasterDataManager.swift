@@ -245,7 +245,10 @@ class MasterDataManager: ObservableObject {
     }
 
     func isFeatureEnabled(_ feature: FeatureFlagKey) -> Bool {
-        featureFlags[feature.rawValue]?.enabled ?? false
+        guard let flag = featureFlags[feature.rawValue], flag.enabled else { return false }
+
+        // Older development environments may already have an enabled, unnamed slot 24.
+        return feature != .poolVolumeGuide || !flag.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
   func checkForSubscriptionStatus() {
       Task{

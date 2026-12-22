@@ -84,17 +84,8 @@ final class AuthenticationManager {
     }
     @discardableResult
     func signInUser(email:String, password:String) async throws -> AuthDataResultModel{
-        print("Check Point 2")
-        
         let authDataResult = try await Auth.auth().signIn(withEmail: email, password: password)
-        
-        print("Check Point 3")
-        
-        let result = AuthDataResultModel(user: authDataResult.user)
-        print("Check Point 4")
-        
-        print("Successfully Signed In : \(result)")
-        return result
+        return AuthDataResultModel(user: authDataResult.user)
     }
     func signOut() throws {
         try Auth.auth().signOut()

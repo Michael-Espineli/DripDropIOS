@@ -3607,7 +3607,7 @@ final class ProductionDataService:ProductionDataServiceProtocol,ObservableObject
                 if let error { print("[Messages] Inbox query failed: \(error)") }
                 buckets[index] = snapshot?.documents.compactMap { try? $0.data(as: Chat.self) } ?? []
                 let chats = Dictionary(grouping: buckets.values.flatMap { $0 }, by: \.id)
-                    .compactMap { $0.value.first }
+                    .compactMap { $0.value.max { $0.mostRecentChat < $1.mostRecentChat } }
                     .sorted { $0.mostRecentChat > $1.mostRecentChat }
                 completion(chats)
             }

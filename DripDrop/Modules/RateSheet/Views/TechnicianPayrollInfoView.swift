@@ -1570,6 +1570,7 @@ struct TechnicianPaysheetView: View {
     }
 
     let companyId: String
+    @EnvironmentObject private var masterDataManager: MasterDataManager
     @StateObject private var model = OwnPaysheetModel()
     @State private var section: Section = .paysheet
     @State private var period: OwnPayPeriod?
@@ -1601,6 +1602,9 @@ struct TechnicianPaysheetView: View {
                     }
                 case .history:
                     if let sheet = model.sheet { history(sheet) }
+                    if masterDataManager.isFeatureEnabled(.employeePayroll) {
+                        OwnConfirmedPayrollView(companyId: companyId)
+                    }
                 case .requests:
                     TechnicianPayRequestSection(companyId: companyId, workTypes: [], initialRequestType: "payout", ownPayChoices: payChoices)
                 }
@@ -1702,6 +1706,75 @@ struct TechnicianPaysheetView: View {
     }
     @MainActor private func load() async {
         await model.load(companyId: companyId, start: period?.start, end: period?.end)
+    }
+}
+
+private struct OwnConfirmedPayrollView: View {
+    struct Pay: Decodable, Identifiable {
+        let id: String
+        let paidDay: String
+        let timeMs: Double
+        let grossCents: Int
+        let withholdingCents: Int
+        let deductionsCents: Int
+        let netCents: Int
+    }
+    struct Report: Decodable {
+        let results: [Pay]
+        let totals: ConfirmedPayrollAmounts
+    }
+    let companyId: String
+    private let currentYear = Calendar.current.component(.year, from: Date())
+    @State private var year = Calendar.current.component(.year, from: Date())
+    @State private var report: Report?
+    @State private var error = ""
+
+    var body: some View {
+        WorkspacePanel(title: "Confirmed employee payroll", systemImage: "checkmark.circle") {
+            Picker("Pay year", selection: $year) {
+                ForEach((0..<8), id: \.self) { offset in
+                    Text(String(currentYear - offset)).tag(currentYear - offset)
+                }
+            }
+            if !error.isEmpty {
+                Text(error).foregroundStyle(.red)
+            } else if let report {
+                if report.results.isEmpty {
+                    Text("No confirmed results for \(String(year)).").foregroundStyle(.secondary)
+                } else {
+                    DisclosureGroup("Year to date") {
+                        ForEach(ConfirmedPayrollAmounts.fields.indices.dropLast(), id: \.self) { index in
+                            let field = ConfirmedPayrollAmounts.fields[index]
+                            LabeledContent(field.title, value: ownPayMoney(report.totals[keyPath: field.value]))
+                        }
+                    }
+                    ForEach(report.results) { result in
+                        DisclosureGroup(OwnPaysheet.day(result.paidDay)) {
+                            LabeledContent("Hours", value: (result.timeMs / 3600000).formatted(.number.precision(.fractionLength(2))))
+                            LabeledContent("Gross pay", value: ownPayMoney(result.grossCents))
+                            LabeledContent("Tax withheld", value: ownPayMoney(result.withholdingCents))
+                            LabeledContent("Other deductions", value: ownPayMoney(result.deductionsCents))
+                            LabeledContent("Net pay", value: ownPayMoney(result.netCents))
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Loading payroll results")
+            }
+        }
+        .task(id: year) {
+            report = nil
+            error = ""
+            do {
+                let response = try await FunctionsManager.shared.technicianWorkflow("manageCompanyPayroll", payload: [
+                    "companyId": companyId, "action": "ownResults", "year": year
+                ])
+                let data = try JSONSerialization.data(withJSONObject: response)
+                if !Task.isCancelled { report = try JSONDecoder().decode(Report.self, from: data) }
+            } catch {
+                if !Task.isCancelled { self.error = error.userFacingMessage }
+            }
+        }
     }
 }
 struct OwnPayStatementView: View {

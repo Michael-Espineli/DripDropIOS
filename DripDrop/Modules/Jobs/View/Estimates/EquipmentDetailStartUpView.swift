@@ -30,7 +30,6 @@ struct EquipmentDetailStartUpView: View {
     @State var serviceFrequency:String? = ""
     @State var serviceFrequencyEvery:String? = ""
     @State var images:[UIImage] = []
-    @State var selectedPhotos:[DripDropImage] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -38,42 +37,7 @@ struct EquipmentDetailStartUpView: View {
                 equipmentDetailCard(equipmentBinding(for: selectedEquipment))
             }
         }
-        .onAppear(perform: {
-            print("")
 
-            print("On Appear selectedEquipmentId")
-            selectedPhotos = []
-            if let preselectedPhotos = photos[selectedEquipmentId] {
-                selectedPhotos = preselectedPhotos
-                print(preselectedPhotos)
-            } else {
-                selectedPhotos = []
-            }
-        })
-        .onChange(of: selectedEquipmentId, perform: { id in
-            print("")
-            selectedPhotos = []
-            print("Change of selected Equipment Id")
-            if let preselectedPhotos = photos[id] {
-                selectedPhotos = preselectedPhotos
-                print("selectedPhotos")
-
-                print(selectedPhotos)
-
-            } else {
-                selectedPhotos = []
-                print("selectedPhotos")
-                print(selectedPhotos)
-
-            }
-        })
-        .onChange(of: selectedPhotos, perform: { images in
-            print("")
-            print("Change Of Selected Photos")
-            print(images)
-            guard !selectedEquipmentId.isEmpty else { return }
-            photos[selectedEquipmentId] = images
-        })
     }
 }
 
@@ -193,7 +157,14 @@ private extension EquipmentDetailStartUpView {
                 Label("Equipment Photos", systemImage: "camera.fill")
                     .font(.headline.weight(.semibold))
 
-                PhotoContentView(selectedImages: $selectedPhotos)
+                let equipmentId = equipment.wrappedValue.id
+                PhotoContentView(selectedImages: Binding(
+                    get: { photos[equipmentId] ?? [] },
+                    set: { images in
+                        guard equipmentList.contains(where: { $0.id == equipmentId }) else { return }
+                        photos[equipmentId] = images
+                    }
+                ))
             }
         }
         .padding(10)
@@ -419,7 +390,6 @@ private extension EquipmentDetailStartUpView {
     func deleteEquipment(_ equipment: Equipment) {
         let removedEquipmentId = equipment.id
         selectedEquipmentId = ""
-        selectedPhotos = []
         photos[removedEquipmentId] = nil
         equipmentList.removeAll { $0.id == removedEquipmentId }
     }

@@ -79,6 +79,7 @@ final class CompanyPayStatementsViewModel: ObservableObject {
     var candidateLineItems: [TechnicianPayLineItem] {
         lineItems.filter {
             $0.calculationStatus == .approved &&
+            !$0.isEmployeeClockEarning &&
             $0.payStatementId == nil &&
             $0.paidAt == nil
         }

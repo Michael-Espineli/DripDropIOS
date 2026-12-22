@@ -20,12 +20,39 @@ struct ChatListView: View {
     }
     @State var searchTerm:String = ""
     @State private var showsSearch = false
-    @State var chatList:[Chat] = []
+    @State private var companyInbox = false
+    @State private var unansweredOnly = false
+
+    private var canReview: Bool {
+        masterDataManager.currentCompany != nil && masterDataManager.role?.canViewOtherMessages == true
+    }
+
+    private var scope: String {
+        "\(masterDataManager.user?.id ?? "")/\(masterDataManager.currentCompany?.id ?? "")/\(canReview)"
+    }
+
+    private var visibleChats: [Chat] {
+        guard let uid = masterDataManager.user?.id else { return [] }
+        let company = masterDataManager.currentCompany?.id ?? ""
+        return chatVM.listOfChats.filter { chat in
+            if companyInbox {
+                return canReview && chat.companyIds == Set([company]) &&
+                    chat.audienceKind == "external" && chat.visibility != .companyToCompany
+            }
+            return chat.participantIds.contains(uid) || (canReview && chat.companyIds.contains(company))
+        }
+    }
+
+    private func needsReply(_ chat: Chat) -> Bool {
+        chat.companyIdsWhoHaveNotRead?.contains(masterDataManager.currentCompany?.id ?? "") == true
+    }
     
     private var filteredChats: [Chat] {
-        if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return chatVM.listOfChats }
+        let rows = visibleChats.filter { !companyInbox || !unansweredOnly || needsReply($0) }
+        if searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return rows }
         let lower = searchTerm.lowercased()
-        return chatVM.listOfChats.filter { chat in
+        return rows.filter { chat in
+            if chat.participants.contains(where: { $0.userName.lowercased().contains(lower) }) { return true }
             // Match by other participant name (derive from participants)
             let currentUserId = masterDataManager.user?.id
             let title = chat.displayTitle(currentUserId: currentUserId).lowercased()
@@ -52,9 +79,11 @@ struct ChatListView: View {
             composeDock
         }
         .environment(\.workspaceUsesRaisedPanels, true)
-        .navigationTitle("Messages")
+        .navigationTitle(companyInbox ? "Company inbox" : "Messages")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .task(id: scope) {
+            chatVM.removeListenerForChats()
+            if !canReview { companyInbox = false }
             if let user = masterDataManager.user {
                 chatVM.addListenerForVisibleChats(
                     userId: user.id,
@@ -106,7 +135,14 @@ extension ChatListView {
                     LazyVStack(spacing: 10) {
                         ForEach(filteredChats){ chat in
                             Button(action: { handleChatTap(chat) }){
-                                ChatCardViewSmall(dataService: dataService, chat: chat)
+                                VStack(alignment: .leading) {
+                                    if companyInbox {
+                                        Text(chat.participants.map(\.userName).joined(separator: " · "))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                        if needsReply(chat) { Text("Unanswered").font(.caption.bold()).foregroundStyle(.orange) }
+                                    }
+                                    ChatCardViewSmall(dataService: dataService, chat: chat)
+                                }
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -126,7 +162,23 @@ extension ChatListView {
         VStack(alignment: .leading, spacing: 12) {
             WorkspaceSectionHeading(title: messagesListSubtitle, systemImage: "bubble.left.and.bubble.right")
 
-            HStack(spacing: 8) {
+            if canReview {
+                Button {
+                    companyInbox.toggle()
+                    unansweredOnly = false
+                    searchTerm = ""
+                } label: {
+                    Label(companyInbox ? "Back to Messages" : "Company inbox",
+                          systemImage: companyInbox ? "chevron.left" : "tray.full")
+                }
+            }
+            if companyInbox {
+                Picker("Client conversations", selection: $unansweredOnly) {
+                    Text("All clients (\(visibleChats.count))").tag(false)
+                    Text("Unanswered (\(visibleChats.filter(needsReply).count))").tag(true)
+                }.pickerStyle(.segmented)
+            } else {
+                HStack(spacing: 8) {
                 messagesSummaryMetric(
                     title: "Showing",
                     value: "\(filteredChats.count)",
@@ -144,6 +196,7 @@ extension ChatListView {
                     value: "\(companyMessagesCount)",
                     tint: .poolGreen
                 )
+                }
             }
         }
         .modifier(WorkspacePanelSurface())
@@ -162,11 +215,11 @@ extension ChatListView {
                     .background(.thinMaterial, in: Circle())
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(searchTerm.isEmpty ? "No messages yet." : "No messages found.")
+                    Text(companyInbox && unansweredOnly && searchTerm.isEmpty ? "No unanswered messages." : searchTerm.isEmpty ? "No messages yet." : "No messages found.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text(searchTerm.isEmpty ? "Start a new message when you are ready." : "Try another person, message, or linked record.")
+                    Text(companyInbox ? "Check all clients or change your search." : searchTerm.isEmpty ? "Start a new message when you are ready." : "Try another person, message, or linked record.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -175,7 +228,7 @@ extension ChatListView {
                 Spacer()
             }
 
-            if searchTerm.isEmpty {
+            if searchTerm.isEmpty && !companyInbox {
                 Button(action: {
                     showNewChatSheet.toggle()
                 }, label: {
@@ -243,13 +296,13 @@ extension ChatListView {
 
     private var unreadMessagesCount: Int {
         guard let user = masterDataManager.user else { return 0 }
-        return chatVM.listOfChats.filter {
+        return visibleChats.filter {
             $0.isUnread(for: user.id, companyId: masterDataManager.currentCompany?.id)
         }.count
     }
 
     private var companyMessagesCount: Int {
-        chatVM.listOfChats.filter {
+        visibleChats.filter {
             switch $0.visibility ?? .direct {
             case .company, .companyInternal, .companyExternal, .companyToCompany:
                 return true
@@ -262,7 +315,7 @@ extension ChatListView {
     private func handleChatTap(_ chat: Chat) {
         Task {
             if let user = masterDataManager.user {
-                try await dataService.markChatAsRead(userId: user.id, companyId: masterDataManager.currentCompany?.id, chat: chat)
+                try? await dataService.markChatAsRead(userId: user.id, companyId: masterDataManager.currentCompany?.id, chat: chat)
             }
             // Navigate by setting the selected chat in masterDataManager
             if UIDevice.isIPhone {

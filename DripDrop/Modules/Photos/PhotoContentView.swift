@@ -277,16 +277,6 @@ extension PhotoContentView {
                 bottomImageActions
             }
         }
-        .toolbar {
-            if nameField {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    KeyboardDismissButton {
-                        nameField = false
-                    }
-                }
-            }
-        }
     }
 
     var bottomImageActions: some View {

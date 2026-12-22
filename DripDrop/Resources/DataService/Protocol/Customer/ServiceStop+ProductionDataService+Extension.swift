@@ -511,10 +511,34 @@ extension ProductionDataService {
         return try Firestore.Decoder().decode(FieldSurveyDetails.self, from: data)
     }
 
-    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws {
-        let data = try Firestore.Encoder().encode(survey)
-        try await serviceStopDocument(serviceStopId: stopId, companyId: companyId)
-            .updateData(["fieldSurvey": data])
+    func getFieldSurveyPropertyDraft(companyId: String, stopId: String) async throws -> FieldSurveyPropertyDraft? {
+        let snapshot = try await serviceStopDocument(serviceStopId: stopId, companyId: companyId)
+            .collection("fieldSurveyDraft").document("property").getDocument()
+        guard snapshot.exists else { return nil }
+        return try snapshot.data(as: FieldSurveyPropertyDraft.self)
+    }
+
+    func saveFieldSurveyDetails(
+        companyId: String, stopId: String, survey: FieldSurveyDetails, propertyDraft: FieldSurveyPropertyDraft
+    ) async throws {
+        let stop = serviceStopDocument(serviceStopId: stopId, companyId: companyId)
+        let draft = stop.collection("fieldSurveyDraft").document("property")
+        let encoder = Firestore.Encoder()
+        let batch = db.batch()
+        batch.updateData(["fieldSurvey": try encoder.encode(survey)], forDocument: stop)
+        batch.setData(try encoder.encode(propertyDraft), forDocument: draft)
+        try await batch.commit()
+    }
+
+    func uploadFieldSurveyPhoto(companyId: String, stopId: String, image: DripDropImage) async throws -> DripDropStoredImage {
+        let id = image.id.uuidString
+        let reference = ServiceStopImageRefrence(companyId: companyId, id: stopId)
+            .child("survey").child("\(id).jpeg")
+        let metadata = StorageMetadata()
+        metadata.contentType = "image/jpeg"
+        _ = try await reference.putDataAsync(uploadJPEGData(for: image.image), metadata: metadata)
+        let url = try await reference.downloadURL()
+        return DripDropStoredImage(id: id, description: image.name, imageURL: url.absoluteString)
     }
 
     func updateInitialSurveyServiceAgreementRecommendation(
@@ -803,7 +827,7 @@ extension ProductionDataService {
                     // The queue and stop must have the same Firestore timestamp, including fractional seconds.
                     "serviceDate": storedServiceDate,
                     "techId": serviceStop.techId,
-                    "techName": current["tech"] as? String ?? serviceStop.tech,
+                    "techName": current["tech"] as? String ?? "",
                     "attempts": 0
                 ]
 

@@ -1664,8 +1664,16 @@ final class MockDataService:ProductionDataServiceProtocol,ObservableObject {
         mockFieldSurveys["\(companyId)/\(stopId)"]
     }
 
-    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws {
+    func getFieldSurveyPropertyDraft(companyId: String, stopId: String) async throws -> FieldSurveyPropertyDraft? {
+        nil
+    }
+
+    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails, propertyDraft: FieldSurveyPropertyDraft) async throws {
         mockFieldSurveys["\(companyId)/\(stopId)"] = survey
+    }
+
+    func uploadFieldSurveyPhoto(companyId: String, stopId: String, image: DripDropImage) async throws -> DripDropStoredImage {
+        DripDropStoredImage(id: image.id.uuidString, description: image.name, imageURL: "")
     }
 
     func updateFieldSurveyAccess(companyId: String, locationId: String, access: FieldSurveyAccess?, contact: Contact?) async throws {

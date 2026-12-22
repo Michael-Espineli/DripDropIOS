@@ -178,7 +178,6 @@ struct AddEquipmentView: View {
     @EnvironmentObject var masterDataManager: MasterDataManager
     @StateObject var VM: AddEquipmentViewModel
     @State var bodyOfWater: BodyOfWater
-    @FocusState private var focusedInput: Bool
 
     init(dataService: any ProductionDataServiceProtocol, bodyOfWater: BodyOfWater) {
         _VM = StateObject(wrappedValue: AddEquipmentViewModel(dataService: dataService))
@@ -216,14 +215,6 @@ struct AddEquipmentView: View {
         .alert(VM.alertMessage ?? "", isPresented: $VM.showAlert) {
             Button("OK", role: .cancel) { }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                KeyboardDismissButton {
-                    focusedInput = false
-                }
-            }
-        }
         .task {
             if let currentCompany = masterDataManager.currentCompany {
                 do {
@@ -246,7 +237,6 @@ extension AddEquipmentView {
                 GridRow2 {
                     Field(title: "Name") {
                         TextField("Name", text: $VM.name)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -273,7 +263,6 @@ extension AddEquipmentView {
                 if VM.category == .other {
                     Field(title: "Custom Category") {
                         TextField("Custom category", text: $VM.customTypeName)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -305,7 +294,6 @@ extension AddEquipmentView {
                                 VM.manualPdfLink = ""
                             }
                         ))
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -319,7 +307,6 @@ extension AddEquipmentView {
                                 VM.manualPdfLink = ""
                             }
                         ))
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -342,7 +329,6 @@ extension AddEquipmentView {
                 if VM.category == .filter || VM.customTypeName.localizedCaseInsensitiveContains("filter") {
                     Field(title: "Clean Filter Pressure (PSI)") {
                         TextField("e.g., 25", text: $VM.cleanFilterPressure)
-                            .focused($focusedInput)
                             .keyboardType(.numberPad)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
@@ -351,7 +337,6 @@ extension AddEquipmentView {
 
                 Field(title: "Notes") {
                     TextField("Notes", text: $VM.notes, axis: .vertical)
-                        .focused($focusedInput)
                         .submitLabel(.done)
                         .lineLimit(3...8)
                         .textFieldStyle(.plain)

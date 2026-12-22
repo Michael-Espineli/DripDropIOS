@@ -25,77 +25,17 @@ struct StopDataReadingInputView: View {
 
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "testtube.2")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(statusTint)
-                    .frame(width: 34, height: 34)
-                    .background(statusTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(template.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    if !template.UOM.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(template.UOM)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                if hasValue {
-                    Text(displayValue)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.poolGreen)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.poolGreen.opacity(0.12), in: Capsule())
-                }
-
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-            }
-
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(template.amount, id: \.self) { amount in
-                                Button {
-                                    input = amount
-                                } label: {
-                                    amountChip(amount, isSelected: currentReading?.amount == amount)
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            readingInputField
-                        }
-                        .padding(.vertical, 1)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.listColor.opacity(0.72))
+        WaterReadingEntryCard(
+            name: template.name,
+            unit: template.UOM,
+            amounts: template.amount,
+            input: $input,
+            selectedAmount: currentReading?.amount,
+            isExpanded: isExpanded,
+            inputFocus: $chemicalInput,
+            onOpen: { selectedId = template.readingsTemplateId },
+            onSelectAmount: { input = $0 }
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(isExpanded ? Color.poolBlue.opacity(0.35) : Color.black.opacity(0.05), lineWidth: 1)
-        )
-        .contentShape(Rectangle())
         .onChange(of: stopData, perform: { datum in
             syncInput(from: datum)
         })
@@ -105,9 +45,6 @@ struct StopDataReadingInputView: View {
         .onChange(of: bodyOfWaterId, perform: { id in
             syncInput(from: stopData)
         })
-        .onTapGesture {
-            selectedId = template.readingsTemplateId
-        }
         .onChange(of: selectedId, perform: { change in
             chemicalInput = false
         })
@@ -130,59 +67,8 @@ private extension StopDataReadingInputView {
         selectedId == template.readingsTemplateId
     }
 
-    var trimmedInput: String {
-        input.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var hasValue: Bool {
-        !trimmedInput.isEmpty
-    }
-
     var currentReading: Reading? {
         reading(in: stopData)
-    }
-
-    var displayValue: String {
-        guard hasValue else { return "-" }
-        return trimmedInput
-    }
-
-    var statusTint: Color {
-        if hasValue { return Color.poolGreen }
-        if isExpanded { return Color.poolBlue }
-        return Color.secondary.opacity(0.75)
-    }
-
-    var readingInputField: some View {
-        TextField("Input", text: $input)
-            .focused($chemicalInput)
-            .keyboardType(.decimalPad)
-            .font(.subheadline.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .frame(width: 88, height: 36)
-            .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(chemicalInput ? Color.poolBlue.opacity(0.55) : Color.secondary.opacity(0.18), lineWidth: 1)
-            }
-    }
-
-    func amountChip(_ amount: String, isSelected: Bool) -> some View {
-        Text(amount)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .frame(minWidth: 44, minHeight: 36)
-            .padding(.horizontal, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(Color.poolGreen) : AnyShapeStyle(WorkspaceCardBackground(light: Color(.systemBackground))))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? Color.poolGreen : Color.secondary.opacity(0.18), lineWidth: 1)
-            }
     }
 
     func syncInput(from data: StopData) {
@@ -266,4 +152,148 @@ private extension StopDataReadingInputView {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
     }
+}
+
+struct WaterReadingEntryCard: View {
+    let name: String
+    let unit: String
+    let amounts: [String]
+    @Binding var input: String
+    let selectedAmount: String?
+    let isExpanded: Bool
+    let inputFocus: FocusState<Bool>.Binding
+    let onOpen: () -> Void
+    let onSelectAmount: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: onOpen) {
+                header
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(amounts, id: \.self) { amount in
+                            Button {
+                                onSelectAmount(amount)
+                            } label: {
+                                amountChip(amount, isSelected: selectedAmount == amount)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        readingInputField
+                    }
+                    .padding(.vertical, 1)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.listColor.opacity(0.72))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(isExpanded ? Color.poolBlue.opacity(0.35) : Color.black.opacity(0.05), lineWidth: 1)
+        )
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "testtube.2")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(statusTint)
+                .frame(width: 34, height: 34)
+                .background(statusTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                if !unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(unit)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if hasValue {
+                Text(displayValue)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.poolGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.poolGreen.opacity(0.12), in: Capsule())
+            }
+
+            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var trimmedInput: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasValue: Bool {
+        !trimmedInput.isEmpty
+    }
+
+    private var displayValue: String {
+        guard hasValue else { return "-" }
+        return trimmedInput
+    }
+
+    private var statusTint: Color {
+        if hasValue { return Color.poolGreen }
+        if isExpanded { return Color.poolBlue }
+        return Color.secondary.opacity(0.75)
+    }
+
+    private var readingInputField: some View {
+        TextField("Input", text: $input)
+            .accessibilityLabel("\(name) reading")
+            .focused(inputFocus)
+            .keyboardType(.decimalPad)
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(width: 88, height: 36)
+            .background(WorkspaceCardBackground(light: Color(.systemBackground)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(inputFocus.wrappedValue ? Color.poolBlue.opacity(0.55) : Color.secondary.opacity(0.18), lineWidth: 1)
+            }
+    }
+
+    private func amountChip(_ amount: String, isSelected: Bool) -> some View {
+        Text(amount)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(minWidth: 44, minHeight: 36)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? AnyShapeStyle(Color.poolGreen) : AnyShapeStyle(WorkspaceCardBackground(light: Color(.systemBackground))))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(isSelected ? Color.poolGreen : Color.secondary.opacity(0.18), lineWidth: 1)
+            }
+    }
+
 }

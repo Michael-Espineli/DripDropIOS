@@ -99,6 +99,58 @@ enum FieldSurveyWaterTest: String, CaseIterable, Codable, Hashable {
         default: "ppm"
         }
     }
+
+    static func matching(_ template: SavedReadingsTemplate) -> Self? {
+        let name = readingKey(template.name)
+        let chemical = readingKey(template.chemType)
+        let test = allCases.first { $0.templateNames.contains(name) }
+            ?? allCases.first { $0.templateNames.contains(chemical) }
+        guard let test, test.templateUnits.contains(readingKey(template.UOM)) else { return nil }
+        return test
+    }
+
+    private static func readingKey(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private var templateNames: Set<String> {
+        switch self {
+        case .freeChlorine: ["freechlorine", "fc"]
+        case .totalChlorine: ["totalchlorine", "tc"]
+        case .pH: ["ph"]
+        case .totalAlkalinity: ["totalalkalinity", "alkalinity", "ta"]
+        case .calciumHardness: ["calciumhardness", "ch"]
+        case .cyanuricAcid: ["cyanuricacid", "cya", "stabilizer"]
+        case .salt: ["salt", "salinity"]
+        case .waterTemperature: ["watertemperature", "temperature", "temp"]
+        }
+    }
+
+    private var templateUnits: Set<String> {
+        switch self {
+        case .pH: ["", "ph"]
+        case .waterTemperature: ["f", "degf", "fahrenheit", "degreesfahrenheit"]
+        default: ["", "ppm"]
+        }
+    }
+}
+
+struct FieldSurveyReadingOption: Identifiable {
+    let test: FieldSurveyWaterTest
+    let amounts: [String]
+
+    var id: FieldSurveyWaterTest { test }
+
+    static func ordered(using templates: [SavedReadingsTemplate]) -> [Self] {
+        var remaining = Set(FieldSurveyWaterTest.allCases)
+        let configured: [Self] = templates.compactMap { template in
+            guard let test = FieldSurveyWaterTest.matching(template), remaining.remove(test) != nil else { return nil }
+            return Self(test: test, amounts: template.amount)
+        }
+        let manual = FieldSurveyWaterTest.allCases.filter(remaining.contains)
+            .map { Self(test: $0, amounts: []) }
+        return configured + manual
+    }
 }
 
 struct FieldSurveyTestResult: Codable, Hashable {
@@ -197,6 +249,28 @@ struct FieldSurveyDetails: Codable, Hashable {
     var equipment: [String: FieldSurveyEquipmentEntry] = [:]
     var findings: [FieldSurveyFinding] = []
     var followUp = FieldSurveyEstimateFollowUp()
+    var propertyDraftRevision: String?
+}
+
+struct FieldSurveyPropertyDraft: Codable, Hashable {
+    let revision: String
+    let baseRevision: String?
+    let customerId: String
+    let serviceLocationId: String
+    let original: FieldSurveyPropertySnapshot
+    let current: FieldSurveyPropertySnapshot
+    var publishedRevision: String?
+}
+
+struct FieldSurveyPropertySnapshot: Codable, Hashable {
+    var nickName: String
+    var gateCode: String
+    var notes: String
+    var access: FieldSurveyAccess
+    var contact: Contact
+    var photoUrls: [DripDropStoredImage]
+    var bodiesOfWater: [BodyOfWater]
+    var equipment: [Equipment]
 }
 
 struct FieldSurveyChoice<Option: RawRepresentable & CaseIterable & Hashable>: View where Option.RawValue == String {
@@ -251,19 +325,9 @@ let fieldSurveyPhotoGroups: [(String, [String])] = [
                        "Automation Panel", "Booster Pump", "Pool Cleaner"])
 ]
 
-extension FieldSurveyDetails {
-    func resolvingIDs(water: [String: String], equipment: [String: String]) -> Self {
-        var result = self
-        result.waters = Dictionary(waters.map { (water[$0.key] ?? $0.key, $0.value) },
-                                   uniquingKeysWith: { first, _ in first })
-        result.equipment = Dictionary(self.equipment.map { (equipment[$0.key] ?? $0.key, $0.value) },
-                                       uniquingKeysWith: { first, _ in first })
-        return result
-    }
-}
-
 struct FieldSurveyWaterFields: View {
     let name: String
+    let readingTemplates: [SavedReadingsTemplate]
     @Binding var profile: FieldSurveyWaterProfile
     @Binding var assessment: FieldSurveyWaterAssessment
 
@@ -303,18 +367,7 @@ struct FieldSurveyWaterFields: View {
                 .textFieldStyle(.roundedBorder)
 
             Divider()
-            Label("Water Testing", systemImage: "testtube.2")
-                .font(.headline)
-            FieldSurveyChoice(title: "Water Tested and Recorded", selection: $assessment.tested)
-            if assessment.hasReadings, let sampleAt = assessment.sampleAt {
-                LabeledContent("Sample Date and Time") {
-                    Text(sampleAt.formatted(date: .abbreviated, time: .shortened))
-                }
-                .font(.subheadline)
-            }
-            ForEach(FieldSurveyWaterTest.allCases, id: \.self) { test in
-                testField(test)
-            }
+            FieldSurveyReadingInputs(templates: readingTemplates, assessment: $assessment)
         }
         .padding(12)
         .background(.background, in: RoundedRectangle(cornerRadius: 8))
@@ -338,20 +391,6 @@ struct FieldSurveyWaterFields: View {
         .padding(.vertical, 6)
     }
 
-    private func testField(_ test: FieldSurveyWaterTest) -> some View {
-        let reading = Binding(
-            get: { assessment.readings[test.rawValue]?.recordedReading ?? "" },
-            set: { assessment.recordReading($0, for: test, at: Date()) }
-        )
-        let name = test.unit.isEmpty ? test.label : "\(test.label) (\(test.unit))"
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.caption.weight(.semibold))
-            TextField(name, text: reading)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-        }
-    }
-
     private func toggleObservation(_ observation: FieldSurveyPoolObservation) {
         if assessment.observations.contains(observation) {
             assessment.observations.removeAll { $0 == observation }
@@ -360,6 +399,73 @@ struct FieldSurveyWaterFields: View {
         } else {
             assessment.observations.removeAll { $0 == .none || $0 == .notApplicable }
             assessment.observations.append(observation)
+        }
+    }
+}
+
+private struct FieldSurveyReadingInputs: View {
+    let templates: [SavedReadingsTemplate]
+    @Binding var assessment: FieldSurveyWaterAssessment
+    @State private var selectedTest: FieldSurveyWaterTest?
+
+    var body: some View {
+        let options = FieldSurveyReadingOption.ordered(using: templates)
+
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Water Testing", systemImage: "testtube.2")
+                .font(.headline)
+            FieldSurveyChoice(title: "Water Tested and Recorded", selection: $assessment.tested)
+            if assessment.hasReadings, let sampleAt = assessment.sampleAt {
+                LabeledContent("Sample Date and Time") {
+                    Text(sampleAt.formatted(date: .abbreviated, time: .shortened))
+                }
+                .font(.subheadline)
+            }
+            ForEach(options) { option in
+                let test = option.test
+                FieldSurveyReadingRow(
+                    option: option,
+                    reading: Binding(
+                        get: { assessment.readings[test.rawValue]?.recordedReading ?? "" },
+                        set: { assessment.recordReading($0, for: test, at: Date()) }
+                    ),
+                    isExpanded: selectedTest == test,
+                    onOpen: { selectedTest = selectedTest == test ? nil : test },
+                    onAdvance: {
+                        guard let index = options.firstIndex(where: { $0.test == test }) else { return }
+                        selectedTest = options.dropFirst(index + 1).first?.test
+                    }
+                )
+            }
+        }
+    }
+}
+
+private struct FieldSurveyReadingRow: View {
+    let option: FieldSurveyReadingOption
+    @Binding var reading: String
+    let isExpanded: Bool
+    let onOpen: () -> Void
+    let onAdvance: () -> Void
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        WaterReadingEntryCard(
+            name: option.test.label,
+            unit: option.test.unit,
+            amounts: option.amounts,
+            input: $reading,
+            selectedAmount: reading,
+            isExpanded: isExpanded,
+            inputFocus: $inputFocused,
+            onOpen: onOpen,
+            onSelectAmount: { amount in
+                reading = amount
+                onAdvance()
+            }
+        )
+        .onChange(of: isExpanded) { _, expanded in
+            if !expanded { inputFocused = false }
         }
     }
 }

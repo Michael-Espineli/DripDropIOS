@@ -7,6 +7,10 @@
 import SwiftUI
 
 extension TechnicianPayLineItem {
+    var isEmployeeClockEarning: Bool {
+        employeePayBasis == "hourly" && payrollSource == "workLogs"
+    }
+
     var isLegacyTaskEarning: Bool {
         payrollSource != "workOfferIncentive" && (
             source == .serviceStopTask || payrollSource == "jobTask" ||
@@ -21,12 +25,12 @@ extension TechnicianPayLineItem {
     }
 
     var canApproveEarning: Bool {
-        !isLegacyTaskEarning && [.pending, .calculated].contains(calculationStatus) &&
+        !isEmployeeClockEarning && !isLegacyTaskEarning && [.pending, .calculated].contains(calculationStatus) &&
         payStatementId == nil && exportBatchId == nil
     }
 
     var canMarkEarningPaid: Bool {
-        ![.paid, .voided, .needsReview].contains(calculationStatus) && !canClearZeroDollarTask &&
+        !isEmployeeClockEarning && ![.paid, .voided, .needsReview].contains(calculationStatus) && !canClearZeroDollarTask &&
         (!isLegacyTaskEarning || [.approved, .adjusted].contains(calculationStatus))
     }
 }
@@ -242,6 +246,7 @@ final class CompanyPayrollReviewQueueViewModel: ObservableObject {
     }
 
     func void(_ lineItem: TechnicianPayLineItem) async {
+        guard !lineItem.isEmployeeClockEarning else { return }
         if lineItem.canClearZeroDollarTask {
             await clearZeroTasks([lineItem])
             return
@@ -586,7 +591,7 @@ struct PayrollLineItemReviewRow: View {
                 }
             }
 
-            if lineItem.calculationStatus != .paid &&
+            if !lineItem.isEmployeeClockEarning && lineItem.calculationStatus != .paid &&
                 lineItem.calculationStatus != .voided {
                 Button("Void", role: .destructive) {
                     voidAction()

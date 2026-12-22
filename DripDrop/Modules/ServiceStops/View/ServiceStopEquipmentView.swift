@@ -389,16 +389,6 @@ struct EquipmentCard: View {
             } message: {
                 Text(observationMessage ?? "")
             }
-            .toolbar {
-                if pressureFieldFocused {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        KeyboardDismissButton {
-                            pressureFieldFocused = false
-                        }
-                    }
-                }
-            }
             .onAppear {
                 equipmentStatus = equipment.status
                 if let measurement = stopData.equipmentMeasurements.first(where: { $0.equipmentId == equipment.id }) {

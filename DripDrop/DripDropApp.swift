@@ -66,6 +66,10 @@ struct DripDropApp: App {
                 .environmentObject(dataService)
                 .environmentObject(masterRoleManager)
                 .preferredColorScheme(appearance.colorScheme)
+                .background {
+                    KeyboardDismissControl()
+                        .allowsHitTesting(false)
+                }
                 .onChange(of: phase) { newPhase in
                         switch newPhase {
                         case .background: background()

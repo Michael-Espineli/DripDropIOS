@@ -126,7 +126,6 @@ struct EditEquipmentView: View {
     @StateObject var VM: EditEquipmentViewModel
     @State var equipment: Equipment
     @State private var isSaving = false
-    @FocusState private var focusedInput: Bool
 
     init(dataService: any ProductionDataServiceProtocol, equipment: Equipment) {
         _VM = StateObject(wrappedValue: EditEquipmentViewModel(dataService: dataService))
@@ -165,14 +164,6 @@ struct EditEquipmentView: View {
         .navigationBarHidden(true)
         .alert(VM.alertMessage, isPresented: $VM.showAlert) {
             Button("OK", role: .cancel) { }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                KeyboardDismissButton {
-                    focusedInput = false
-                }
-            }
         }
         .alert(isPresented: $VM.showDeleteConfirmation) {
             Alert(
@@ -228,7 +219,6 @@ extension EditEquipmentView {
                 GridRow2 {
                     Field(title: "Name") {
                         TextField("Name", text: $VM.name)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -255,7 +245,6 @@ extension EditEquipmentView {
                 if VM.category == .other {
                     Field(title: "Custom Category") {
                         TextField("Custom category", text: $VM.customTypeName)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -273,7 +262,6 @@ extension EditEquipmentView {
                                 VM.manualPdfLink = ""
                             }
                         ))
-                        .focused($focusedInput)
                         .submitLabel(.done)
                         .textFieldStyle(.plain)
                     }
@@ -287,7 +275,6 @@ extension EditEquipmentView {
                                 VM.manualPdfLink = ""
                             }
                         ))
-                        .focused($focusedInput)
                         .submitLabel(.done)
                         .textFieldStyle(.plain)
                     }
@@ -327,14 +314,12 @@ extension EditEquipmentView {
                     Field(title: "Clean Filter Pressure") {
                         TextField("0", text: $VM.cleanPressure)
                             .keyboardType(.numberPad)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
                     Field(title: "Current Pressure") {
                         TextField("0", text: $VM.currentPressure)
                             .keyboardType(.numberPad)
-                            .focused($focusedInput)
                             .submitLabel(.done)
                             .textFieldStyle(.plain)
                     }
@@ -342,7 +327,6 @@ extension EditEquipmentView {
 
                 Field(title: "Notes") {
                     TextField("Notes", text: $VM.notes, axis: .vertical)
-                        .focused($focusedInput)
                         .submitLabel(.done)
                         .lineLimit(3...8)
                         .textFieldStyle(.plain)

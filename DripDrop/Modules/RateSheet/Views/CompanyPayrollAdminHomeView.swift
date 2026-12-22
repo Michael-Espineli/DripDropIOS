@@ -177,6 +177,62 @@ struct PayrollComingSoonView: View {
     }
 }
 
+struct ConfirmedPayrollAmounts: Decodable {
+    let grossCents: Int
+    let withholdingCents: Int
+    let deductionsCents: Int
+    let netCents: Int
+    let employerTaxesCents: Int
+    let revision: Int?
+
+    static let fields: [(key: String, title: String, value: KeyPath<ConfirmedPayrollAmounts, Int>)] = [
+        ("grossCents", "Gross pay", \.grossCents),
+        ("withholdingCents", "Tax withheld", \.withholdingCents),
+        ("deductionsCents", "Other deductions", \.deductionsCents),
+        ("netCents", "Net pay", \.netCents),
+        ("employerTaxesCents", "Employer taxes", \.employerTaxesCents)
+    ]
+}
+
+private struct ConfirmedPayrollResultEditor: View {
+    let result: ConfirmedPayrollAmounts?
+    let onSave: ([String: Int]) -> Void
+    @State private var inputs: [String: String] = [:]
+
+    private var parsedAmounts: [String: Int] {
+        var amounts: [String: Int] = [:]
+        for field in ConfirmedPayrollAmounts.fields {
+            guard let input = inputs[field.key], let value = Double(input), value >= 0, value <= 1_000_000_000 else { continue }
+            amounts[field.key] = Int((value * 100).rounded())
+        }
+        return amounts
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Confirmed payroll results").font(.headline)
+            ForEach(ConfirmedPayrollAmounts.fields.indices, id: \.self) { index in
+                let field = ConfirmedPayrollAmounts.fields[index]
+                TextField(field.title, text: Binding(
+                    get: { inputs[field.key] ?? "" },
+                    set: { inputs[field.key] = $0 }
+                ))
+                .keyboardType(.decimalPad)
+            }
+            Button(result == nil ? "Save confirmed results" : "Update confirmed results") {
+                onSave(parsedAmounts)
+            }
+            .disabled(parsedAmounts.count != ConfirmedPayrollAmounts.fields.count)
+        }
+        .onAppear {
+            guard let result else { return }
+            inputs = Dictionary(uniqueKeysWithValues: ConfirmedPayrollAmounts.fields.map {
+                ($0.key, String(format: "%.2f", Double(result[keyPath: $0.value]) / 100))
+            })
+        }
+    }
+}
+
 private struct EmployeePayrollPeriodsView: View {
     struct Settings: Decodable {
         var mode: String
@@ -186,6 +242,8 @@ private struct EmployeePayrollPeriodsView: View {
         var revision: Int
         var employeeDefault: String
         var employeeOverrides: [String: String]
+        var overtimePolicy: String?
+        var workweekStartDay: Int?
     }
 
     struct Employee: Decodable, Identifiable { let id: String; let name: String }
@@ -205,6 +263,7 @@ private struct EmployeePayrollPeriodsView: View {
         let exportedAt: Int64?
         let exportState: String?
         let workers: [Worker]?
+        let employeeResults: [String: ConfirmedPayrollAmounts]?
         var title: String { "\(startDay) to \(endDay)" }
         var statusLabel: String {
             switch status {
@@ -227,6 +286,7 @@ private struct EmployeePayrollPeriodsView: View {
         let timeMs: Double
         let reviewCount: Int
         let daily: [Day]
+        let bases: [String]?
     }
 
     struct Day: Decodable, Identifiable {
@@ -238,6 +298,9 @@ private struct EmployeePayrollPeriodsView: View {
         let hourlyCents: Int
         let pieceCents: Int
         let otherCents: Int
+        let regularMs: Double?
+        let overtimeMs: Double?
+        let doubleTimeMs: Double?
     }
 
     struct PayrollCSV: FileDocument {
@@ -314,6 +377,24 @@ private struct EmployeePayrollPeriodsView: View {
             }
             Text("Hourly employees are paid from the time clock. Piece-rate employees earn per completed visit and also record work time.")
                 .font(.footnote).foregroundStyle(.secondary)
+            Picker("Overtime hours", selection: Binding(
+                get: { settings?.overtimePolicy ?? "external" },
+                set: { settings?.overtimePolicy = $0 }
+            )) {
+                Text("Calculate with payroll provider").tag("external")
+                Text("Standard U.S. weekly overtime").tag("federal")
+                Text("Standard California overtime").tag("california")
+            }
+            if let policy = current.overtimePolicy, policy != "external" {
+                Picker("Workweek starts at midnight on", selection: Binding(
+                    get: { settings?.workweekStartDay ?? 1 },
+                    set: { settings?.workweekStartDay = $0 }
+                )) {
+                    ForEach(Array(Calendar.current.weekdaySymbols.enumerated()), id: \.offset) { index, day in
+                        Text(day).tag(index)
+                    }
+                }
+            }
             if !employees.isEmpty {
                 DisclosureGroup("Individual employee pay") {
                     ForEach(employees) { employee in
@@ -347,7 +428,7 @@ private struct EmployeePayrollPeriodsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if current.mode == "automatic" {
-                Text("Drip Drop prepares the report and export. Pay through your external process and record the reference here.")
+                Text("Drip Drop prepares each period automatically. Periods with hourly employees require approval before export.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Button("Save payroll workflow") { perform(saveSettings) }
@@ -370,7 +451,7 @@ private struct EmployeePayrollPeriodsView: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(period.title).fontWeight(.medium)
-                        Text("\(period.statusLabel) · \(money(period.totalCents)) gross")
+                        Text("\(period.statusLabel) · \(money(period.totalCents)) recorded earnings")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -392,17 +473,32 @@ private struct EmployeePayrollPeriodsView: View {
     private func reportSection(_ period: Period) -> some View {
         Section("Payroll report") {
             Text(period.title)
-            Text("\(period.statusLabel) · \(money(period.totalCents)) gross")
-            Text("Use the recorded time and gross earnings in your external payroll process for overtime, wage adjustments, and withholding.")
+            Text("\(period.statusLabel) · \(money(period.totalCents)) recorded earnings")
+            Text("Use your payroll provider to confirm final wages, overtime premiums, and withholding.")
                 .font(.footnote).foregroundStyle(.secondary)
             ForEach(period.problems, id: \.self) { Text($0).foregroundStyle(.orange) }
             ForEach(period.workers ?? []) { worker in
                 DisclosureGroup(worker.name) {
-                    Text("\(hours(worker.timeMs)) tracked hours · \(money(worker.totalCents)) gross")
+                    Text("\(hours(worker.timeMs)) tracked hours · \(money(worker.totalCents)) recorded earnings")
                     if worker.reviewCount > 0 { Text("Needs review").foregroundStyle(.orange) }
                     if worker.excludedCents != 0 { Text("\(money(worker.excludedCents)) already paid or assigned to a statement or export.") }
                     ForEach(worker.daily) { day in
                         Text("\(day.day) · \(hours(day.workedMs)) worked · \(hours(day.paidBreakMs)) paid break · \(hours(day.unpaidBreakMs)) unpaid break · \(money(day.hourlyCents + day.pieceCents + day.otherCents))")
+                        if let regular = day.regularMs, let overtime = day.overtimeMs, let doubleTime = day.doubleTimeMs {
+                            Text("\(hours(regular)) regular · \(hours(overtime)) overtime · \(hours(doubleTime)) double time")
+                                .font(.footnote)
+                        }
+                    }
+                    if period.status == "paidExternally" && worker.bases?.contains("hourly") == true {
+                        let result = period.employeeResults?[worker.id]
+                        ConfirmedPayrollResultEditor(result: result) { amounts in
+                            perform {
+                                try await update("recordEmployeeResults", period: period, data: [
+                                    "workerId": worker.id, "amounts": amounts, "revision": result?.revision ?? 0
+                                ])
+                            }
+                        }
+                        .id(result?.revision ?? 0)
                     }
                 }
             }
@@ -469,7 +565,8 @@ private struct EmployeePayrollPeriodsView: View {
         guard let settings else { return }
         let overrides = Dictionary(uniqueKeysWithValues: employees.map { ($0.id, settings.employeeOverrides[$0.id] ?? "companyDefault") })
         let result = try await command("save", ["mode": settings.mode, "frequency": settings.frequency, "startDay": settings.startDay,
-                                                "employeeDefault": settings.employeeDefault, "employeeOverrides": overrides, "revision": settings.revision])
+                                                "employeeDefault": settings.employeeDefault, "employeeOverrides": overrides, "revision": settings.revision,
+                                                "overtimePolicy": settings.overtimePolicy ?? "external", "workweekStartDay": settings.workweekStartDay ?? 1])
         self.settings = try decode(result["settings"] ?? [:])
         if self.settings?.startDay.isEmpty == true { self.settings?.startDay = today }
         if let day = result["effectiveDay"] as? String { notice = "Saved. Employee pay changes take effect on \(day)." }

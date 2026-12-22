@@ -846,18 +846,30 @@ private extension ServiceStopDetailView2 {
     }
 
     func serviceAgreementSurveyTab(for stop: ServiceStop) -> some View {
-        ServiceLocationStartUpViewInField(
-            dataService: dataService,
-            customerId: stop.customerId,
-            serviceLocationId: stop.serviceLocationId,
-            serviceStop: stop,
-            serviceLocation: VM.location,
-            profileAutosave: surveyProfileAutosave,
-            estimateAutosave: surveyEstimateAutosave,
-            onOpenServiceAgreementWorkflow: {
-                selectedTab = "Agreement"
+        Group {
+            if stop.operationStatus == .notFinished, stop.startTime == nil, let gate = continuationGate(for: stop) {
+                ServiceStopContinuationBanner(title: gate.title) {
+                    handleContinuationGate(gate, serviceStop: stop)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ServiceLocationStartUpViewInField(
+                    dataService: dataService,
+                    customerId: stop.customerId,
+                    serviceLocationId: stop.serviceLocationId,
+                    serviceStop: stop,
+                    serviceLocation: VM.location,
+                    readingTemplates: VM.readingTemplates,
+                    canEdit: stop.startTime != nil && stop.operationStatus == .notFinished && stop.endTime == nil,
+                    profileAutosave: surveyProfileAutosave,
+                    estimateAutosave: surveyEstimateAutosave,
+                    onOpenServiceAgreementWorkflow: {
+                        selectedTab = "Agreement"
+                    }
+                )
             }
-        )
+        }
         .tabItem {
             Image(systemName: "list.clipboard")
             Text("Survey")
@@ -3069,7 +3081,6 @@ private struct ServiceStopJobCommentsView: View {
     let serviceStop: ServiceStop
 
     @EnvironmentObject private var masterDataManager: MasterDataManager
-    @FocusState private var isCommentFocused: Bool
 
     @State private var comments: [JobComment] = []
     @State private var newComment: String = ""
@@ -3126,27 +3137,6 @@ private struct ServiceStopJobCommentsView: View {
         .refreshable {
             await loadComments()
         }
-        .safeAreaInset(edge: .bottom) {
-            if isCommentFocused {
-                dismissCommentsBar
-            }
-        }
-    }
-
-    private var dismissCommentsBar: some View {
-        Button {
-            isCommentFocused = false
-        } label: {
-            Label("Dismiss Keyboard", systemImage: "keyboard.chevron.compact.down")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial)
     }
 
     private var header: some View {
@@ -3198,7 +3188,6 @@ private struct ServiceStopJobCommentsView: View {
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $newComment)
-                    .focused($isCommentFocused)
                     .font(.subheadline)
                     .frame(minHeight: 112)
                     .padding(8)
@@ -5722,7 +5711,6 @@ private struct ServiceStopCustomerNotesSheet: View {
     @State private var isAddingNote = false
     @State private var resolvingNoteIds: Set<String> = []
     @State private var addMessage: String? = nil
-    @FocusState private var isNoteFocused: Bool
 
     private var openNotesCount: Int {
         notes.filter { !($0.resolved ?? false) }.count
@@ -5782,32 +5770,11 @@ private struct ServiceStopCustomerNotesSheet: View {
                     .accessibilityLabel("Refresh field notes")
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if isNoteFocused {
-                    dismissNotesBar
-                }
-            }
             .task {
                 await onRefresh()
             }
         }
         .presentationDetents([.medium, .large])
-    }
-
-    private var dismissNotesBar: some View {
-        Button {
-            isNoteFocused = false
-        } label: {
-            Label("Dismiss Keyboard", systemImage: "keyboard.chevron.compact.down")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial)
     }
 
     private var header: some View {
@@ -5849,7 +5816,6 @@ private struct ServiceStopCustomerNotesSheet: View {
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $newNote)
-                    .focused($isNoteFocused)
                     .font(.subheadline)
                     .frame(minHeight: 104)
                     .padding(8)
@@ -7195,6 +7161,10 @@ extension ServiceStopDetailView2 {
 
     private func markFinished(_ stop: ServiceStop) {
         guard !isFinishingOrSkippingStop else { return }
+        if stop.resolvedCategory == .serviceAgreementEstimate, stop.startTime == nil, let gate = continuationGate(for: stop) {
+            handleContinuationGate(gate, serviceStop: stop)
+            return
+        }
         guard let company = masterDataManager.currentCompany, let user = masterDataManager.user else {
             print("Either Invalid Company or active Route")
             return

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct BodyOfWaterDetailStartUpView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @EnvironmentObject private var masterDataManager: MasterDataManager
 
     @Binding var bodiesOfWater:[BodyOfWater]
     @Binding var selectedBodyOfWater:BodyOfWater
@@ -27,10 +28,10 @@ struct BodyOfWaterDetailStartUpView: View {
     @State var length2:String = ""
     @State var depth2:String = ""
     @State var width2:String = ""
-    @State var selectedPhotos:[DripDropImage] = []
     @State var shape:String = ""
     @State var showDimensions:Bool = false
     @State private var selectedPoolVolumePhotoStep: PoolVolumePhotoStep?
+    @State private var poolVolumePhotoBodyId: String?
     @State private var showPoolVolumePhotoSourceDialog = false
     @State private var showPoolVolumePhotoPicker = false
     @State private var poolVolumePhotoSource: DripDropPicker.Source = .camera
@@ -52,75 +53,7 @@ struct BodyOfWaterDetailStartUpView: View {
                 bodyOfWaterDetailCard(bodyOfWaterBinding(for: selectedBody))
             }
         }
-        .onAppear(perform: {
-            print("")
 
-            print("On Appear selectedEquipmentId")
-            selectedPhotos = []
-            if let preselectedPhotos = photos[selectedBodyOfWater.id] {
-                selectedPhotos = preselectedPhotos
-                print(preselectedPhotos)
-            } else {
-                selectedPhotos = []
-            }
-        })
-        .onChange(of: selectedBodyOfWater, perform: { BOW in
-            print("")
-            selectedPhotos = []
-            print("Change of selected Equipment Id")
-            if let preselectedPhotos = photos[BOW.id] {
-                selectedPhotos = preselectedPhotos
-                print("selectedPhotos")
-
-                print(selectedPhotos)
-
-            } else {
-                selectedPhotos = []
-                print("selectedPhotos")
-                print(selectedPhotos)
-
-            }
-        })
-        .onChange(of: selectedPhotos, perform: { images in
-            print("")
-            print("Change Of Selected Photos")
-            print(images)
-            guard !selectedBodyOfWater.id.isEmpty else { return }
-            photos[selectedBodyOfWater.id] = images
-        })
-        .confirmationDialog(
-            selectedPoolVolumePhotoStep.map { "Add photo for step \($0.number)" } ?? "Add Photo",
-            isPresented: $showPoolVolumePhotoSourceDialog,
-            titleVisibility: .visible
-        ) {
-            Button("Take Photo") {
-                openPoolVolumePhotoPicker(source: .camera)
-            }
-
-            Button("Choose From Library") {
-                openPoolVolumePhotoPicker(source: .library)
-            }
-
-            Button("Cancel", role: .cancel) {
-                selectedPoolVolumePhotoStep = nil
-            }
-        } message: {
-            if let selectedPoolVolumePhotoStep {
-                Text(selectedPoolVolumePhotoStep.title)
-            }
-        }
-        .sheet(isPresented: $showPoolVolumePhotoPicker, onDismiss: savePoolVolumeStepPhotoIfNeeded) {
-            DripDropImagePicker(
-                sourceType: poolVolumePhotoSource == .library ? .photoLibrary : .camera,
-                selectedImage: $poolVolumePickerImage
-            )
-            .ignoresSafeArea()
-        }
-        .alert("Photo Error", isPresented: $showPoolVolumePhotoError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(poolVolumePhotoErrorMessage)
-        }
     }
 }
 
@@ -148,7 +81,9 @@ private extension BodyOfWaterDetailStartUpView {
     }
 
     func bodyOfWaterDetailCard(_ bodyOfWater: Binding<BodyOfWater>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let showPoolVolumeGuide = masterDataManager.isFeatureEnabled(.poolVolumeGuide)
+
+        return VStack(alignment: .leading, spacing: 14) {
             bodyOfWaterHeader(bodyOfWater)
 
             VStack(spacing: 10) {
@@ -163,7 +98,7 @@ private extension BodyOfWaterDetailStartUpView {
                 }
 
                 startupTextField(
-                    title: "Gallons",
+                    title: showPoolVolumeGuide ? "Gallons" : "Estimated Gallons",
                     text: bodyOfWater.gallons,
                     keyboardType: .numberPad
                 )
@@ -211,7 +146,9 @@ private extension BodyOfWaterDetailStartUpView {
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            poolVolumeGuide(for: bodyOfWater)
+            if showPoolVolumeGuide {
+                poolVolumeGuide(for: bodyOfWater)
+            }
 
             if let storedImages = bodyOfWater.wrappedValue.photoUrls, !storedImages.isEmpty {
                 DripDropStoredImageRow(images: storedImages)
@@ -221,11 +158,20 @@ private extension BodyOfWaterDetailStartUpView {
                 Label("Body Photos", systemImage: "camera.fill")
                     .font(.headline.weight(.semibold))
 
-                Text("Use the guide rows above for volume photos. Add any extra body-of-water photos here.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if showPoolVolumeGuide {
+                    Text("Use the guide rows above for volume photos. Add any extra body-of-water photos here.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
-                PhotoContentView(selectedImages: $selectedPhotos)
+                let bodyId = bodyOfWater.wrappedValue.id
+                PhotoContentView(selectedImages: Binding(
+                    get: { photos[bodyId] ?? [] },
+                    set: { images in
+                        guard bodiesOfWater.contains(where: { $0.id == bodyId }) else { return }
+                        photos[bodyId] = images
+                    }
+                ))
             }
         }
         .padding(12)
@@ -397,8 +343,6 @@ private extension BodyOfWaterDetailStartUpView {
 
         if selectedBodyOfWater.id == removedBodyOfWaterId, let nextBodyOfWater = bodiesOfWater.first {
             selectedBodyOfWater = nextBodyOfWater
-        } else if selectedBodyOfWater.id == removedBodyOfWaterId {
-            selectedPhotos = []
         }
     }
 
@@ -477,6 +421,7 @@ private extension BodyOfWaterDetailStartUpView {
                 ForEach(poolVolumePhotoSteps) { step in
                     Button {
                         selectedPoolVolumePhotoStep = step
+                        poolVolumePhotoBodyId = bodyOfWater.wrappedValue.id
                         showPoolVolumePhotoSourceDialog = true
                     } label: {
                         photoGuideRow(step, capturedPhotoCount: capturedPhotoCount)
@@ -521,6 +466,40 @@ private extension BodyOfWaterDetailStartUpView {
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .confirmationDialog(
+            selectedPoolVolumePhotoStep.map { "Add photo for step \($0.number)" } ?? "Add Photo",
+            isPresented: $showPoolVolumePhotoSourceDialog,
+            titleVisibility: .visible
+        ) {
+            Button("Take Photo") {
+                openPoolVolumePhotoPicker(source: .camera)
+            }
+
+            Button("Choose From Library") {
+                openPoolVolumePhotoPicker(source: .library)
+            }
+
+            Button("Cancel", role: .cancel) {
+                selectedPoolVolumePhotoStep = nil
+                poolVolumePhotoBodyId = nil
+            }
+        } message: {
+            if let selectedPoolVolumePhotoStep {
+                Text(selectedPoolVolumePhotoStep.title)
+            }
+        }
+        .sheet(isPresented: $showPoolVolumePhotoPicker, onDismiss: savePoolVolumeStepPhotoIfNeeded) {
+            DripDropImagePicker(
+                sourceType: poolVolumePhotoSource == .library ? .photoLibrary : .camera,
+                selectedImage: $poolVolumePickerImage
+            )
+            .ignoresSafeArea()
+        }
+        .alert("Photo Error", isPresented: $showPoolVolumePhotoError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(poolVolumePhotoErrorMessage)
+        }
     }
 
     func photoGuideRow(_ step: PoolVolumePhotoStep, capturedPhotoCount: Int) -> some View {
@@ -590,6 +569,7 @@ private extension BodyOfWaterDetailStartUpView {
     }
 
     func poolVolumePhoto(for step: PoolVolumePhotoStep) -> DripDropImage? {
+        let selectedPhotos = photos[selectedBodyOfWater.id] ?? []
         if let taggedPhoto = selectedPhotos.first(where: { poolVolumeStepNumber(for: $0) == step.number }) {
             return taggedPhoto
         }
@@ -619,29 +599,31 @@ private extension BodyOfWaterDetailStartUpView {
     }
 
     func savePoolVolumeStepPhotoIfNeeded() {
-        guard let uiImage = poolVolumePickerImage, let step = selectedPoolVolumePhotoStep else {
+        defer {
             selectedPoolVolumePhotoStep = nil
+            poolVolumePhotoBodyId = nil
             poolVolumePickerImage = nil
-            return
         }
+        guard let uiImage = poolVolumePickerImage,
+              let step = selectedPoolVolumePhotoStep,
+              let bodyId = poolVolumePhotoBodyId,
+              bodiesOfWater.contains(where: { $0.id == bodyId }) else { return }
 
         let stepImage = DripDropImage(name: poolVolumePhotoName(for: step))
 
         do {
             try FileManager().saveImage("\(stepImage.id)", image: uiImage)
-
-            if let existingIndex = selectedPhotos.firstIndex(where: { poolVolumeStepNumber(for: $0) == step.number }) {
-                selectedPhotos[existingIndex] = stepImage
+            var bodyPhotos = photos[bodyId] ?? []
+            if let index = bodyPhotos.firstIndex(where: { poolVolumeStepNumber(for: $0) == step.number }) {
+                bodyPhotos[index] = stepImage
             } else {
-                selectedPhotos.append(stepImage)
+                bodyPhotos.append(stepImage)
             }
+            photos[bodyId] = bodyPhotos
         } catch {
             poolVolumePhotoErrorMessage = "The photo could not be saved to this survey step."
             showPoolVolumePhotoError = true
         }
-
-        selectedPoolVolumePhotoStep = nil
-        poolVolumePickerImage = nil
     }
 
     func estimatedGallons(for bodyOfWater: BodyOfWater) -> Int? {

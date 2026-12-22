@@ -21,6 +21,7 @@ def block(text, marker):
 
 stubs = r'''import Foundation
 import Combine
+extension Error { var userFacingMessage: String { localizedDescription } }
 enum ServiceStopOperationStatus: String { case notFinished, finished, skipped }
 enum ActiveRouteStatus { case didNotStart, inProgress, finished }
 enum CompanyUserStatus { case active, pending }

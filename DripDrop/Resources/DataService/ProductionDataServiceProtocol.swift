@@ -1329,7 +1329,9 @@ protocol ProductionDataServiceProtocol: Equatable {
     func updateServiceStopAddress(companyId:String,serviceStopId:String,address:Address) async throws
     func updateServiceStopServiceNotes(companyId:String,serviceStopId:String,serviceNotes:String) async throws
     func getFieldSurveyDetails(companyId: String, stopId: String) async throws -> FieldSurveyDetails?
-    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails) async throws
+    func getFieldSurveyPropertyDraft(companyId: String, stopId: String) async throws -> FieldSurveyPropertyDraft?
+    func saveFieldSurveyDetails(companyId: String, stopId: String, survey: FieldSurveyDetails, propertyDraft: FieldSurveyPropertyDraft) async throws
+    func uploadFieldSurveyPhoto(companyId: String, stopId: String, image: DripDropImage) async throws -> DripDropStoredImage
     func updateFieldSurveyAccess(companyId: String, locationId: String, access: FieldSurveyAccess?, contact: Contact?) async throws
 
     func updateInitialSurveyServiceAgreementRecommendation(

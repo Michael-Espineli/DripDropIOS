@@ -29,6 +29,7 @@ struct WorkLog:Identifiable, Codable,Hashable{
     var shiftId:String
     var workOfferId: String? = nil
     var jobId: String? = nil
+    var employeePayBasis: String? = nil
 
     var startTime:Date
     var startLatitude:Double
@@ -86,7 +87,7 @@ struct WorkLog:Identifiable, Codable,Hashable{
     enum CodingKeys:String, CodingKey {
         case id = "id"
         case shiftId = "shiftId"
-        case workOfferId, jobId
+        case workOfferId, jobId, employeePayBasis
 
         case startTime = "startTime"
         case startLatitude = "startLatitude"

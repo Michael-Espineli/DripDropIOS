@@ -327,7 +327,7 @@ final class PermissionViewModel:ObservableObject{
         PermissionModel(id: "292", name: "Create Fleet", description: "", category: "Management"),
         PermissionModel(id: "294", name: "Update Fleet", description: "", category: "Management"),
         PermissionModel(id: "296", name: "Delete Fleet", description: "", category: "Management"),
-        PermissionModel(id: "300", name: "View Other Messages", description: "Can view company and customer conversations they are not directly included in.", category: "Management"),
+        PermissionModel(id: "300", name: "Company Inbox", description: "Read and reply as the company in company-visible conversations, including threads you did not join.", category: "Management"),
         PermissionModel(id: "302", name: "View Messages", description: "Open company conversations you participate in.", category: "Management"),
         PermissionModel(id: "312", name: "View Todo List", description: "Open your assigned tasks and shared todo boards.", category: "Management"),
         PermissionModel(id: "310", name: "Manage Todo Boards", description: "Can manage membership and settings for todo boards they belong to.", category: "Management"),

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import FirebaseAuth
 
 struct SignInView: View {
     init(dataService:any ProductionDataServiceProtocol) {
@@ -143,9 +144,15 @@ private extension SignInView {
         defer { isSigningIn = false }
 
         do {
-            print("Attempting Sign in")
             try await VM.signInWithEmail(email: trimmedEmail, password: password)
-            print("Signed in Successfully")
+        } catch {
+            password = ""
+            showAlertMessage = authenticationFailure(error)
+            showAlert = true
+            return
+        }
+
+        do {
             let authDataResult = try AuthenticationManager.shared.getAuthenticatedUser()
             let user = try await DBUserManager.shared.getCurrentUser(userId: authDataResult.uid)
             masterDataManager.user = user
@@ -153,9 +160,38 @@ private extension SignInView {
         } catch {
             password = ""
             try? VM.signOut()
-            showAlertMessage = "Invalid email or password."
+            let failure = error as NSError
+            if error is DecodingError {
+                showAlertMessage = "Sign-in succeeded, but the account profile is missing or incomplete. Contact support to check the profile."
+            } else if failure.domain == "FIRFirestoreErrorDomain" && failure.code == 7 {
+                showAlertMessage = "Sign-in succeeded, but access to the account profile was denied. Contact support."
+            } else {
+                showAlertMessage = "Sign-in succeeded, but the account profile couldn't load. Check your connection and try again."
+            }
             showAlert = true
-            print("Error >> \(error)")
+        }
+    }
+
+    func authenticationFailure(_ error: Error) -> String {
+        let failure = error as NSError
+        guard failure.domain == "FIRAuthErrorDomain" else {
+            return "Sign-in couldn't finish. Please try again."
+        }
+        switch AuthErrorCode.Code(rawValue: failure.code) {
+        case .invalidCredential, .invalidEmail, .wrongPassword, .userNotFound:
+            return AppEnvironment.current == .dev
+                ? "Check the email and password for your development account. Production accounts are separate."
+                : "Invalid email or password."
+        case .networkError:
+            return "Couldn't connect to the sign-in service. Check your connection and try again."
+        case .tooManyRequests:
+            return "Too many sign-in attempts. Wait a while before trying again."
+        case .keychainError:
+            return "This device couldn't save the sign-in session. Restart the app and try again."
+        case .userDisabled:
+            return "This account is disabled. Contact support."
+        default:
+            return "Sign-in couldn't finish. Contact support with error code \(failure.code)."
         }
     }
 

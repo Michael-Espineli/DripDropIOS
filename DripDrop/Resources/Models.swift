@@ -81,6 +81,10 @@ struct FeatureFlag: Identifiable, Codable, Hashable {
             return "Tester Strips"
         case 22:
             return "Chemical Dispensers and Deliveries"
+        case 23:
+            return "Hourly Employee Payroll"
+        case 24:
+            return "Pool Volume Guide"
         default:
             return ""
         }
@@ -118,6 +122,10 @@ struct FeatureFlag: Identifiable, Codable, Hashable {
             return "Enables tester strip setup, service-stop photo scanning and reading autofill, and review of saved strip photos."
         case 22:
             return "Enables chemical dispenser tracking, site drum stock, and delivery requests."
+        case 23:
+            return "Enables employee payroll setup, hourly shift earnings, and payroll periods."
+        case 24:
+            return "Enables guided pool photos and volume estimates in the iOS survey and location setup."
         default:
             return ""
         }
@@ -137,9 +145,10 @@ enum FeatureFlagKey: String, CaseIterable {
     case alertsAndNotifications = "feature_flag_011"
     case iosReimaginedMain = "feature_flag_014"
     case poolEquipmentScanner = "feature_flag_015"
-    case employeePayroll = "feature_flag_017"
+    case employeePayroll = "feature_flag_023"
     case testerStrips = "feature_flag_018"
     case chemicalDispensers = "feature_flag_022"
+    case poolVolumeGuide = "feature_flag_024"
 }
 
 struct AlertNotification: Identifiable, Codable, Hashable {

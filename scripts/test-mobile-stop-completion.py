@@ -24,8 +24,9 @@ def block(source, marker):
 
 models = '\n'.join(block(view, marker) for marker in [
     'private enum FieldJobCompletionFlow', 'private struct FieldJobCompletionPrompt'])
+models += '\n' + block(task_view, 'enum ServiceStopContinuationGate')
 methods = '\n'.join(block(view, 'private func ' + name) for name in [
-    'markFinished(', 'presentLinkedJobReview(', 'reviewFinishedStopJob(',
+    'markFinished(', 'continuationGate(', 'handleContinuationGate(', 'presentLinkedJobReview(', 'reviewFinishedStopJob(',
     'jobCompletionPromptIfEligible(', 'linkedJobId(', 'serviceStopLabel('])
 writes = '\n'.join(block(source, 'func ' + name) for source, name in [
     (stop_writer, 'updateServiceStopTaskStatus('), (job_writer, 'updateJobTaskStatus('),
@@ -42,13 +43,20 @@ enum ServiceStopCategory { case job, serviceAgreementEstimate }
 struct ServiceStop {
     var id = "stop"; var internalId = "S1"; var jobId = "job"; var operationStatus = Status.notFinished
     var otherCompany = false; var mainCompanyId: String?; var resolvedCategory = ServiceStopCategory.job
+    var startTime: Date?
 }
-struct SurveyAutosave { func flush() async throws {} }
+@MainActor final class SurveyAutosave {
+    var calls = 0; var fails = false
+    func flush() async throws {
+        calls += 1
+        if fails { throw Failure.denied }
+    }
+}
 struct Job { var internalId = "J1"; var type = "Repair"; var operationStatus = Status.notFinished }
 struct JobTask { var id = "task"; var status = Status.scheduled }
 struct ServiceStopTask { var id = "copy"; var jobTaskId = "task"; var status = Status.scheduled }
 struct JobPlannedServiceStop { var sortOrder = 0 }
-struct Identity { var id: String }
+struct Identity { var id: String; var name = "Company" }
 enum Failure: Error { case denied }
 @MainActor final class Master {
     var currentCompany: Identity? = Identity(id: "company")
@@ -63,7 +71,14 @@ enum Failure: Error { case denied }
     }
 }
 @MainActor final class Route {
+    struct ActiveRoute { var status = RouteStatus() }
+    struct RouteStatus { var requiresStartToContinueServiceStopWork = false }
+    var activeRoute: ActiveRoute?
+    var stopStarts = 0
     var alertMessage = ""; var showAlert = false; var restored = false
+    func startActiveRoute(companyId: String?, companyName: String?, user: Identity?) {}
+    func startServiceStop(companyId: String?, serviceStopId: String, startTime: Date) { stopStarts += 1 }
+    func arrivalTimeForServiceStop(_ stopId: String) -> Date? { nil }
     func optimisticallyFinishServiceStop(_ stop: ServiceStop) -> ServiceStop? { stop }
     func restoreServiceStopAfterOptimisticUpdate(_ stop: ServiceStop) { restored = true }
 }
@@ -174,6 +189,20 @@ checks = r'''
         let missingUser = Harness(); missingUser.masterDataManager.user = nil
         missingUser.markFinished(ServiceStop()); await drain()
         check(missingUser.VM.writes == 0, "no finish without a signed-in user")
+        let unstarted = Harness()
+        unstarted.markFinished(ServiceStop(jobId: "", resolvedCategory: .serviceAgreementEstimate))
+        await drain()
+        check(unstarted.vm.stopStarts == 1 && unstarted.VM.writes == 0 && unstarted.surveyProfileAutosave.calls == 0,
+              "an unstarted survey opens the start action without saving or finishing")
+        let survey = ServiceStop(jobId: "", resolvedCategory: .serviceAgreementEstimate, startTime: Date())
+        let started = Harness()
+        started.markFinished(survey); await drain()
+        check(started.surveyProfileAutosave.calls == 1 && started.surveyEstimateAutosave.calls == 1 && started.VM.writes == 1,
+              "a started survey flushes both parts of the draft before finishing")
+        let pending = Harness(); pending.surveyProfileAutosave.fails = true
+        pending.markFinished(survey); await drain()
+        check(pending.VM.writes == 0 && pending.finishErrorMessage != nil,
+              "a failed draft save leaves the survey open for Finish retry")
 
         for isJob in [false, true] {
             for fails in [false, true] {
@@ -222,16 +251,16 @@ checks = r'''
 }
 '''
 
-# The comments view is embedded in a tab, so its keyboard control must never
-# invoke the enclosing navigation dismiss action. Verify the actual button body.
-for marker, focus, bar in [
-    ('private struct ServiceStopJobCommentsView', 'isCommentFocused', 'dismissCommentsBar'),
-    ('private struct ServiceStopCustomerNotesSheet', 'isNoteFocused', 'dismissNotesBar')]:
-    section = block(view, marker)
-    button = block(section, 'var ' + bar)
-    assert 'dismiss()' not in button and focus + ' = false' in button
-    assert '.focused($' + focus + ')' in section and 'if ' + focus + ' {' in section
-print('2 keyboard dismissal controls retain their detail/sheet and editor draft')
+# Both stop editors use the window's control, which ends editing without
+# invoking either view's save or navigation actions.
+app = (root / 'DripDrop/DripDropApp.swift').read_text()
+keyboard = (root / 'DripDrop/Environment/KeyboardDismissControl.swift').read_text()
+assert 'KeyboardDismissControl()' in app
+dismiss_keyboard = block(keyboard, 'func dismissKeyboard()')
+assert dismiss_keyboard.splitlines()[1:-1] == ['        window?.endEditing(true)']
+for marker in ['private struct ServiceStopJobCommentsView', 'private struct ServiceStopCustomerNotesSheet']:
+    assert 'Dismiss Keyboard' not in block(view, marker)
+print('Shared keyboard control ends editing in both service stop editors')
 
 with tempfile.TemporaryDirectory(prefix='dripdrop-mobile-completion-') as directory:
     source = Path(directory) / 'checks.swift'

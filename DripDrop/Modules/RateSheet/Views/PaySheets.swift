@@ -762,6 +762,7 @@ struct TechnicianPayLineItem: Identifiable, Codable, Hashable {
     var serviceStopTypeName: String?
     var serviceStopCategory: ServiceStopCategory?
     var payrollSource: String? = nil
+    var employeePayBasis: String? = nil
     var jobTaskId: String? = nil
     var sourceTaskId: String? = nil
 
@@ -814,6 +815,7 @@ struct TechnicianPayLineItem: Identifiable, Codable, Hashable {
         case serviceStopTypeName
         case serviceStopCategory
         case payrollSource
+        case employeePayBasis
         case jobTaskId
         case sourceTaskId
     }
